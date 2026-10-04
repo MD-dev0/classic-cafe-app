@@ -1,0 +1,1105 @@
+/* =============================================================================
+   staff.css — the service board.
+
+   A waiter glances at this between tables, so the design problem here is not
+   prettiness, it is triage. What is new, what is oldest, what is ready to go out
+   — readable in a second, in peripheral vision, from two metres away.
+
+   The status colour is load-bearing, not decoration: oxblood for something the
+   kitchen has not started, brass for in progress, jade for ready to carry. A
+   waiter learns the edge colour of a card rather than reading a label.
+   ========================================================================== */
+
+.staff { background: var(--chalk-deep); }
+
+/* =============================== login =============================== */
+
+.login {
+  min-height: 100svh;
+  display: flex;
+  /* Same reasoning as .done in guest.css: an auto margin centres the card
+     without putting the top of an overflowing form out of reach. */
+  align-items: flex-start;
+  justify-content: center;
+  padding: 28px var(--gutter);
+  background: var(--petrol);
+}
+
+.login__card {
+  width: 100%;
+  max-width: 340px;
+  margin: auto;
+  text-align: center;
+}
+
+.login__mark { display: flex; justify-content: center; margin-bottom: 16px; }
+.login__mark .logo { height: 46px; width: auto; }
+
+.login__name {
+  font-size: 1.75rem;
+  color: var(--on-petrol);
+  letter-spacing: -0.02em;
+}
+
+.login__sub {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, var(--on-petrol) 72%, transparent);
+}
+
+.login__field {
+  display: block;
+  text-align: left;
+  margin-top: 22px;
+}
+
+.login__label {
+  display: block;
+  font-size: 0.75rem;
+  margin-bottom: 5px;
+  color: color-mix(in srgb, var(--on-petrol) 76%, transparent);
+}
+
+/* Holds the input, and the reveal button where it can sit over the field's
+   right edge without being a child of the label. A button inside a label that
+   wraps a form control fights the label for the click. */
+.login__control { position: relative; }
+
+.login__field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 2px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--on-petrol) 30%, transparent);
+  background: transparent;
+  color: var(--on-petrol);
+  font-size: 1rem;
+  border-radius: 0;
+}
+
+/* Room for the reveal button, so the text never runs underneath it. */
+.login__control--reveal input { padding-right: 48px; }
+
+.login__field input:focus {
+  outline: none;
+  border-bottom-color: var(--brass-light);
+}
+
+/*
+ * The reveal control. 44x44 so it is a real target on a phone, quiet enough not
+ * to compete with the field it belongs to, and it takes its colour from the
+ * muted label tone rather than introducing a new one. The icon is inline SVG in
+ * the markup: one thin stroke, no icon font, no external request.
+ */
+.login__reveal {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  color: color-mix(in srgb, var(--on-petrol) 58%, transparent);
+  transition: color var(--quick) var(--ease);
+}
+
+.login__reveal:hover { color: var(--on-petrol); }
+.login__reveal:active { color: var(--brass-light); }
+
+/* The icon shows the state, not the action: the slash is on while the password
+   is hidden and comes off once it is showing. The slash ships in the markup and
+   is switched off with `display`, so this stays one SVG rather than two swapped
+   in and out. `visibility` and `opacity` are inherited properties and do not
+   report back reliably on an SVG child in every engine; `display` does. */
+.login__reveal[aria-pressed='true'] .login__eye [data-slash] { display: none; }
+
+.login__reveal:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: -4px;
+  border-radius: 2px;
+}
+
+.login__error {
+  margin: 14px 0 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--oxblood) 60%, transparent);
+  background: color-mix(in srgb, var(--oxblood) 26%, transparent);
+  border-radius: var(--radius);
+  font-size: 0.8125rem;
+  color: #ffe4e6;
+  text-align: left;
+}
+
+.login__card .plate { margin-top: 22px; }
+
+.login__hint {
+  margin-top: 16px;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--on-petrol) 52%, transparent);
+}
+
+/* =============================== header ============================== */
+
+.shead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px var(--gutter);
+  background: var(--petrol);
+  color: var(--on-petrol);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.shead__id { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.shead__mark { display: flex; flex-shrink: 0; }
+.shead__mark .logo { height: 30px; width: auto; }
+
+/*
+ * The identity block is the only part of the header allowed to give up width.
+ * min-width:0 lets it shrink past its content, and the wrap guard means a venue
+ * name with no spaces in it (or a long one in a language this demo does not
+ * ship) breaks inside its own box rather than widening the page. A venue name is
+ * never abbreviated and never truncated: a clipped name is a wrong name.
+ */
+.shead__names { min-width: 0; }
+.shead__venue,
+.shead__title { overflow-wrap: break-word; }
+
+.shead__venue {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  letter-spacing: -0.01em;
+}
+
+.shead__title {
+  font-size: 0.6875rem;
+  color: color-mix(in srgb, var(--on-petrol) 66%, transparent);
+}
+
+.shead__right { text-align: right; flex-shrink: 0; }
+
+.shead__clock {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--brass-light);
+}
+
+/* 66%, not 60%: at 60% this 11px line was 4.29:1 on petrol, which is a large-
+   text figure being used on small text. */
+.shead__who { font-size: 0.6875rem; color: color-mix(in srgb, var(--on-petrol) 66%, transparent); }
+
+/* ========================== header navigation ======================== */
+
+/*
+ * One control system for the header.
+ *
+ * These were three underlined text links of three different heights with no focus
+ * ring, no shared padding and no way to tell which page was open - which is not
+ * something a waiter can hit on a phone one-handed while holding plates. Now every
+ * header control is the same box: one height, one padding, one type size, one
+ * hover, one focus ring, one pressed state.
+ *
+ * What it deliberately is NOT: a row of filled buttons. Four solid plates on the
+ * petrol ground reads as a dashboard rather than an operational bar, and the
+ * brass is reserved for figures and rules in this palette - using it as a fill on
+ * four rectangles would shout at a waiter glancing at the lanes, which is the one
+ * thing this header must not do. So the resting state is quiet text on petrol, a
+ * brass underline says "you are here", and hover is a shift in the text colour.
+ *
+ * 34px is the resting height, which is what a desktop pointer wants. The coarse
+ * pointer rule below grows it to 44px, because 44 is a touch target and this bar
+ * is used on phones at the pass.
+ */
+.navlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--on-petrol) 80%, transparent);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+  transition: color var(--quick) var(--ease), border-color var(--quick) var(--ease);
+}
+
+.navlink:hover {
+  color: var(--on-petrol);
+  border-bottom-color: color-mix(in srgb, var(--on-petrol) 40%, transparent);
+}
+
+/* Keyboard focus must be obvious on petrol: the default ring is drawn for a light
+   ground and vanishes here. A brass outline plus a 2px offset, which reads against
+   petrol without a filled background. */
+.navlink:focus-visible {
+  outline: 2px solid var(--brass-light);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* The open page. aria-current is set in the markup as well, so this is the visual
+   half of one state rather than a second, separate idea of "current". */
+.navlink[aria-current='page'] {
+  color: var(--on-petrol);
+  font-weight: 600;
+  border-bottom-color: var(--brass);
+}
+
+.navlink[aria-current='page']:hover { border-bottom-color: var(--brass-light); }
+
+/* Sign out sits at the end of the row and is the one destructive control in it, so
+   it is set apart by weight rather than by a filled plate or a red field. */
+.navlink--out { font-weight: 400; }
+
+.shead__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: 3px;
+}
+
+/* On a touch screen the whole row becomes 44px tall. The language switcher beside
+   it grows with it, so the bar does not end in two different heights. */
+@media (pointer: coarse) {
+  .navlink { height: 44px; padding: 0 13px; }
+  .shead__actions { gap: 0; }
+}
+
+/* The staff language switcher sits on the petrol header, so it inverts. */
+/* The staff language control sits on the petrol header, so the whole segmented
+   control inverts: the active segment is brass, which is the one colour that
+   reads on petrol without shouting. Same construction as the guest one. */
+.langbar--dark {
+  border-color: color-mix(in srgb, var(--on-petrol) 28%, transparent);
+  background: transparent;
+}
+
+.langbar--dark button {
+  border-right-color: color-mix(in srgb, var(--on-petrol) 18%, transparent);
+  color: color-mix(in srgb, var(--on-petrol) 72%, transparent);
+}
+
+.langbar--dark button:last-child { border-right: 0; }
+
+.langbar--dark button:hover {
+  color: var(--on-petrol);
+  background: color-mix(in srgb, var(--on-petrol) 10%, transparent);
+}
+
+.langbar--dark button[aria-pressed='true'] { background: var(--brass); color: var(--on-brass); }
+
+.langbar--dark button[aria-pressed='true']:hover { background: var(--brass-light); color: var(--on-brass); }
+
+/* ================================ tabs =============================== */
+
+.tabs {
+  position: sticky;
+  /*
+   * 0, and deliberately not a number that has to agree with the header. Below
+   * 900px the header is not fixed - the tabs are - so the tab bar's own top is
+   * the top of the viewport and there is nothing to offset it against. It used to
+   * be a hard-coded 62px, left over from a header that was half this tall, and on
+   * a phone that parked the tab bar underneath the header that was meant to sit
+   * above it.
+   */
+  top: 0;
+  z-index: 20;
+  display: none;
+  gap: 0;
+  padding: 0 var(--gutter);
+  background: var(--chalk);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar { display: none; }
+
+.tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 14px 10px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs button[aria-current='true'] { color: var(--petrol); border-bottom-color: var(--brass); }
+
+.tabs .tally {
+  min-width: 19px;
+  padding: 1px 5px;
+  border-radius: 9px;
+  background: var(--chalk-deep);
+  font-size: 0.6875rem;
+  color: var(--ink);
+}
+
+.tabs button[aria-current='true'] .tally { background: var(--petrol); color: var(--on-petrol); }
+.tabs .tally[data-hot='true'] { background: var(--oxblood); color: #fff; }
+
+/* ============================== paused ============================== */
+/*
+ * Ordering is paused and guests are being refused.
+ *
+ * Not oxblood: the brand reserves that for urgent, and a board somebody has
+ * deliberately paused is a decision, not an alarm. A brass hairline and the ink
+ * it normally carries says "this is a setting that is on" without shouting.
+ *
+ * Not sticky, for the same reason the place filter is not: the tabs stay the
+ * only fixed chrome, so a phone has one less band to scroll past. It is
+ * persistent in the sense that matters - it cannot be dismissed, and it is here
+ * with the Menu panel shut.
+ */
+.pausebar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 11px var(--gutter);
+  border-bottom: 1px solid var(--brass);
+  background: color-mix(in srgb, var(--brass) 7%, var(--chalk));
+}
+
+.pausebar__note {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.pausebar__resume {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--brass);
+  border-radius: var(--radius);
+  background: transparent;
+  font-size: 0.8125rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.pausebar__resume:hover { background: var(--brass); color: var(--on-brass); }
+
+/* The sold-out tally on the Menu link. A bare number, so it needs the one
+   screen-reader sentence from the data, which the button carries as its
+   aria-label instead - see paintSoldOutBadge(). */
+.shead__badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--brass);
+  color: var(--on-brass);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.shead__badge[hidden] { display: none; }
+
+/* ============================ place filter =========================== */
+/* Sits under the sticky tab bar and above the lanes. Not sticky itself: it
+   travels with the board, so the tabs stay the only fixed chrome and a phone
+   has one less bar to scroll past. */
+
+.placebar {
+  display: flex;
+  gap: 6px;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 12px var(--gutter) 0;
+}
+
+.placebar button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.placebar button:hover { border-color: var(--ink-faint); color: var(--ink); }
+
+/* aria-pressed rather than a class, so the state is in the accessibility tree
+   and not only in a style sheet. */
+.placebar button[aria-pressed='true'] {
+  background: var(--petrol);
+  border-color: var(--petrol);
+  color: var(--on-petrol);
+}
+
+.placebar .tally {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 9px;
+  background: var(--chalk-deep);
+  font-size: 0.6875rem;
+  color: var(--ink);
+}
+
+.placebar button[aria-pressed='true'] .tally { background: var(--brass); color: var(--on-brass); }
+.placebar .tally[data-hot='true'] { background: var(--oxblood); color: #fff; }
+
+/* =============================== switches ============================= */
+/*
+ * A switch, built from the same flat plate as everything else on the board: a
+ * hairline track, a square knob, brass when it is on. No shadow, no gradient, no
+ * icon font, nothing fetched.
+ *
+ * The knob slides on --toggle (150ms) and the track shifts shade underneath it,
+ * so the two changes together read as one movement. Under prefers-reduced-motion
+ * the global override in base.css has already taken the transition to ~0, and
+ * the states below swap instantly rather than sliding; the knob still ends up on
+ * the correct side, so the control is never left showing the wrong state.
+ */
+.sw {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  /* 44px is the touch target, measured on the whole control and not on the
+     track, which is the part that looks like the switch. */
+  min-height: 44px;
+  padding: 0 2px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  text-align: left;
+  transition: transform var(--toggle) var(--ease);
+}
+
+.sw__track {
+  position: relative;
+  flex-shrink: 0;
+  width: 42px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  transition: background var(--toggle) var(--ease), border-color var(--toggle) var(--ease);
+}
+
+.sw__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  /* --ink-mute, not --ink-faint: the knob is the only thing that says which way
+     a switch is pointing, and at 2.7:1 on the paper track it did not. */
+  background: var(--ink-mute);
+  transition: transform var(--toggle) var(--ease), background var(--toggle) var(--ease);
+}
+
+.sw:hover .sw__track { border-color: var(--ink-faint); }
+.sw:hover .sw__label { color: var(--petrol); }
+
+/* On. Petrol track, brass knob: the two colours the board already uses to mean
+   "this is the live one", so the pressed state needs no new vocabulary. */
+.sw[aria-pressed='true'] .sw__track { background: var(--petrol); border-color: var(--petrol); }
+.sw[aria-pressed='true'] .sw__knob { transform: translateX(18px); background: var(--brass-light); }
+
+.sw__label { transition: color var(--quick) var(--ease); }
+
+.sw:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+
+/* ============================== what the kitchen has =================== */
+
+.stock {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 4px var(--gutter) 0;
+}
+
+.stock__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--brass);
+}
+
+.stock__title {
+  font-size: 1.0625rem;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+
+.stock__close {
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+}
+
+.stock__close:hover { color: var(--petrol); border-bottom-color: var(--petrol); }
+
+.stock__switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  padding: 12px 0 4px;
+}
+
+.stock__note {
+  max-width: 62ch;
+  padding: 6px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink-mute);
+}
+
+.stock__find { margin-top: 14px; }
+
+.stock__find input {
+  width: 100%;
+  max-width: 340px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.9375rem;
+}
+
+.stock__find input:focus { outline: none; border-color: var(--petrol); }
+.stock__find input:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+.stock__count {
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--ink-mute);
+}
+
+.stock__list { padding: 6px 0 40px; }
+
+.stock__none { padding: 18px 0; font-size: 0.8125rem; color: var(--ink-mute); }
+
+.stock__section { margin-top: 16px; }
+
+.stock__sectionname {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+/* One dish per row, hairline divided, no card and no shadow - the same table the
+   guest menu is, seen from the other side. */
+.stock__sectionlist { list-style: none; }
+
+.stock__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 52px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+/*
+ * The dish name, set like every other name in the product.
+ *
+ * It was carrying no type of its own, so all 161 of them rendered as body
+ * 16px/400 while the same dish reads 15px/600 in the guest menu and in the
+ * cart: the biggest, weakest version of the name on the one screen where a
+ * waiter is reading it to find out what to stop selling. 15px/600 puts the
+ * three places in step.
+ */
+.stock__rowname {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+/* The name the board is in, with the dish's own script under it when it is
+   Amharic - the kitchen reads both. 1.5 so the Ethiopic tone marks have room. */
+.stock__rowalt { display: block; font-size: 0.75rem; line-height: 1.5; color: var(--ink-mute); }
+
+.stock__row[data-sold='true'] .stock__rowname { color: var(--ink-mute); }
+
+@media (prefers-reduced-motion: reduce) {
+  /* The states still swap, they just do not travel. */
+  .sw__knob, .sw__track { transition: none; }
+}
+
+/* ================================ lanes ============================== */
+
+.lanes {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 14px var(--gutter) 40px;
+  max-width: 1500px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.lane { min-width: 0; }
+
+.lane__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  margin-bottom: 10px;
+  border-bottom: 2px solid var(--tone, var(--line));
+}
+
+.lane__name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.875rem;
+  letter-spacing: -0.01em;
+  color: var(--tone, var(--ink));
+}
+
+.lane__tally { font-size: 0.75rem; color: var(--ink-mute); }
+
+.lane__empty {
+  padding: 20px 0;
+  font-size: 0.8125rem;
+  color: var(--ink-mute);
+}
+
+.lane__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+
+/* =============================== a card ============================== */
+
+.card {
+  position: relative;
+  padding: 12px 13px 12px 15px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--tone, var(--brass));
+  border-radius: var(--radius);
+}
+
+.card--new { --tone: var(--oxblood); }
+.card--preparing { --tone: var(--brass); }
+.card--ready { --tone: var(--jade); background: var(--jade-tint); }
+
+.card__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.card__ref {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.0625rem;
+  letter-spacing: 0.005em;
+  color: var(--tone, var(--ink));
+}
+
+.card__where { text-align: right; }
+
+.card__place {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--ink);
+}
+
+.card__age {
+  font-size: 0.6875rem;
+  color: var(--ink-mute);
+}
+
+/*
+ * The words beside the figure, and the delivered stamp.
+ *
+ * Both classes are written by cardHtml() and neither had a rule, so they were
+ * rendering at the body's 16px - the caption "since sent" was larger than the
+ * 11px number it was captioning, and a delivered card's clock time was the
+ * biggest thing in the corner. Set beside .card__age, at the same size and tone,
+ * so the two read as one line of metadata.
+ */
+.card__since { font-size: 0.6875rem; color: var(--ink-mute); }
+
+/* A delivered time is a recorded fact rather than a running clock, so it carries
+   a little more weight than the live figure beside it. */
+.card__age--done { font-weight: 600; }
+
+.card--late .card__age { color: var(--oxblood); font-weight: 700; }
+
+.card__items {
+  list-style: none;
+  margin: 9px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+}
+
+.card__items li {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--ink-soft);
+  line-height: 1.35;
+}
+
+.card__items .q {
+  flex-shrink: 0;
+  min-width: 20px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.card__note {
+  margin-top: 9px;
+  padding: 7px 9px;
+  background: var(--brass-tint);
+  border-left: 2px solid var(--brass);
+  border-radius: 0 2px 2px 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.card__note b { font-weight: 700; }
+
+.card__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+}
+
+.card__advance {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid var(--tone, var(--petrol));
+  border-radius: var(--radius);
+  background: var(--tone, var(--petrol));
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  transition: filter var(--quick) var(--ease);
+}
+
+.card__advance:hover { filter: brightness(1.12); }
+.card--new .card__advance { background: var(--oxblood); border-color: var(--oxblood); }
+.card--preparing .card__advance { background: var(--brass); border-color: var(--brass); color: var(--on-brass); }
+.card--ready .card__advance { background: var(--jade); border-color: var(--jade); }
+
+/* The icon is inline SVG, so the box no longer has to reserve a line of text
+   for a glyph. inline-flex puts it on the button's centre. */
+.card__back {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+}
+
+.card__back:hover { border-color: var(--ink-faint); color: var(--ink); }
+
+/* One attention moment: a card that has just arrived. It is used once per order,
+   never as a general hover effect. */
+.card[data-fresh] { animation: arrive 1100ms var(--ease) 1; }
+
+@keyframes arrive {
+  0% { background: color-mix(in srgb, var(--oxblood) 26%, var(--paper)); }
+  100% { background: var(--paper); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card[data-fresh] { animation: none; outline: 2px solid var(--oxblood); }
+}
+
+/* ================================ served ============================= */
+
+.served {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 0 var(--gutter) 44px;
+}
+
+.served__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  color: var(--ink-mute);
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.served__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.8125rem;
+}
+
+.served__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  color: var(--ink-mute);
+}
+
+.served__list .ref {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+/* ============================ responsive ============================= */
+
+/*
+ * The bands, and the one thing they all agree on.
+ *
+ * Nothing here may make the page wider than the window. There is no
+ * `overflow-x: hidden` anywhere in this file, deliberately: that does not fix a
+ * layout, it hides the evidence of one. Every row below is allowed to shrink
+ * (min-width: 0), to wrap, or to stop being a row at all.
+ */
+
+/* Phones and tablets: one lane at a time, chosen by the tab bar. Below 900px the
+   header is not the fixed band - the tabs are - so a scrolled board gives its
+   whole height back to the lanes, which is the same reasoning the pause bar and
+   the place filter already follow. */
+@media (max-width: 899px) {
+  .shead { position: static; }
+  .tabs { display: flex; }
+  .lane[data-hidden] { display: none; }
+}
+
+@media (min-width: 620px) and (max-width: 899px) {
+  .lanes { gap: 18px; }
+}
+
+/* Tablet and up: the three lanes side by side, so a waiter can see the whole
+   flow at once instead of paging through it. */
+@media (min-width: 900px) {
+  .lanes { grid-template-columns: repeat(3, 1fr); }
+  .lane[data-hidden] { display: block; }
+  .tabs { display: none; }
+}
+
+@media (min-width: 1200px) {
+  .card__items { font-size: 0.875rem; }
+}
+
+/* =============================== phone ================================ */
+/*
+ * The phone pass. Recomposed, not shrunk.
+ *
+ * The problem this fixes is arithmetic, not taste. On the desktop the header's
+ * right-hand group is one unshrinkable column - language switcher, four
+ * navigation controls, and the clock and identity stacked above them - and that
+ * column is 486px of content in a 320px window. Nothing in it could give way:
+ * `.shead__right` was `flex-shrink: 0`, the controls are `white-space: nowrap`
+ * inside a row that does not wrap, and the identity block was allowed to shrink
+ * to nothing, which is why "Gara House" was breaking across three lines in a
+ * 43px column while Sign out sat 160px off the side of the screen.
+ *
+ * So on a phone the header is rebuilt as three bands rather than compressed:
+ *
+ *   1  logo, venue name and page title, then who and the clock
+ *   2  the language switcher, on its own line
+ *   3  the four navigation controls, sharing the width between them
+ *
+ * Bands 2 and 3 are separate because 160px of language segments plus 300px of
+ * controls is more than a phone is wide, and the alternative - one scrolling row
+ * of everything - is what the complaint was. Every control is still a `.navlink`,
+ * still 44px on a coarse pointer, still carrying its own `aria-current`.
+ */
+@media (max-width: 719px) {
+
+  /* ------------------------------ header ------------------------------ */
+
+  .shead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 7px 10px;
+    padding: 10px var(--gutter);
+  }
+
+  /*
+   * The right-hand group stops being a box. On a desktop it is one column and
+   * that column is what overflows; dissolving it lets its three children take
+   * part in the header's own wrapping instead, which is the only way a clock, an
+   * identity and a navigation row can share a 320px line without one of them
+   * being clipped. It is a plain div with no role and no state, so removing its
+   * box costs the accessibility tree nothing.
+   */
+  .shead__right { display: contents; }
+
+  /* Band 1. The identity block keeps its room; the rest fills what is left. */
+  .shead__id { flex: 1 1 auto; min-width: 0; gap: 10px; }
+  .shead__venue { line-height: 1.2; }
+  .shead__title { line-height: 1.35; }
+  .shead__who { flex: 0 1 auto; min-width: 0; text-align: right; }
+  .shead__clock { flex: 0 0 auto; margin-left: auto; padding-left: 8px; }
+
+  /*
+   * Bands 2 and 3.
+   *
+   * `flex-basis: 100%` on the actions takes the whole navigation row onto its
+   * own line, and the language switcher inside it takes a line of its own - it is
+   * a control for the page, not a fifth destination, and it is the one item here
+   * that is allowed to sit apart from the others.
+   */
+  .shead__actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 5px 6px;
+    margin-top: 0;
+  }
+
+  /*
+   * The segments are pushed to the right edge rather than stretched across the
+   * row: a full-bleed switcher would read as a tab bar of its own and would
+   * invite the wrong tap. `min-height: 44px` because this is the one control in
+   * the header that base.css deliberately kept short, and on a thumb it should
+   * not be.
+   */
+  .shead__actions .langbar {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+  .shead__actions .langbar button { min-height: 44px; }
+
+  /*
+   * Four controls across the width. `flex: 1 1 auto` with no min-width:0 is the
+   * whole trick: they grow to share the line, and if a venue's own wording is
+   * longer than the space, flex-wrap puts the overflow control on a second line
+   * instead of squashing the words or pushing them off the screen.
+   */
+  .navlink {
+    flex: 1 1 auto;
+    justify-content: center;
+    /* 8px rather than the desktop 11: four controls plus three gaps have to fit
+       320px, and the type size is doing more work than the padding. */
+    padding: 0 8px;
+  }
+
+  /* ------------------------------ tabs -------------------------------- */
+
+  /*
+   * Two by two, so all four statuses are on screen at once and the last one is
+   * never the one that has scrolled away.
+   *
+   * This is the alternative to the sideways-scrolling row the bar used to be. It
+   * keeps the tab bar a tab bar - same controls, same tallies, same
+   * `aria-current`, same brass underline on the open one - and it costs no
+   * horizontal scrolling at all. `minmax(min-content, 1fr)` so that a venue whose
+   * status wording is wider than a half-screen column widens the bar and scrolls
+   * it, rather than spilling a word over its neighbour.
+   */
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(min-content, 1fr));
+    padding: 0;
+  }
+
+  .tabs button {
+    /* Same 44px target the controls above it has, and a little more padding to
+       breathe because there is now twice the room per control. */
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+
+  /* ---------------------------- place filter -------------------------- */
+
+  /*
+   * Left at its own size and simply allowed to wrap. The three filters are
+   * 270px of content in a 320px line, so they fit on a phone in every language
+   * this demo ships - and they are deliberately not stretched to fill the row,
+   * because a full-width row of three boxes is an app chrome, not this product.
+   */
+  .placebar { flex-wrap: wrap; }
+  .placebar button { flex: 0 1 auto; }
+
+  /* ------------------------------- cards ------------------------------ */
+
+  .lanes { gap: 12px; padding: 12px var(--gutter) 40px; }
+
+  .card { padding: 11px 12px 11px 14px; }
+
+  /*
+   * The ticket and the place stay on one line and stay the loudest thing on the
+   * card; the wrapping is here so that a long place name or a wide clock moves
+   * down a line instead of crushing the ticket.
+   */
+  .card__top { flex-wrap: wrap; row-gap: 2px; }
+  .card__where { text-align: right; margin-left: auto; }
+  .card__ref { white-space: nowrap; }
+
+  /* Item lines are the part a waiter actually reads out, so they get the larger
+     of the two sizes rather than the smaller. */
+  .card__items { font-size: 0.875rem; }
+  .card__items li { padding: 3px 0; }
+
+  /*
+   * The two foot controls. The advance button carries the next status in the
+   * venue's own words, which in Amharic is a long phrase, so its label is allowed
+   * to break rather than be cut off - the button grows to two lines instead.
+   */
+  .card__advance { min-width: 0; padding: 0 10px; white-space: normal; line-height: 1.25; }
+  .card__back { width: 44px; }
+
+  /* A served row is a place, a count and two figures; it wraps rather than
+     squeezing any of them. */
+  .served__list li { flex-wrap: wrap; }
+  .served__list li > span { min-width: 0; }
+}

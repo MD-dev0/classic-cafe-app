@@ -1,0 +1,1095 @@
+/* =============================================================================
+   guest.css — the one-page menu.
+
+   A guest scans a code and is in the menu immediately: no welcome screen, no
+   button to dismiss. Reading order is brand, sticky tools, the whole menu in
+   one scroll, and the order bar.
+
+   The look is a well-set printed menu, not a grid of app cards. Hairlines divide
+   rows. The name sits left, the price is right-aligned on the same line, the
+   Amharic name is a smaller line beneath, and the Add control is the only
+   button on the row. No cards, no shadows, no gradients on surfaces, no icons.
+   ========================================================================== */
+
+/* ============================== welcome ============================== */
+/* Compact. This is an address, not a poster. It scrolls away. */
+
+.welcome {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px var(--gutter) 12px;
+  max-width: var(--shell);
+  margin: 0 auto;
+}
+
+.welcome__id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.welcome__mark { display: flex; flex-shrink: 0; }
+.welcome__mark .logo { height: 26px; width: auto; }
+
+.welcome__name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+/* "You are at" / "Table 7". Pushed to the right of the brand on a laptop. */
+.welcome__where {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-left: auto;
+  order: 3;
+}
+
+.welcome__wherelabel {
+  font-size: 0.75rem;
+  color: var(--ink-mute);
+}
+
+.welcome__wherename {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--petrol);
+}
+
+.welcome .langbar { order: 4; margin-left: 0; }
+
+@media (max-width: 519px) {
+  .welcome { padding: 13px var(--gutter) 10px; gap: 8px 12px; }
+  .welcome__name { font-size: 1.1875rem; }
+  .welcome__where { margin-left: 0; order: 4; width: 100%; }
+  .welcome .langbar { order: 2; margin-left: auto; }
+}
+
+/* ============================== tools =============================== */
+/*
+ * Sticky. Its height is published as --tools-h and each section uses it as
+ * scroll-margin-top, so a tap on a chip lands the heading just below the bar
+ * instead of behind it.
+ */
+
+.tools {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: color-mix(in srgb, var(--chalk) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.tools__search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 9px var(--gutter) 4px;
+}
+
+.tools__search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 38px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-size: 0.9375rem;
+}
+
+/* The search box is the first thing a thumb goes for, so it gets the real
+   44px on a phone rather than the 40px it keeps on a laptop. */
+@media (max-width: 519px) {
+  .tools__search input { min-height: 44px; }
+}
+
+.tools__search input:focus {
+  outline: none;
+  border-color: var(--petrol);
+}
+
+.tools__search input::-webkit-search-cancel-button { display: none; }
+
+.tools__clear {
+  position: absolute;
+  right: calc(var(--gutter) + 6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  font-size: 1.125rem;
+  line-height: 1;
+  color: var(--ink-soft);
+  border-radius: var(--radius);
+}
+
+/* 44px on a phone. No top/transform: the button is absolutely positioned and
+   the flex parent already centres its static position, and adding one would be
+   overwritten by the global 3% press scale, which outranks this rule. */
+@media (max-width: 519px) {
+  .tools__clear {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.tools__clear:hover { color: var(--ink); background: var(--chalk-deep); }
+
+.tools__count {
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 0 var(--gutter) 6px;
+  font-size: 0.6875rem;
+  color: var(--ink-mute);
+}
+
+/* --------------------------- section rail --------------------------- */
+
+.tools__nav {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 0 var(--gutter) 8px;
+}
+
+/*
+ * The chevrons either side of the bar.
+ *
+ * 44px square, which is the target size rather than a decoration: they are
+ * controls, on a bar that already has a search box and a row of names in it.
+ * The mark itself is a single 1.5px stroke drawn in index.html, so it is the
+ * same weight and the same shape on every device, and it is `currentColor` so
+ * it follows the ink. No icon font, no library, nothing fetched.
+ */
+.arrow {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  color: var(--ink-soft);
+  border-radius: var(--radius);
+}
+
+.arrow__chev { display: block; }
+
+.arrow:hover { color: var(--ink); background: var(--chalk-deep); }
+.arrow:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+/*
+ * Hidden rather than greyed. A side that cannot scroll has nothing to offer, and
+ * a dead-looking control still takes 44px and still reads as something broken.
+ * The script sets this from the bar's own scroll position, per side.
+ */
+.arrow[hidden] { display: none; }
+
+/*
+ * On a coarse pointer the bar is swiped, so the buttons go: with them, a 390px
+ * screen was left with 185px of bar, which fits about two section names and
+ * turns navigation into a chore. The rule is the pointer and not the width, so
+ * a touchscreen laptop - coarse pointer, plenty of room - keeps them, and so
+ * does a desktop window narrowed until it looks like a phone.
+ */
+@media (pointer: coarse) {
+  .arrow { display: none; }
+}
+
+/*
+ * The rail scrolls sideways. On a phone that is a swipe; on a laptop it is the
+ * wheel, a drag, the arrow keys or the two chevrons either side.
+ */
+.rail {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0;
+}
+
+.rail::-webkit-scrollbar { display: none; }
+
+.rail:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+/*
+ * The edge fade is a mask, not a decorative gradient: it is only the affordance
+ * that says "there is more this way", so each side carries its own and lights
+ * up only while that side has somewhere to go. One mask covering both edges lit
+ * the start of the bar as well, which said there was a section to the left of
+ * the first one. See the note in the stylesheet header about gradients.
+ */
+.rail[data-fade-l] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+}
+
+.rail[data-fade-r] {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+
+/* Nothing left to scroll once unwrapped, so nothing to fade either. */
+.rail[data-all] {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* The bar smooth-scrolls its own scrollLeft, and a guest who has asked for less
+   motion gets none of it: the JS passes behaviour:'auto' on the programmatic
+   scrolls, and this covers the ones the stylesheet causes. */
+@media (prefers-reduced-motion: reduce) {
+  .rail { scroll-behavior: auto; }
+}
+
+/* "All sections": unwraps the rail so every section is visible at once. On a
+   laptop that is the whole menu structure in one glance, which is what a demo
+   needs. On a phone it simply makes the bar taller. The rule itself is above,
+   with the fades it has to switch off. */
+
+.rail__chip {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.rail__chip:hover { color: var(--ink); border-color: var(--line); }
+
+.rail__chip[aria-current='true'] {
+  background: var(--petrol);
+  color: var(--on-petrol);
+  font-weight: 600;
+}
+
+/* While dragging, the rail must not also smooth-scroll itself. */
+.rail[data-dragging] { scroll-behavior: auto; cursor: grabbing; }
+.rail[data-dragging] .rail__chip { pointer-events: none; }
+
+.tools__all {
+  flex-shrink: 0;
+  align-self: center;
+  margin-left: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+@media (max-width: 759px) {
+  /* The bar is the priority on a phone, so this sits below it rather than
+     stealing its width. */
+  .tools__all { margin-left: 0; }
+  .tools__nav { flex-wrap: wrap; }
+  .tools__all { order: 3; margin-top: 8px; margin-left: var(--gutter); }
+}
+
+.tools__all:hover { color: var(--ink); border-color: var(--ink-faint); }
+.tools__all[aria-expanded='true'] { background: var(--paper); color: var(--petrol); }
+
+/* ================================ menu ============================== */
+
+.menu {
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 4px var(--gutter) 120px;
+}
+
+.section { scroll-margin-top: var(--tools-h, 108px); }
+
+.section + .section { margin-top: 26px; }
+
+.section__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 7px;
+  margin-bottom: 2px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.section__name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.section__alt {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--ink-mute);
+}
+
+.section__tally {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--ink-mute);
+}
+
+/* Nothing found. One quiet line, then the guest is told what to do. */
+.nothing {
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 60px var(--gutter) 120px;
+  text-align: center;
+  font-size: 0.9375rem;
+  color: var(--ink-soft);
+}
+
+/* ============================== dish rows ============================ */
+/*
+ * A printed-menu line: name and Amharic on the left, price flush right on a
+ * fixed column, and one quiet control at the end. Hairlines do the dividing.
+ *
+ * The price column is a fixed width and right-aligned so every price in the
+ * section shares one right edge and forms a clean vertical line down the page.
+ * A column that sizes itself to the number would make that line ragged, which
+ * is the single thing that stops a list of dishes reading as a set menu.
+ */
+
+.dishes { list-style: none; margin: 0; padding: 0; }
+
+.dish {
+  display: grid;
+  grid-template-columns: 1fr 5rem 4.75rem;
+  column-gap: 12px;
+  align-items: start;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dish:first-child { border-top: 0; }
+
+.dish__figure {
+  position: relative;
+  width: 64px;
+  height: 48px;
+  margin: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--chalk-deep);
+  order: -1;
+}
+
+/* The photograph fills the frame and is cropped to it, so the venue can shoot at
+   any proportion and the row height stays fixed. The alt attribute is empty and
+   deliberate: the dish name and price are right here as real text. */
+.dish__figure img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* With a photograph the figure takes its own column; without one the row is
+   pure text and the name starts at the left margin. */
+.dish--photo { grid-template-columns: 64px 1fr 5rem 4.75rem; }
+.dish--photo .dish__body { grid-column: 2; }
+
+.dish__body { min-width: 0; }
+
+.dish__name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+}
+
+/* The Amharic name, smaller and quieter, directly under its English.
+   1.5, matching the Ethiopic rule in base.css: tone marks above and below the
+   glyph need the room, and 1.35 crowded them against the line above. */
+.dish__alt {
+  display: block;
+  margin-top: 1px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.dish__desc {
+  margin-top: 4px;
+  max-width: 62ch;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.dish__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+/* Price, right-aligned in its fixed column, on the first line of the row. */
+.dish__price {
+  align-self: start;
+  padding-top: 1px;
+  text-align: right;
+  font-size: 0.9375rem;
+  color: var(--petrol);
+  white-space: nowrap;
+}
+
+.tag {
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  font-size: 0.625rem;
+  color: var(--ink-mute);
+  background: var(--paper);
+}
+
+.tag--out {
+  border-color: color-mix(in srgb, var(--oxblood) 35%, transparent);
+  background: var(--oxblood-tint);
+  color: var(--oxblood);
+}
+
+.dish__action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: start;
+  min-width: 68px;
+  padding-top: 1px;
+}
+
+.stepper { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Quiet: an outline, not a filled block. One thing on the row. */
+.add {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--petrol);
+  background: transparent;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  transition: border-color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+/* 44px on a phone. The column it sits in is 4.75rem and the row is a printed
+   line, so this is the one control on the menu whose height is allowed to
+   grow on a touch screen rather than its box being left at 34px. */
+@media (max-width: 519px) {
+  .add { min-height: 44px; padding: 0 16px; }
+}
+
+.add:hover { border-color: var(--petrol); background: var(--petrol-tint); }
+
+.dish--out { opacity: 0.58; }
+.dish--out .dish__figure { filter: grayscale(0.75); }
+
+/*
+ * A dish that went sold out while it sat in the order. The server refuses the
+ * whole order rather than quietly dropping the line, so the guest is told which
+ * line is the problem and can take it out. Marked with the same oxblood the
+ * finished-today tag uses, and never hidden: an order that silently loses a dish
+ * is an order the guest did not place.
+ */
+.line--out { color: var(--ink-mute); }
+.line--out .line__name { text-decoration: line-through; text-decoration-color: var(--ink-mute); }
+.line--out .line__figure img { filter: grayscale(1); }
+
+@media (min-width: 900px) {
+  .dish { padding: 12px 0; }
+  .dish__name { font-size: 1rem; }
+}
+
+/* ============================== foot ================================= */
+
+.menufoot {
+  margin-top: 40px;
+  padding-bottom: 8px;
+  text-align: center;
+}
+
+.menufoot .rule--marked { width: 84px; margin: 0 auto 14px; }
+
+.menufoot__name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  color: var(--petrol);
+}
+
+.menufoot__line {
+  margin-top: 3px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.menufoot__demo {
+  margin-top: 12px;
+  font-size: 0.625rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+
+/* ============================ order bar ============================= */
+
+.orderbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  padding: 9px var(--gutter) calc(9px + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--chalk) 93%, transparent);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+}
+
+.orderbar__inner {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 12px 16px;
+  min-height: 50px;
+  border-radius: var(--radius);
+  background: var(--petrol);
+  color: var(--on-petrol);
+  text-align: left;
+}
+
+.orderbar__inner:hover { background: var(--petrol-deep); }
+
+.orderbar__count {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.orderbar__total {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--brass-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.orderbar__more {
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, var(--on-petrol) 78%, transparent);
+  white-space: nowrap;
+}
+
+@media (max-width: 419px) {
+  .orderbar__more { display: none; }
+}
+
+/* ============================== review ============================== */
+/*
+ * The order sheet. Same ground, same type, same hairlines as the menu - it is
+ * the next page of the same document, not a dialog from somewhere else.
+ *
+ * The width is deliberate rather than a narrow column floating in a wide window:
+ * 560px on a 1366px screen reads as an accident. A wider measure, the same
+ * gutter rhythm as the menu, and one right edge that the quantities and the
+ * prices both hang off, so the summary is legible as a column.
+ */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--chalk);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet__inner {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 900px) {
+  /* A hairline down each side, so the measure reads as chosen rather than as the
+     full window with text lost in the middle. */
+  .sheet__inner { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+}
+
+.sheet__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px var(--gutter);
+  background: color-mix(in srgb, var(--chalk) 95%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 2px solid var(--petrol);
+}
+
+/* The chevron is inline SVG in the markup, not a U+2190 in a ::before. That
+   arrow was the same font-dependent punctuation the section rail threw out (see
+   index.html): one mark, drawn here, in the current ink, on every device.
+   inline-flex so the stroke sits on the text's optical centre. */
+.sheet__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+  padding: 6px 10px 6px 0;
+  white-space: nowrap;
+}
+
+.sheet__back:hover { color: var(--petrol); }
+
+.sheet__head h2 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin-left: auto;
+}
+
+/*
+ * The list takes its natural height and the foot grows to fill the rest.
+ *
+ * The other way round - a flexing body - pushed the total some 230px below the
+ * last dish on a laptop, which is precisely the dead space that made this page
+ * look disconnected from the menu. Growing the foot keeps the total hard against
+ * the last row, where a receipt's sum belongs, and still carries the paper
+ * background down to the bottom of a tall window.
+ */
+.sheet__body { flex: 0 0 auto; padding: 4px var(--gutter) 0; }
+
+/*
+ * Name and Amharic on the left, quantity and price hanging off one right edge.
+ * The price column is fixed width, exactly as in the menu, so a run of prices
+ * forms a line rather than a ragged edge.
+ */
+.line {
+  display: grid;
+  grid-template-columns: 1fr auto 5.5rem;
+  column-gap: 12px;
+  align-items: center;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.line--photo { grid-template-columns: 54px 1fr auto 5.5rem; }
+
+.line__figure {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--chalk-deep);
+}
+
+.line__figure img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.line__name {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.line__alt { display: block; margin-top: 1px; font-size: 0.8125rem; line-height: 1.5; color: var(--ink-soft); }
+
+.line__qty { display: inline-flex; align-items: center; gap: 4px; }
+
+.line__total {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--petrol);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The foot's own top rule is the divider, so the last row must not draw a
+   second one directly under it. */
+.line:last-child { border-bottom: 0; }
+
+.sheet__foot {
+  flex: 1 0 auto;
+  padding: 0 var(--gutter) calc(24px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+/*
+ * Ordering paused from the board, shown where the Send button was.
+ *
+ * The same brass left-edge rule the order bar and a kitchen note already use, so
+ * it reads as the venue speaking rather than as an error the guest caused. No
+ * shadow and no wash: the guest menu has neither anywhere, and a pause message
+ * is not a different kind of surface.
+ */
+.paused {
+  padding: 11px 13px;
+  border-left: 2px solid var(--brass);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--brass-tint);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.field { display: block; margin-bottom: 18px; }
+
+.field__label {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--chalk);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 68px;
+}
+
+.field textarea:focus { border-color: var(--petrol); outline: none; }
+
+/*
+ * The total closes the list above it: the foot's hairline, a short brass segment
+ * in it, then the word set quietly and the figure set large on the same right
+ * edge as every price in the order. The note and the send button sit below it -
+ * the sum is the end of the receipt, not part of the form.
+ */
+.total {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 20px;
+  padding-top: 18px;
+}
+
+.total::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 84px;
+  height: 2px;
+  background: var(--brass);
+}
+
+.total > span {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  letter-spacing: 0.01em;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+}
+
+.total strong {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  color: var(--petrol);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet__fine {
+  margin-top: 12px;
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: var(--ink-mute);
+  text-align: center;
+}
+
+/* =========================== confirmation =========================== */
+
+.done {
+  min-height: 100svh;
+  display: flex;
+  /* align-items: center would push the top of an overflowing panel above the
+     scroll origin, where it cannot be reached. An auto margin centres the same
+     way and never clips. */
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px var(--gutter) calc(32px + env(safe-area-inset-bottom));
+  background: var(--petrol);
+  color: var(--on-petrol);
+}
+
+.done__inner {
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  text-align: center;
+}
+
+.done__tick {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 18px;
+  border: 2px solid var(--brass);
+  border-radius: 50%;
+  position: relative;
+}
+
+.done__tick::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 10px;
+  width: 11px;
+  height: 19px;
+  border: solid var(--brass);
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+
+.done__title { color: var(--on-petrol); font-size: 1.75rem; }
+
+.done__body {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--on-petrol) 82%, transparent);
+}
+
+.done__ref {
+  margin: 24px 0 18px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--on-petrol) 22%, transparent);
+  border-radius: var(--radius);
+}
+
+.done__reflabel {
+  display: block;
+  font-size: 0.6875rem;
+  color: color-mix(in srgb, var(--on-petrol) 70%, transparent);
+}
+
+.done__refvalue {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  letter-spacing: 0.01em;
+  color: var(--brass-light);
+}
+
+.done__lines { list-style: none; margin: 0; padding: 0; text-align: left; font-size: 0.8125rem; }
+
+.done__lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--on-petrol) 14%, transparent);
+  color: color-mix(in srgb, var(--on-petrol) 88%, transparent);
+}
+
+.done__lines .qty { color: var(--brass-light); font-family: var(--font-display); font-weight: 600; }
+
+.done__wait {
+  margin: 22px 0 6px;
+  padding-top: 18px;
+  border-top: 1px solid color-mix(in srgb, var(--on-petrol) 18%, transparent);
+}
+
+.done__waitlabel {
+  display: block;
+  font-size: 0.75rem;
+  color: color-mix(in srgb, var(--on-petrol) 70%, transparent);
+}
+
+.done__waitvalue {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+  color: var(--on-petrol);
+}
+
+.done__where {
+  margin-top: 14px;
+  font-size: 0.875rem;
+  color: color-mix(in srgb, var(--on-petrol) 82%, transparent);
+}
+
+.done__again {
+  margin-top: 22px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid color-mix(in srgb, var(--on-petrol) 40%, transparent);
+  border-radius: var(--radius);
+  color: var(--on-petrol);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.done__again:hover { background: color-mix(in srgb, var(--on-petrol) 10%, transparent); }
+
+/* ============================ unknown code ========================== */
+/* A code that resolves to no location. It is built like .done - petrol, centred,
+   brand mark - so a guest who reaches it by mistake sees the same venue as one
+   who reached the menu. Not an error state: nothing red, no stack trace, no
+   "400 unknown table or room". */
+
+.lost {
+  min-height: 100svh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px var(--gutter) calc(32px + env(safe-area-inset-bottom));
+  background: var(--petrol);
+  color: var(--on-petrol);
+}
+
+.lost__inner {
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  text-align: center;
+}
+
+.lost__mark { display: flex; justify-content: center; margin-bottom: 20px; }
+
+.lost__title { color: var(--on-petrol); font-size: 1.5rem; }
+
+.lost__body {
+  margin-top: 10px;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--on-petrol) 84%, transparent);
+}
+
+/* The switcher, centred under the message. Kept above the address rule so the
+   guest's next move (choose a language, then find a waiter) reads top to bottom. */
+.lost__langs {
+  display: flex;
+  justify-content: center;
+  width: fit-content;
+  margin: 22px auto 0;
+}
+
+.lost__langs button[aria-pressed='true'] { background: var(--brass); color: var(--on-brass); }
+
+/* The address of the place, so a guest stranded by a stale code can walk in
+   and be served rather than having to find somewhere else to eat. */
+.lost__address {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--on-petrol) 20%, transparent);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--on-petrol) 66%, transparent);
+}
+
+/* =============================== toast ============================== */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  z-index: 70;
+  max-width: min(90vw, 420px);
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.toast[data-tone='bad'] { background: var(--oxblood); color: #fff; }
+
+/* ============================= demo picker ========================== */
+/* Only when config.demo.allowUnscannedDemo is on: a pitch on a laptop with no
+   QR code in your hand. Turn it off before a real guest sees it. */
+
+.demo {
+  width: 100%;
+  margin: 0 0 18px;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+.demo__note {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+
+.demo__group {
+  margin-top: 12px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+
+.demo__list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.demo__list .add { min-height: 32px; font-size: 0.75rem; }

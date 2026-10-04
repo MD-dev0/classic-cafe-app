@@ -1,0 +1,573 @@
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { DATA_DIR, config, menu } from './config.js';
+
+const DB_FILE = join(DATA_DIR, 'orders.db');
+
+export const db = new DatabaseSync(DB_FILE);
+db.exec('PRAGMA journal_mode = WAL');
+db.exec('PRAGMA foreign_keys = ON');
+
+/*
+ * The three tables from the brief, unchanged:
+ *   MENU_ITEMS(id, category, name, description, price, image_url, available)
+ *   ORDERS(id, table_or_room, status, created_at)
+ *   ORDER_ITEMS(order_id, menu_item_id, quantity)
+ *
+ * MENU_ITEMS.name and .description hold the default-language text, so the base
+ * schema stays exactly as specified. Translations, category names, the drawn
+ * "art" descriptor and order extras live in side tables. Nothing in the brief is
+ * moved or renamed.
+ */
+db.exec(`
+CREATE TABLE IF NOT EXISTS MENU_ITEMS (
+  id          INTEGER PRIMARY KEY,
+  category    TEXT    NOT NULL,
+  name        TEXT    NOT NULL,
+  description TEXT    NOT NULL DEFAULT '',
+  price       INTEGER NOT NULL,
+  image_url   TEXT,
+  available   INTEGER NOT NULL DEFAULT 1,
+  photo_note  TEXT    NOT NULL DEFAULT '',
+  retired     INTEGER NOT NULL DEFAULT 0,
+  sold_out    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS MENU_ITEM_I18N (
+  menu_item_id INTEGER NOT NULL REFERENCES MENU_ITEMS(id) ON DELETE CASCADE,
+  lang         TEXT    NOT NULL,
+  name         TEXT    NOT NULL,
+  description  TEXT    NOT NULL DEFAULT '',
+  PRIMARY KEY (menu_item_id, lang)
+);
+
+CREATE TABLE IF NOT EXISTS CATEGORIES (
+  id    TEXT PRIMARY KEY,
+  sort  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS CATEGORY_I18N (
+  category_id TEXT NOT NULL REFERENCES CATEGORIES(id) ON DELETE CASCADE,
+  lang        TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  PRIMARY KEY (category_id, lang)
+);
+
+CREATE TABLE IF NOT EXISTS ORDERS (
+  id             TEXT PRIMARY KEY,
+  table_or_room  TEXT    NOT NULL,
+  status         TEXT    NOT NULL DEFAULT 'new',
+  created_at     TEXT    NOT NULL,
+  updated_at     TEXT    NOT NULL,
+  note           TEXT    NOT NULL DEFAULT '',
+  guest_language TEXT    NOT NULL DEFAULT 'en',
+  wait_minutes   INTEGER NOT NULL DEFAULT 15
+);
+
+CREATE TABLE IF NOT EXISTS ORDER_ITEMS (
+  order_id     TEXT    NOT NULL REFERENCES ORDERS(id) ON DELETE CASCADE,
+  menu_item_id INTEGER NOT NULL REFERENCES MENU_ITEMS(id),
+  quantity     INTEGER NOT NULL CHECK (quantity > 0),
+  PRIMARY KEY (order_id, menu_item_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_status  ON ORDERS(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON ORDERS(created_at);
+`);
+
+/*
+ * The switches on the staff board: is ordering paused, does the board chime.
+ * A key/value table rather than a column on ORDERS, because these are facts about
+ * the venue right now, not about an order, and there will be more of them.
+ */
+db.exec(`
+CREATE TABLE IF NOT EXISTS VENUE_SETTINGS (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`);
+
+/*
+ * Migrations. `CREATE TABLE IF NOT EXISTS` will not add a column to a table that
+ * already exists, so a database created by an earlier version keeps the old shape
+ * and the seed's INSERT then fails on a missing column. Check the real shape and
+ * bring it forward.
+ */
+function columnsOf(table) {
+  return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+}
+
+if (!columnsOf('MENU_ITEMS').has('photo_note')) {
+  db.exec("ALTER TABLE MENU_ITEMS ADD COLUMN photo_note TEXT NOT NULL DEFAULT ''");
+  console.log('  migrated MENU_ITEMS: added photo_note');
+}
+
+if (!columnsOf('MENU_ITEMS').has('retired')) {
+  db.exec('ALTER TABLE MENU_ITEMS ADD COLUMN retired INTEGER NOT NULL DEFAULT 0');
+  console.log('  migrated MENU_ITEMS: added retired');
+}
+
+/*
+ * sold_out is deliberately NOT the same column as available.
+ *
+ * `available` belongs to the venue's data: it is seeded from menu.json on every
+ * boot, so it always reflects what the file says. `sold_out` belongs to the floor:
+ * a member of staff marks a dish finished at 21:40 and that has to still be
+ * finished after the server is restarted for a demo the next morning. Sharing one
+ * column would mean the first `npm run reseed` - and the server reseeds at boot -
+ * quietly put a sold-out dish back on the menu.
+ *
+ * So a dish is orderable only when the file says it exists AND nobody has marked
+ * it sold out. readMenu() and the order guard both read the pair, so the button
+ * and the server can never disagree.
+ */
+if (!columnsOf('MENU_ITEMS').has('sold_out')) {
+  db.exec('ALTER TABLE MENU_ITEMS ADD COLUMN sold_out INTEGER NOT NULL DEFAULT 0');
+  console.log('  migrated MENU_ITEMS: added sold_out');
+}
+
+/*
+ * delivered_at: when this order was actually delivered to the guest.
+ *
+ * `updated_at` could never answer that. It is re-stamped on every status write,
+ * including a step backwards, so after ready -> delivered -> ready -> delivered
+ * it holds the LAST transition and nothing else. A board that showed it as a
+ * delivery time would report the moment somebody corrected a mis-tap.
+ *
+ * Nullable, and with no DEFAULT, which is the whole point. SQLite permits a
+ * nullable column with no default to be added to a populated table by ALTER
+ * TABLE, so this does not rebuild the table and every existing row reads back
+ * NULL. A row that was delivered before this column existed therefore reports no
+ * delivery time at all rather than one invented from updated_at, which would be a
+ * guess presented as a record. An honest dash is the correct answer for it.
+ *
+ * Written exactly once (see api.js): on the transition INTO delivered, and only
+ * while the column is still NULL. Never overwritten, never cleared, never
+ * recomputed. It answers "when did this get to the table", which is a fact about
+ * the past and does not stop being true because somebody stepped the order back.
+ */
+if (!columnsOf('ORDERS').has('delivered_at')) {
+  db.exec('ALTER TABLE ORDERS ADD COLUMN delivered_at TEXT');
+  console.log('  migrated ORDERS: added delivered_at');
+}
+
+/*
+ * History is read by delivered event, not by current status.
+ *
+ * The status filter is deliberately absent here. An order that was delivered and
+ * then stepped back to `ready` was still delivered - the food went out - so it
+ * belongs in the history, and this is the one query in the file that can find it,
+ * because delivered_at is the record of the event and status is only the record of
+ * where the order sits now. The board's "Served today" is a different question
+ * (what has the board finished right now) and filters on status there instead.
+ *
+ * Both read the same column, so the two can never disagree about when a delivery
+ * happened or how long it took.
+ */
+if (!db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_orders_delivered'").get()) {
+  db.exec('CREATE INDEX idx_orders_delivered ON ORDERS(delivered_at)');
+  console.log('  migrated ORDERS: added idx_orders_delivered');
+}
+
+// Section emoji were in the menu and are now gone from it, along with the column
+// that held them. They rendered per device - a flag pair is two letters on
+// Windows - so nothing in the data or the database carries one.
+if (columnsOf('CATEGORIES').has('emoji')) {
+  db.exec('ALTER TABLE CATEGORIES DROP COLUMN emoji');
+  console.log('  migrated: dropped CATEGORIES.emoji');
+}
+
+// The drawn-dish system was removed: a small illustration per dish is the generic
+// template look, and it says nothing about the actual food. The old table is
+// dropped rather than left behind as a trap.
+if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='MENU_ITEM_ART'").get()) {
+  db.exec('DROP TABLE MENU_ITEM_ART');
+  console.log('  migrated: dropped MENU_ITEM_ART');
+}
+
+export const STATUSES = ['new', 'preparing', 'ready', 'delivered'];
+
+function defaultLang() {
+  return config()?.copy?.defaultLanguage ?? 'en';
+}
+
+function pick(map, lang) {
+  if (!map) return '';
+  return map[lang] ?? map[defaultLang()] ?? Object.values(map)[0] ?? '';
+}
+
+/**
+ * Load data/menu.json into the database. Existing rows are updated in place so
+ * price and availability edits never orphan a past order. Item ids are stable.
+ */
+export function seed({ quiet = false } = {}) {
+  const data = menu();
+  if (!data.items?.length) return { items: 0, categories: 0 };
+
+  const lang = defaultLang();
+  const upsertItem = db.prepare(`
+    INSERT INTO MENU_ITEMS (id, category, name, description, price, image_url, available, photo_note, retired)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+    ON CONFLICT(id) DO UPDATE SET
+      category = excluded.category, name = excluded.name,
+      description = excluded.description, price = excluded.price,
+      image_url = excluded.image_url, available = excluded.available,
+      photo_note = excluded.photo_note,
+      retired = 0
+  `);
+  const clearI18n = db.prepare('DELETE FROM MENU_ITEM_I18N WHERE menu_item_id = ?');
+  const putI18n = db.prepare(
+    'INSERT OR REPLACE INTO MENU_ITEM_I18N (menu_item_id, lang, name, description) VALUES (?, ?, ?, ?)'
+  );
+  const upsertCat = db.prepare(
+    'INSERT INTO CATEGORIES (id, sort) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET sort = excluded.sort'
+  );
+  const clearCatI18n = db.prepare('DELETE FROM CATEGORY_I18N WHERE category_id = ?');
+  const putCatI18n = db.prepare('INSERT OR REPLACE INTO CATEGORY_I18N (category_id, lang, name) VALUES (?, ?, ?)');
+
+  db.exec('BEGIN');
+  let removed = 0;
+  let removedCats = 0;
+  try {
+    for (const c of data.categories ?? []) {
+      upsertCat.run(c.id, c.order ?? 0);
+      clearCatI18n.run(c.id);
+      for (const [l, name] of Object.entries(c.name ?? {})) putCatI18n.run(c.id, l, name);
+    }
+
+    for (const it of data.items ?? []) {
+      upsertItem.run(
+        it.id,
+        it.category,
+        pick(it.name, lang),
+        pick(it.description, lang),
+        it.price,
+        it.photo ?? it.image_url ?? null,
+        it.available === false ? 0 : 1,
+        it.photoNote ?? ''
+      );
+      clearI18n.run(it.id);
+      for (const [l, name] of Object.entries(it.name ?? {})) {
+        putI18n.run(it.id, l, name, pick(it.description, l));
+      }
+    }
+
+    /*
+     * Retire anything the menu file no longer lists. Deleting would be simpler
+     * but ORDER_ITEMS references MENU_ITEMS, and a dish taken off the menu must
+     * keep its row so a past order can still say what it actually was. Retiring
+     * hides it from the menu and keeps it readable in history; putting the item
+     * back in the file un-retires it, because the upsert above always clears
+     * the flag.
+     */
+    const keep = new Set((data.items ?? []).map((i) => i.id));
+    const stale = db
+      .prepare('SELECT id, name FROM MENU_ITEMS WHERE retired = 0')
+      .all()
+      .filter((r) => !keep.has(r.id));
+    if (stale.length) {
+      const retire = db.prepare('UPDATE MENU_ITEMS SET retired = 1, available = 0 WHERE id = ?');
+      for (const row of stale) retire.run(row.id);
+    }
+    removed = stale.length;
+
+    /* Sections are plain text, not a foreign key, so one that is gone from the
+       file can be deleted outright. Left behind, the old sections sit in the
+       category bar next to the new ones and every one of them opens onto an
+       empty page. */
+    const keepCats = new Set((data.categories ?? []).map((c) => c.id));
+    const staleCats = db.prepare('SELECT id FROM CATEGORIES').all().filter((r) => !keepCats.has(r.id));
+    for (const row of staleCats) db.prepare('DELETE FROM CATEGORIES WHERE id = ?').run(row.id);
+    removedCats = staleCats.length;
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  if (!quiet) {
+    console.log(`  menu seeded — ${data.items.length} items, ${data.categories.length} categories`);
+    if (removed) console.log(`  retired ${removed} item(s) no longer on the menu`);
+    if (removedCats) console.log(`  removed ${removedCats} section(s) no longer in the file`);
+  }
+  return { items: data.items.length, categories: data.categories.length ?? 0, removed, removedCats };
+}
+
+/** Menu rows joined with translations, ordered the way config says. */
+export function readMenu() {
+  /*
+   * Translations live as one row per (item, language) with name and description
+   * in separate columns, but the API hands them back as two parallel maps of
+   * lang -> string. Keeping those two shapes apart matters: flattening them into
+   * one map gives { en: { name, description } }, and every caller expecting a
+   * plain string then quietly renders "[object Object]".
+   */
+  const names = new Map();
+  const descs = new Map();
+  for (const r of db.prepare('SELECT * FROM MENU_ITEM_I18N').all()) {
+    if (!names.has(r.menu_item_id)) {
+      names.set(r.menu_item_id, {});
+      descs.set(r.menu_item_id, {});
+    }
+    names.get(r.menu_item_id)[r.lang] = r.name;
+    descs.get(r.menu_item_id)[r.lang] = r.description;
+  }
+
+  const categories = db
+    .prepare('SELECT * FROM CATEGORIES ORDER BY sort, id')
+    .all()
+    .map((c) => ({
+      id: c.id,
+      name: Object.fromEntries(
+        db.prepare('SELECT lang, name FROM CATEGORY_I18N WHERE category_id = ?').all(c.id).map((r) => [r.lang, r.name])
+      )
+    }));
+
+  const items = db
+    .prepare('SELECT * FROM MENU_ITEMS WHERE retired = 0 ORDER BY category, id')
+    .all()
+    .map((r) => ({
+      id: r.id,
+      category: r.category,
+      name: { [defaultLang()]: r.name, ...(names.get(r.id) ?? {}) },
+      description: { [defaultLang()]: r.description, ...(descs.get(r.id) ?? {}) },
+      price: r.price,
+      /*
+       * Orderable means both things at once: the file still lists it, and nobody
+       * on the floor has marked it sold out. The two live in separate columns so
+       * a reseed cannot undo the floor, and they are folded together here so no
+       * screen has to know that.
+       */
+      available: !!r.available && !r.sold_out,
+      image_url: r.image_url ?? null,
+      photoNote: r.photo_note ?? ''
+    }));
+
+  /*
+   * Return items in menu order, not in whatever order the table hands them over.
+   * SQL sorted by category name, which put "burgers" before "breakfast" and
+   * every section in the wrong place relative to the file the venue actually
+   * wrote. The section order in data/menu.json is the printed menu's order, so
+   * the API has to agree with it.
+   */
+  const sectionOrder = new Map(categories.map((c, i) => [c.id, i]));
+  items.sort((a, b) => {
+    const bySection = (sectionOrder.get(a.category) ?? 999) - (sectionOrder.get(b.category) ?? 999);
+    return bySection !== 0 ? bySection : a.id - b.id;
+  });
+
+  // diet is presentation-only, so it is merged in from the seed file rather than
+  // widening the MENU_ITEMS schema the brief specifies.
+  const dietById = new Map((menu().items ?? []).map((i) => [i.id, i.diet ?? null]));
+  for (const it of items) it.diet = dietById.get(it.id) ?? null;
+
+  return { categories, items };
+}
+
+/**
+ * Delivered orders, newest delivery first, with their lines.
+ *
+ * "Delivered" here means delivered_at IS NOT NULL, not status = 'delivered'. An
+ * order that went out and was then stepped back to ready was still delivered, and
+ * hiding it from the venue's own history would mean the record of what it served
+ * depended on whether a waiter later noticed a mis-tap.
+ *
+ * Every filter is optional and narrows only. The date filter is a half-open range
+ * [date 00:00, next date 00:00) applied to delivered_at, because a stored ISO
+ * timestamp compared against a bare YYYY-MM-DD as a string prefix is wrong the
+ * moment a timezone is involved. An empty or unparseable date is ignored rather
+ * than treated as "no results", so a half-typed date in a filter box does not blank
+ * the page.
+ *
+ * Reuses the same per-order line loader as readOrders(), so a dish is named from
+ * the same tables and a retired dish still resolves to "Removed from menu" rather
+ * than vanishing from the record.
+ */
+export function readHistory({ date = null, ref = null, place = null, limit = 50 } = {}) {
+  const where = ['delivered_at IS NOT NULL'];
+  const args = [];
+
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+    const from = `${date.trim()}T00:00:00.000Z`;
+    const next = new Date(Date.parse(from) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    where.push('delivered_at >= ? AND delivered_at < ?');
+    args.push(from, `${next}T00:00:00.000Z`);
+  }
+
+  if (typeof ref === 'string' && ref.trim()) {
+    // The venue's own ticket prefix and numbering, so GH-0042 and 42 both find it.
+    where.push('(id = ? COLLATE NOCASE OR id LIKE ? COLLATE NOCASE)');
+    args.push(ref.trim(), `%${ref.trim()}%`);
+  }
+
+  if (typeof place === 'string' && place.trim()) {
+    where.push('table_or_room = ? COLLATE NOCASE');
+    args.push(place.trim());
+  }
+
+  const rows = db
+    .prepare(`SELECT * FROM ORDERS WHERE ${where.join(' AND ')} ORDER BY delivered_at DESC, id DESC LIMIT ?`)
+    .all(...args, limit);
+
+  return rows.map((o) => orderWithLines(o));
+}
+
+/**
+ * One order plus its lines, in the shape the board, the guest confirmation and the
+ * history page all consume. Extracted so readOrders() and readHistory() cannot
+ * drift into describing the same order two different ways - the fulfilment
+ * duration on the history page and on "Served today" is the same subtraction
+ * because it is the same function reading the same two stored columns.
+ */
+function orderWithLines(o) {
+  const itemStmt = db.prepare('SELECT * FROM ORDER_ITEMS WHERE order_id = ?');
+  const names = db.prepare('SELECT lang, name FROM MENU_ITEM_I18N WHERE menu_item_id = ?');
+  const getMenu = db.prepare('SELECT id, name, price, available, image_url FROM MENU_ITEMS WHERE id = ?');
+
+  const lines = itemStmt.all(o.id).map((li) => {
+    const m = getMenu.get(li.menu_item_id);
+    const tr = {};
+    for (const r of m ? names.all(li.menu_item_id) : []) tr[r.lang] = r.name;
+    return {
+      menu_item_id: li.menu_item_id,
+      quantity: li.quantity,
+      name: m ? { [defaultLang()]: m.name, ...tr } : { en: 'Removed from menu' },
+      price: m ? m.price : 0,
+      line_total: (m ? m.price : 0) * li.quantity
+    };
+  });
+
+  return {
+    id: o.id,
+    table_or_room: o.table_or_room,
+    status: o.status,
+    created_at: o.created_at,
+    updated_at: o.updated_at,
+    /*
+     * Null on any order that has not been delivered, and null on any order
+     * delivered before this column existed. Both are honest and both must reach
+     * the browser as null rather than as a substituted value: a screen that
+     * cannot tell an order that was never delivered apart from one whose
+     * invent one of them.
+     */
+    delivered_at: o.delivered_at ?? null,
+    note: o.note,
+    guest_language: o.guest_language,
+    wait_minutes: o.wait_minutes,
+    total: lines.reduce((n, l) => n + l.line_total, 0),
+    item_count: lines.reduce((n, l) => n + l.quantity, 0),
+    items: lines
+  };
+}
+
+export function nowIso() {
+  return new Date().toISOString();
+}
+
+/* ------------------------------------------------------------- switches */
+
+/*
+ * The board's switches, as a map. Only two today, and a missing row means off:
+ * a fresh database and a database that has never had a switch touched should
+ * behave the same way, which is the whole point of a default.
+ */
+const SETTING_DEFAULTS = { ordering_paused: '0', chime: '0' };
+
+/**
+ * The staff-side view of availability.
+ *
+ * Both flags, kept apart, and that is the whole reason this exists rather than
+ * the guest menu being reused. The guest endpoint folds them together and is
+ * public, which is right for a guest; a member of staff marking a dish sold out
+ * needs to know which of the two said so, because "the file has no such dish" and
+ * "somebody marked it finished" are different problems with different fixes.
+ */
+export function readStock() {
+  const rows = db
+    .prepare('SELECT id, sold_out, available FROM MENU_ITEMS WHERE retired = 0')
+    .all();
+  return new Map(rows.map((r) => [r.id, { soldOut: !!r.sold_out, available: !!r.available }]));
+}
+
+/**
+ * The switches, as the shape both apps use. Read on every poll, so it is one
+ *  small query and nothing clever.
+ */
+export function readSettings() {
+  const stored = new Map(
+    db.prepare('SELECT key, value FROM VENUE_SETTINGS').all().map((r) => [r.key, r.value])
+  );
+  const on = (key) => (stored.get(key) ?? SETTING_DEFAULTS[key]) === '1';
+  /*
+   * The sold-out count rides along with the switches rather than getting an
+   * endpoint of its own. It is not a switch - it is the one fact a waiter wants
+   * without opening the 161-row panel - and the board already re-reads this
+   * object on a timer, so folding the number in costs one aggregate and saves
+   * a second request per poll. Retired rows are excluded: a dish taken off the
+   * menu is not sold out, it is gone, and counting it would put a number on the
+   * header that nobody can act on.
+   */
+  const soldOut = db
+    .prepare('SELECT COUNT(*) AS n FROM MENU_ITEMS WHERE sold_out = 1 AND retired = 0')
+    .get().n;
+  return { orderingPaused: on('ordering_paused'), chime: on('chime'), soldOutCount: soldOut };
+}
+
+/**
+ * Write the switches that were actually sent and return the state afterwards.
+ *
+ * Returns the whole object rather than echoing the patch, so the board renders
+ * the server's answer: two staff on two devices, and the one that lost the race
+ * still shows what is true.
+ */
+export function writeSettings(patch = {}) {
+  const put = db.prepare('INSERT INTO VENUE_SETTINGS (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  const allowed = { ordering_paused: 'orderingPaused', chime: 'chime' };
+  db.exec('BEGIN');
+  try {
+    for (const [key, flag] of Object.entries(allowed)) {
+      if (typeof patch[flag] !== 'boolean') continue;
+      put.run(key, patch[flag] ? '1' : '0');
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return readSettings();
+}
+
+/**
+ * Mark a dish sold out, or back in.
+ *
+ * Returns the item's orderability, or null when the id is not on the menu. The
+ * board has to be able to tell that its tap landed, rather than that a request
+ * for a dish nobody serves was quietly accepted: a silent success is how a dish
+ * stays marked sold out for the rest of service.
+ */
+export function setSoldOut(id, soldOut) {
+  const item = db.prepare('SELECT id FROM MENU_ITEMS WHERE id = ? AND retired = 0').get(id);
+  if (!item) return null;
+  db.prepare('UPDATE MENU_ITEMS SET sold_out = ? WHERE id = ?').run(soldOut ? 1 : 0, id);
+  const row = db.prepare('SELECT available, sold_out FROM MENU_ITEMS WHERE id = ?').get(id);
+  return { menu_item_id: id, sold_out: !!row.sold_out, available: !!row.available && !row.sold_out };
+}
+
+/** Human order reference, e.g. GH-0042. Staff read these out across a room. */
+export function nextOrderId(prefix) {
+  const row = db.prepare(`SELECT id FROM ORDERS WHERE id LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}-%`);
+  const last = row ? Number(row.id.slice(prefix.length + 1)) : 0;
+  return `${prefix}-${String(last + 1).padStart(4, '0')}`;
+}
+
+/**
+ * Orders plus their lines, newest first, with the current menu name for each
+ * line. Returns the shape both the guest confirmation and the staff board want.
+ */
+export function readOrders({ since = null } = {}) {
+  const rows = since
+    ? db.prepare('SELECT * FROM ORDERS WHERE created_at > ? ORDER BY created_at DESC').all(since)
+    : db.prepare('SELECT * FROM ORDERS ORDER BY created_at DESC LIMIT 200').all();
+
+  return rows.map((o) => orderWithLines(o));
+}

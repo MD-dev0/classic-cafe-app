@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eaede4">
+<title>Menu</title>
+<!-- No external requests: no CDN, no analytics. Fonts are self-hosted from /fonts. -->
+<link rel="stylesheet" href="/assets/css/base.css">
+<link rel="stylesheet" href="/assets/css/guest.css">
+</head>
+<body>
+
+<!--
+  One page. A guest scans a code and is already in the menu: there is no welcome
+  screen to dismiss, because a screen that says "open the menu" before showing
+  the menu is a screen that can be lost.
+
+  Reading order is brand, then the sticky tools, then the whole menu in one
+  scroll, then the order bar. Everything the guest needs is on this document.
+-->
+<div id="app" class="app">
+
+  <!-- ========================== welcome ========================== -->
+  <header class="welcome" id="welcome">
+    <div class="welcome__id">
+      <span class="welcome__mark" id="brandMark"></span>
+      <h1 class="welcome__name" id="brandName"></h1>
+    </div>
+    <p class="welcome__where">
+      <span class="welcome__wherelabel" id="whereLabel"></span>
+      <span class="welcome__wherename" id="whereName"></span>
+    </p>
+    <div class="langbar" id="langbar" role="group" aria-label="Language"></div>
+  </header>
+
+  <!-- ======================= sticky tools ======================== -->
+  <div class="tools" id="tools">
+
+    <div class="tools__search">
+      <label class="visually-hidden" for="search" id="searchLabel"></label>
+      <input type="search" id="search" autocomplete="off" autocapitalize="none"
+             spellcheck="false" enterkeyhint="search">
+      <button class="tools__clear" type="button" id="searchClear" hidden aria-label="Clear search">
+        <span aria-hidden="true">&times;</span>
+      </button>
+    </div>
+    <p class="tools__count" id="resultCount" hidden aria-live="polite"></p>
+
+    <div class="tools__nav">
+      <!--
+        Drawn, not typed. The old controls were the ‹ character and a right
+        single quote mark, which are font-dependent punctuation: one rendered as
+        a faint glyph, the other as something that is simply not a chevron. A
+        pair of single-stroke paths is the same mark in every font on every
+        device, and it costs one element and no request.
+      -->
+      <button class="arrow" type="button" id="railPrev" aria-label="Previous sections" tabindex="-1">
+        <svg class="arrow__chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false">
+          <path d="M14.5 5 8 12l6.5 7"></path>
+        </svg>
+      </button>
+
+      <nav class="rail" id="rail" aria-label="Menu sections" tabindex="0"></nav>
+
+      <button class="arrow" type="button" id="railNext" aria-label="Next sections" tabindex="-1">
+        <svg class="arrow__chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false">
+          <path d="M9.5 5 16 12l-6.5 7"></path>
+        </svg>
+      </button>
+
+      <button class="tools__all" type="button" id="railAll" aria-expanded="false"></button>
+    </div>
+  </div>
+
+  <!-- =========================== menu =========================== -->
+  <main class="menu" id="menu"></main>
+
+  <p class="nothing" id="nothing" hidden></p>
+
+  <!-- ========================= order bar ======================== -->
+  <div class="orderbar" id="orderbar" hidden>
+    <button class="orderbar__inner" type="button" id="orderbarBtn">
+      <span class="orderbar__count" id="orderbarCount"></span>
+      <span class="orderbar__total" id="orderbarTotal"></span>
+      <span class="orderbar__more" id="orderbarMore"></span>
+    </button>
+  </div>
+</div>
+
+<!-- ============================= review ============================ -->
+<div class="sheet" id="review" hidden aria-modal="true" role="dialog" aria-labelledby="reviewTitle">
+  <div class="sheet__inner">
+    <header class="sheet__head">
+      <button class="sheet__back" type="button" id="reviewBack">
+        <!--
+          The same single-stroke chevron the section rail uses, so "back to the
+          menu" and "previous sections" are one mark in one weight rather than
+          an arrow character the device font decides the shape of.
+        -->
+        <svg class="sheet__backmark" viewBox="0 0 24 24" width="15" height="15" fill="none"
+             stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false">
+          <path d="M14.5 5 8 12l6.5 7"></path>
+        </svg>
+        <span id="reviewBackLabel"></span>
+      </button>
+      <h2 id="reviewTitle"></h2>
+    </header>
+    <div class="sheet__body" id="reviewLines"></div>
+    <div class="sheet__foot">
+      <div class="total">
+        <span id="totalLabel"></span>
+        <strong id="totalValue"></strong>
+      </div>
+      <label class="field">
+        <span class="field__label" id="noteLabel"></span>
+        <textarea id="note" rows="3" maxlength="180"></textarea>
+      </label>
+      <button class="plate plate--block" type="button" id="sendBtn"></button>
+      <!--
+        Shown in place of Send while the board has ordering paused. The menu above
+        stays readable and the order is still on screen: a guest is held, not
+        turned away, and nothing has to be rebuilt. The server refuses the order
+        as well - this is the courtesy, not the guard.
+      -->
+      <p class="paused" id="pausedNote" hidden></p>
+      <p class="sheet__fine" id="reviewFine"></p>
+    </div>
+  </div>
+</div>
+
+<!-- ========================= confirmation ========================== -->
+<section id="done" class="done" hidden>
+  <div class="done__inner">
+    <p class="done__tick" aria-hidden="true"></p>
+    <h2 class="done__title" id="doneTitle"></h2>
+    <p class="done__body" id="doneBody"></p>
+
+    <div class="done__ref">
+      <span class="done__reflabel" id="refLabel"></span>
+      <strong class="done__refvalue" id="refValue"></strong>
+    </div>
+
+    <ul class="done__lines" id="doneLines"></ul>
+
+    <div class="done__wait">
+      <span class="done__waitlabel" id="waitLabel"></span>
+      <strong class="done__waitvalue"><span id="waitValue"></span> <span id="waitUnit"></span></strong>
+    </div>
+
+    <p class="done__where" id="doneWhere"></p>
+    <button class="done__again" type="button" id="againBtn"></button>
+  </div>
+</section>
+
+<!-- ============================ unknown code =========================== -->
+<!--
+  A code that carries a number this venue does not have: a card printed before
+  a table was renamed, or one printed for somewhere else. The guest gets the
+  brand, the venue's own words and a request for a waiter, and nothing that
+  looks like an error. It replaces the app rather than sitting under it, so
+  there is no order bar on a page where an order could never arrive.
+-->
+<section class="lost" id="lost" hidden>
+  <div class="lost__inner">
+    <span class="lost__mark" id="lostMark"></span>
+    <h1 class="lost__title" id="lostTitle"></h1>
+    <p class="lost__body" id="lostBody"></p>
+    <!-- The language switcher. A guest who cannot read the message is the guest
+         most likely to be holding a stale card, so the one control that helps is
+         kept here too. Built by guest.js into this slot. -->
+    <div class="lost__langs" id="lostLangbar"></div>
+    <p class="lost__address" id="lostAddress"></p>
+  </div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="/assets/js/guest.js"></script>
+</body>
+</html>

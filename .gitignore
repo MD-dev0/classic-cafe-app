@@ -1,0 +1,13 @@
+node_modules/
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+*.log
+.DS_Store
+.env
+data/.session-secret
+data-backup*/
+data-baseline*/
+e2e-output.txt
+data/config.json

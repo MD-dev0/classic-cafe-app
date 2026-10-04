@@ -1,0 +1,26 @@
+{
+  "name": "qra-order",
+  "version": "1.0.0",
+  "private": true,
+  "description": "QR table & room ordering for hotels, restaurants and cafes. A guest scans a code, browses the menu and sends an order; staff work a live board. Branding and menu live in data/ - re-skin it by swapping data, not code.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "reseed": "node scripts/reseed.js",
+    "lint:data": "node scripts/lint-data.js",
+    "check:deps": "node scripts/check-deps.js",
+    "test": "node scripts/check-deps.js && node scripts/verify-qr.js && node scripts/lint-data.js",
+    "test:qr": "node scripts/verify-qr.js",
+    "test:e2e": "node scripts/e2e.js",
+    "set-password": "node scripts/set-password.js"
+  },
+  "comment": "No runtime dependencies at all. The server, the database and the QR encoder all use Node built-ins, so `node server.js` works on a fresh clone with nothing installed. The one dev dependency exists only to prove the hand-rolled QR encoder correct, and every command that needs it degrades gracefully when it is absent.",
+  "dependencies": {},
+  "devDependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

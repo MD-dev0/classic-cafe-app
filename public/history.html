@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b4a57">
+<title>Order history</title>
+<!-- No external requests: no CDN, no webfont, no analytics. Fonts come from this server. -->
+<link rel="stylesheet" href="/assets/css/base.css">
+<link rel="stylesheet" href="/assets/css/staff.css">
+<link rel="stylesheet" href="/assets/css/history.css">
+</head>
+<body class="staff hist">
+
+<!-- ============================== sign in ============================== -->
+<!--
+  The history page is staff-only, and it says so before it asks for anything. A
+  signed-out visitor gets this form rather than an empty table, so there is never
+  a screen that looks like "the venue has no history" when in fact nobody has
+  proved who they are. The session check happens in history.js on boot, which then
+  reveals the page or leaves this form up.
+-->
+<section id="login" class="login" hidden>
+  <form class="login__card" id="loginForm" autocomplete="on">
+    <div class="login__mark" id="loginMark"></div>
+    <h1 class="login__name" id="loginName"></h1>
+    <p class="login__sub" id="loginSub"></p>
+
+    <div class="login__field">
+      <label class="login__label" for="username" id="userLabel"></label>
+      <div class="login__control">
+        <input type="text" id="username" name="username" autocomplete="username"
+               autocapitalize="off" spellcheck="false" required>
+      </div>
+    </div>
+
+    <div class="login__field">
+      <label class="login__label" for="password" id="passLabel"></label>
+      <div class="login__control login__control--reveal">
+        <input type="password" id="password" name="password" autocomplete="current-password"
+               autocapitalize="off" autocorrect="off" spellcheck="false" required>
+        <button class="login__reveal" type="button" id="passReveal" aria-label="Show password" aria-pressed="false">
+          <svg class="login__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+               stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+            <circle cx="12" cy="12" r="2.75"></circle>
+            <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <p class="login__error" id="loginError" hidden></p>
+    <button class="plate plate--brass plate--block" type="submit" id="loginBtn"></button>
+  </form>
+</section>
+
+<!-- ================================ page =============================== -->
+<div id="hist" hidden>
+  <!--
+    The same header and the same .navlink control system as the board, so a member
+    of staff moving between the two sees one product. Order History carries
+    aria-current here because this IS the history page; the board's own links drop
+    it when that page is open.
+  -->
+  <header class="shead">
+    <div class="shead__id">
+      <span class="shead__mark" id="histMark"></span>
+      <!-- Same hook and same reason as the board's: the phone header needs a
+           shrinkable, wrappable box for the venue name, not a clipped one. -->
+      <div class="shead__names">
+        <p class="shead__venue" id="histVenue"></p>
+        <p class="shead__title" id="histTitle"></p>
+      </div>
+    </div>
+    <div class="shead__right">
+      <p class="shead__who" id="histWho"></p>
+      <nav class="shead__actions" aria-label="Service">
+        <div class="langbar langbar--dark" id="langbar" role="group" aria-label="Language"></div>
+        <a class="navlink" href="/staff" id="boardLink"></a>
+        <a class="navlink" href="/print" target="_blank" rel="noopener" id="printLink"></a>
+        <a class="navlink" href="/staff/history" id="historyLink" aria-current="page"></a>
+        <button class="navlink navlink--out" type="button" id="logoutBtn"></button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="hist__main">
+    <h1 class="hist__h1" id="pageTitle"></h1>
+    <p class="hist__intro" id="pageIntro"></p>
+
+    <!--
+      Three filters and nothing else. Deliberately not analytics: this page answers
+      "find me that order", not "how are we doing". The date is a native
+      <input type="date"> so it arrives as YYYY-MM-DD and needs no parsing here, and
+      it is sent to the server as a real date range rather than a string prefix.
+    -->
+    <form class="hist__filters" id="filters">
+      <div class="hist__field">
+        <label class="hist__label" for="fDate" id="fDateLabel"></label>
+        <input type="date" id="fDate" autocomplete="off">
+      </div>
+      <div class="hist__field">
+        <label class="hist__label" for="fRef" id="fRefLabel"></label>
+        <input type="search" id="fRef" autocomplete="off" autocapitalize="none"
+               autocorrect="off" spellcheck="false">
+      </div>
+      <div class="hist__field">
+        <label class="hist__label" for="fPlace" id="fPlaceLabel"></label>
+        <input type="search" id="fPlace" autocomplete="off" autocapitalize="none"
+               autocorrect="off" spellcheck="false">
+      </div>
+      <div class="hist__filteractions">
+        <button class="plate" type="button" id="clearBtn"></button>
+      </div>
+    </form>
+
+    <p class="hist__count" id="count" aria-live="polite"></p>
+    <p class="hist__more" id="more" hidden></p>
+
+    <!-- Desktop: a real table. Phone: the same rows reflowed, because a table with
+         seven columns on a 390px screen is a table nobody can read. -->
+    <div class="hist__tablewrap">
+      <table class="hist__table">
+        <thead>
+          <tr>
+            <th scope="col" id="hRef"></th>
+            <th scope="col" id="hDate"></th>
+            <th scope="col" id="hCreated"></th>
+            <th scope="col" id="hDelivered"></th>
+            <th scope="col" id="hTook"></th>
+            <th scope="col" id="hWait"></th>
+            <th scope="col" id="hPlace"></th>
+            <th scope="col" id="hItems"></th>
+            <th scope="col" id="hStatus"></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <p class="hist__empty" id="empty" hidden></p>
+  </main>
+</div>
+
+<script type="module" src="/assets/js/history.js"></script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+Questions for the owner
+=======================
+
+Nothing in this file has been changed. These are decisions only the venue can
+make, kept here so they are not lost between now and the pitch.
+
+Each one says what the menu currently says, what the question is, and why it
+matters. When you get an answer, change it in data/menu.json and run
+`npm run reseed`.
+
+
+1. NAMES THAT LOOK LIKE TYPOS
+----------------------------
+
+Item 53 - "Africana Pizza"                          Br 850
+    Left exactly as written, as instructed. But "Africana" is not a word I can
+    place. It may be intended as "Africana", "Americana", or something else
+    entirely. It is the second most expensive pizza on the menu, so the name
+    will be read out and printed. What is it called?
+
+Item 128 - "Spire Tea"                              Br 50
+    Left exactly as written. May be "Spice Tea", or "Spire" may be a brand or a
+    blend name. Five other teas sit at Br 50 and one at Br 60, so the price
+    ladder is already tight; the name is the only thing in question.
+
+
+2. SIX PRICES THAT ARE NOT ROUND NUMBERS
+----------------------------------------
+
+Every other price on the menu is a multiple of 5. These six are not, which
+usually means one of three things: a cost-plus calculation, a deliberate
+psychological price, or a typo. All six were left alone.
+
+Item 17 - Special Ertb with Bread                   Br 288
+Item 18 - Ertb with Melewa                          Br 287
+    These two differ by one birr, which looks deliberate - a markup worked
+    backwards from a cost. Is that intentional?
+
+Item 46 - Chef Style Pizza                          Br 943
+    The most expensive pizza, and the only price ending in 3.
+
+Item 80 - Beef Roasted with Rice                     Br 633
+
+Item 96 - Holland Juice                             Br 161
+Item 97 - Holland Juice Flavored                    Br 173
+    Twelve birr apart. If these are cost-plus, fine. If not, they may want to
+    be 160 / 175 or 150 / 175 like everything around them.
+
+
+3. THREE WATERMELON DRINKS AT THREE PRICES
+------------------------------------------
+
+Item 101 - Mini Fruit Watermelon                    Br 200
+Item 106 - Watermelon Juice                        Br 250
+Item 121 - Watermelon Fruit                        Br 400
+
+    Three watermelon drinks spanning 200 to 400. Item 121 is also the only one
+    with no "Juice" in its name, sitting in the middle of a juice list. It may
+    be a genuine fruit plate rather than a drink - in which case it is in the
+    wrong section. Which is it?
+
+
+4. TWO NAMES THAT SAY THREE THINGS
+----------------------------------
+
+Item 114 - "Milk Shake Juice"                       Br 350
+    A milkshake, and a juice. There are also "Avocado Milk Shake" and
+    "Mango Milk Shake" at the same price. Either this is a shake and "Juice"
+    is a misprint, or it is a juice that happens to be blended. It is the only
+    item on the menu that reads this way.
+
+
+5. THREE FIRFR AT THE SAME PRICE
+--------------------------------
+
+Item 26 - Normal Firfr                             Br 200
+Item 25 - Quanta Firfr                             Br 450
+Item 28 - Special Firfr                            Br 450
+Item 29 - Beef Firfr                               Br 450
+
+    A "normal" at 200 and three at 450. "Special" and "Beef" are the same
+    price, so a guest choosing between them is choosing on the name alone.
+    Is one of these meant to differ?
+
+
+6. A BURGER AND A FLATBREAD AT THE SAME PRICE
+---------------------------------------------
+
+Item 66 - Beef Burger                               Br 500
+Item 69 - Tuna Burger                              Br 500
+
+    Identical. Given the burger ladder runs 500 / 550 / 600 / 690 / 900 /
+    1200, this reads as either a deliberate choice or a copy-and-paste slip.
+
+
+7. FOUR FISH DISHES AT THE SAME PRICE
+-------------------------------------
+
+Item 84 - Fish Casserole                           Br 600
+Item 85 - Fish Cutlet                              Br 600
+Item 86 - Finger Fish                              Br 600
+Item 87 - Fish Kabab                               Br 600
+
+    Also item 83, Fish Goulash, at Br 550. Is "Fish Goulash" even a fish dish?
+    Goulash is a meat stew, and the Amharic is a transliteration rather than a
+    word. See REVIEW-am.txt item 83.
+
+
+8. "HOUSE" AND "SPECIAL" REPLACED THE NAMES WE STARTED WITH
+----------------------------------------------------------
+
+Item 82 was "Man Special" and is now "House Special" (Br 805).
+Item 124 was "Man Coffee" and is now "House Coffee" (Br 50).
+Items 94, 95, 120 and 122 were "Jony ..." and are now "House ..." or "Protein ...".
+
+    If "Man" meant a man-sized portion rather than a person, then "House
+    Special" and "House Coffee" describe the wrong thing entirely and these
+    need a size word instead - "Man Special" would become something like
+    "Special for Two". Which did "Man" mean?
+
+
+9. A PACKAGE CHARGE LISTED FOUR TIMES
+-------------------------------------
+
+Item 155 - Juice Takeaway Packaging                Br 20
+Item 156 - Hot Takeaway Packaging                  Br 30
+Item 158 - Food Takeaway Packaging                 Br 50
+Item 161 - Macchiato Takeaway Packaging            Br 100
+
+    Four lines, four prices, for what may be one charge with a different rate
+    per drink. Is a guest ever going to understand this at the table? Also
+    note the Br 100 for a takeaway macchiato is twice the drink itself.
+
+
+10. NOTHING IS PHOTOGRAPHED
+---------------------------
+
+All 161 items have no photograph, so every one of them renders as a plain text
+row. That was deliberate - a guest is not shown an empty box where a photo
+should be - but it does mean the menu currently reads as a list.
+
+Twelve items are queued for photography. See the next stage.
+
+
+11. STILL TO DECIDE, NOT YET ASKED
+-----------------------------------
+
+-   "Sudan Full" is item 6 at Br 250. Separately there is a "Special Sudan
+    Full" at Br 300 (item 7, corrected from "Ful"). Both spellings should now
+    be consistent, but if the printed menu says "Ful" anywhere, that is worth
+    matching.
+-   The kitchen is open "6:00 to 23:00" in the footer. The menu lists
+    "Chips" and "Juices" as items, so is the kitchen really serving until
+    23:00, or is that the bar?
+-   The address says "Station Road, Dire Dawa" and the phone is a placeholder,
+    +251 000 000 000. Both need real values before this reaches anybody.

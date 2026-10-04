@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR codes</title>
+<!-- No external requests: no CDN, no webfont, no analytics. Fonts come from the device. -->
+<link rel="stylesheet" href="/assets/css/base.css">
+<link rel="stylesheet" href="/assets/css/print.css">
+</head>
+<body class="sheetview">
+
+<header class="pv__bar" id="bar" hidden>
+  <div class="pv__id">
+    <span class="pv__mark" id="mark"></span>
+    <div>
+      <p class="pv__venue" id="venue"></p>
+      <p class="pv__sub" id="sub"></p>
+    </div>
+  </div>
+  <button class="plate plate--brass" type="button" id="printBtn"></button>
+</header>
+
+<main class="pv" id="main">
+  <section class="signin" id="signin">
+    <p class="signin__text" id="signinText"></p>
+    <!--
+      Username and password, like the board's own sign-in. The sheet used to post
+      a hardcoded demo account with no username field at all, so a venue with a
+      different staff list could not open it, and the credential on screen was
+      this project's account rather than the venue's.
+    -->
+    <form class="signin__form" id="signinForm">
+      <input type="text" id="user" placeholder="" autocomplete="username"
+             autocapitalize="off" autocorrect="off" spellcheck="false" required>
+      <input type="password" id="pw" placeholder="" autocomplete="current-password" required>
+      <button class="plate" type="submit" id="go"></button>
+    </form>
+    <p class="signin__err" id="err" hidden></p>
+  </section>
+
+  <section class="pv__sheet" id="sheet" hidden>
+    <header class="pv__head">
+      <h1 id="sheetTitle"></h1>
+      <p id="sheetNote"></p>
+      <p id="sheetCount"></p>
+      <!-- The address every code on this sheet carries. Printed on the sheet on
+           purpose: it is the one thing to read twice before cutting 20 cards. -->
+      <p class="pv__base" id="sheetBase"></p>
+    </header>
+    <!-- Only when qr.baseUrl is missing or is not a public address. The sheet
+         then draws nothing, because a code pointing at the laptop it was made
+         on is worse than no card to cut. -->
+    <p class="pv__warn" id="sheetWarn" hidden></p>
+    <div class="pv__grid" id="grid"></div>
+  </section>
+</main>
+
+<script type="module" src="/assets/js/print.js"></script>
+</body>
+</html>

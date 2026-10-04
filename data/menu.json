@@ -1,0 +1,2244 @@
+{
+  "_readme": "The menu. Edit this file, then run `npm run reseed`.\n\nname        English and Amharic. A dish name is what a guest asks for and what the\n            kitchen hears, so both are required.\ndescription Optional. Leave it empty and the guest app hides the line rather than\n            printing a blank. Write one only when you have something worth reading.\nprice       Whole birr, no decimals.\navailable   Set false to keep the item on the menu but mark it finished for the day.\nphoto       Optional. Set it only to a photograph this venue owns, shot on its own\n            premises, or holds a licence to use. It must be exactly:\n                /assets/photos/<versioned-filename>.webp\n            for the file to sit at public/assets/photos/<versioned-filename>.webp.\n            Version the filename (doro-wat-v1.webp). Everything under /assets/ is\n            served immutable for a year, so a re-shoot under the same name would\n            never reach a guest who had already loaded the page.\n            ONE file per dish, and no separate small and large versions: the app\n            sends no srcset and builds no derivatives, so a second file is a file\n            nobody ever asks for. Size that one file to the frame it lands in -\n            4:3, and no wider than 256 px. 192x144 is what a phone at 3x needs;\n            256x192 is the ceiling. The frame is only 64x48 CSS px, so anything\n            bigger is the whole photograph downloaded and then cropped away by\n            object-fit: cover.\n            Leave the key off and the dish is a clean text row - that is always\n            valid. Photographs and text-only dishes sit side by side in the same\n            list, and neither looks like a gap.\n            `npm run lint:data` checks all of this before anything is seeded: the\n            local path, that it stays inside /assets/photos/, the .webp extension,\n            a version marker, that the file exists on disk, and - by reading the\n            WebP header, with no image library involved - that it really is a\n            WebP, 4:3, and no wider than 256 px. A header it cannot read is a\n            finding, not a pass. It rejects http://\n            and https:// and // and data: and javascript: and filesystem paths and\n            ../ and every asset directory other than /assets/photos/.\n            No external image URLs - not a CDN, not a shared drive, not a stock\n            library. Every file is self-hosted so a guest on venue wifi never has\n            the menu call out to the internet.\n            The photographs are supplied by the venue and placed in\n            public/assets/photos/ by hand. Never generated, never downloaded and\n            never a stand-in image: a dish with no photograph is a text row.\nphotoNote   Private working note for whoever photographs the menu. Never shown to a\n            guest and never sent to a browser - /api/menu strips it. Your own note:\n            what to shoot. Clear it once the photograph exists; a dish carries a\n            photo or a note about its photo, never both.\ndiet        Not used yet. Reserved for vegan / vegetarian / halal tags.\n\nSection order is the `order` field on categories. \"Extras & Packaging\" is last.",
+  "categories": [
+    {
+      "id": "breakfast",
+      "order": 0,
+      "name": {
+        "en": "Breakfast",
+        "am": "ቁርምስ"
+      }
+    },
+    {
+      "id": "ethiopian",
+      "order": 1,
+      "name": {
+        "en": "Ethiopian Dishes",
+        "am": "የኢትዮጵያ ምግቦች"
+      }
+    },
+    {
+      "id": "salads",
+      "order": 2,
+      "name": {
+        "en": "Salads",
+        "am": "ሲላዶች"
+      }
+    },
+    {
+      "id": "rice",
+      "order": 3,
+      "name": {
+        "en": "Rice Dishes",
+        "am": "የርጭም ምግቦች"
+      }
+    },
+    {
+      "id": "pasta",
+      "order": 4,
+      "name": {
+        "en": "Pasta",
+        "am": "ፓስታ"
+      }
+    },
+    {
+      "id": "pizza",
+      "order": 5,
+      "name": {
+        "en": "Pizza",
+        "am": "ፓዝዛ"
+      }
+    },
+    {
+      "id": "sandwiches",
+      "order": 6,
+      "name": {
+        "en": "Club Sandwiches",
+        "am": "ክላብ ሳንድቪቾች"
+      }
+    },
+    {
+      "id": "burgers",
+      "order": 7,
+      "name": {
+        "en": "Burgers & Chips",
+        "am": "በርገሮችና ቺፕስ"
+      }
+    },
+    {
+      "id": "grilled",
+      "order": 8,
+      "name": {
+        "en": "Grilled & Roasted Dishes",
+        "am": "የተጠበሰና የተጠረሰ ምግቦች"
+      }
+    },
+    {
+      "id": "fish",
+      "order": 9,
+      "name": {
+        "en": "Fish Dishes",
+        "am": "የስጋ ምግቦች"
+      }
+    },
+    {
+      "id": "shawarma",
+      "order": 10,
+      "name": {
+        "en": "Shawarma",
+        "am": "ሸዋርማ"
+      }
+    },
+    {
+      "id": "combos",
+      "order": 11,
+      "name": {
+        "en": "Combos",
+        "am": "ኮምቦዎች"
+      }
+    },
+    {
+      "id": "juices",
+      "order": 12,
+      "name": {
+        "en": "Fresh Juices & Shakes",
+        "am": "ፍሩት ጁሶችና ሸከች"
+      }
+    },
+    {
+      "id": "hot",
+      "order": 13,
+      "name": {
+        "en": "Hot Drinks & Teas",
+        "am": "ሞት መጠጦችና ታዎች"
+      }
+    },
+    {
+      "id": "soft",
+      "order": 14,
+      "name": {
+        "en": "Soft Drinks & Water",
+        "am": "ሶፍት ድልና ውሃ"
+      }
+    },
+    {
+      "id": "desserts",
+      "order": 15,
+      "name": {
+        "en": "Desserts & Ice Cream",
+        "am": "ስኩናቶችና አይስ ክሪም"
+      }
+    },
+    {
+      "id": "extras",
+      "order": 16,
+      "name": {
+        "en": "Extras & Packaging",
+        "am": "ተጨማሪዎችና ማሸጋ"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": 1,
+      "category": "breakfast",
+      "name": {
+        "en": "Egg Omelette",
+        "am": "የእንቁላል ኦሜሌት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 2,
+      "category": "breakfast",
+      "name": {
+        "en": "Egg Crumb",
+        "am": "የእንቁላል ክራምብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 3,
+      "category": "breakfast",
+      "name": {
+        "en": "Egg Sandwich",
+        "am": "የእንቁላል ሳንድቪች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 4,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Feta",
+        "am": "ልዩ ፌታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 5,
+      "category": "breakfast",
+      "name": {
+        "en": "Normal Feta",
+        "am": "ንጁራዊ ፌታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 6,
+      "category": "breakfast",
+      "name": {
+        "en": "Sudan Full",
+        "am": "ሱዳን ፍሉ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true,
+      "photoNote": "Whole Sudan Full exactly as it comes out of the kitchen, on its own plate or tray, nothing added for the camera. Serve in the vessel the kitchen already uses. Shoot from about 35-45 degrees above table level - low enough to read the plate as an object with height, not a flat lay. Frame the plate plus only the components that are genuinely part of the dish, filling roughly three quarters of the 4:3 frame, and keep the rim clear of all four edges. At 64px what has to survive is the plate outline and the contrast between its components, so nothing small and scattered. Neutral table surface, same one as the rest of the batch. Soft controlled daylight from one side, same angle and same white balance as every other dish in the set. Out of frame: hands, other dishes, cutlery clutter, menus, signage, and no text or watermark anywhere in the image."
+    },
+    {
+      "id": 7,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Sudan Full",
+        "am": "ልዩ ሱዳን ፍሉ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 8,
+      "category": "breakfast",
+      "name": {
+        "en": "Melewa",
+        "am": "መለዋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 9,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Melewa",
+        "am": "ልዩ መለዋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 10,
+      "category": "breakfast",
+      "name": {
+        "en": "Fetira Normal",
+        "am": "ንጁራዊ ፌቲራ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 11,
+      "category": "breakfast",
+      "name": {
+        "en": "Fetira Special",
+        "am": "ልዩ ፌቲራ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 12,
+      "category": "breakfast",
+      "name": {
+        "en": "Chechebsa",
+        "am": "ጨችቀችሳ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 13,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Chechebsa",
+        "am": "ልዩ ጨችቀችሳ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 14,
+      "category": "breakfast",
+      "name": {
+        "en": "Normal Ertb",
+        "am": "ንጁራዊ ኤርትብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 230,
+      "available": true
+    },
+    {
+      "id": 15,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Ertb with Melewa",
+        "am": "ልዩ ኤርትብ ከመለዋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 345,
+      "available": true
+    },
+    {
+      "id": 16,
+      "category": "breakfast",
+      "name": {
+        "en": "Cheese & Toast",
+        "am": "ችስ እና ቶስት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 17,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Ertb with Bread",
+        "am": "ልዩ ኤርትብ ከዳቦ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 288,
+      "available": true
+    },
+    {
+      "id": 18,
+      "category": "breakfast",
+      "name": {
+        "en": "Ertb with Melewa",
+        "am": "ኤርትብ ከመለዋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 287,
+      "available": true
+    },
+    {
+      "id": 19,
+      "category": "breakfast",
+      "name": {
+        "en": "Potato Salad",
+        "am": "የድንበር ሲላድ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 20,
+      "category": "ethiopian",
+      "name": {
+        "en": "Tegabino",
+        "am": "ተጋቢኖ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 21,
+      "category": "ethiopian",
+      "name": {
+        "en": "Shiro",
+        "am": "ሽሮ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true,
+      "photoNote": "The bowl as it is served, filled to the level the kitchen serves it, in the bowl the kitchen already uses. Shoot 30-40 degrees above the table, just high enough to read the surface texture and just low enough that the bowl still reads as a vessel with sides. Frame the bowl alone, filling roughly two thirds of the 4:3 frame with clear surface visible around it, and keep the rim inside the crop. At 64px the thing that must read is the bowl shape and the even surface with its slight sheen - so the surface must be smooth in the frame, not broken up by a garnish or a drizzle that will be cropped away. Neutral surface, identical to the rest of the batch. Soft controlled daylight from the same side, same intensity, same white balance as every other dish. Out of frame: hands, other dishes, cutlery clutter, menus, signage, and no text, logo or watermark in the photograph."
+    },
+    {
+      "id": 22,
+      "category": "ethiopian",
+      "name": {
+        "en": "Tibs Firfr",
+        "am": "የእንቁላል ፍርፍር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 23,
+      "category": "ethiopian",
+      "name": {
+        "en": "Goat Tibs",
+        "am": "የፍየል ጥብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 700,
+      "available": true
+    },
+    {
+      "id": 24,
+      "category": "ethiopian",
+      "name": {
+        "en": "Tibs Gulash",
+        "am": "ጥብ ጉላሽ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 25,
+      "category": "ethiopian",
+      "name": {
+        "en": "Quanta Firfr",
+        "am": "የቁርስ ፍርፍር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 450,
+      "available": true
+    },
+    {
+      "id": 26,
+      "category": "ethiopian",
+      "name": {
+        "en": "Normal Firfr",
+        "am": "ንጁራዊ ፍርፍር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 27,
+      "category": "ethiopian",
+      "name": {
+        "en": "Beef Tibs",
+        "am": "የስጋ ጥብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 650,
+      "available": true
+    },
+    {
+      "id": 28,
+      "category": "ethiopian",
+      "name": {
+        "en": "Special Firfr",
+        "am": "ልዩ ፍርፍር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 450,
+      "available": true
+    },
+    {
+      "id": 29,
+      "category": "ethiopian",
+      "name": {
+        "en": "Beef Firfr",
+        "am": "የስጋ ፍርፍር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 450,
+      "available": true
+    },
+    {
+      "id": 30,
+      "category": "ethiopian",
+      "name": {
+        "en": "Egg with Meat",
+        "am": "እንቁላል ከስጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 31,
+      "category": "salads",
+      "name": {
+        "en": "Special Salad",
+        "am": "ልዩ ሲላድ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 32,
+      "category": "salads",
+      "name": {
+        "en": "Mohid Salad",
+        "am": "ሙሂድ ሲላድ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 33,
+      "category": "salads",
+      "name": {
+        "en": "Tuna Salad",
+        "am": "የቱና ሲላድ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 34,
+      "category": "salads",
+      "name": {
+        "en": "Chicken Salad",
+        "am": "የዶሮ ሲላድ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 35,
+      "category": "rice",
+      "name": {
+        "en": "Rice with Bolognese",
+        "am": "ቦሎክኔዝ በርጭም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 36,
+      "category": "rice",
+      "name": {
+        "en": "Rice with Tuna",
+        "am": "ቱና በርጭም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 575,
+      "available": true
+    },
+    {
+      "id": 37,
+      "category": "rice",
+      "name": {
+        "en": "Rice with Chicken",
+        "am": "ዶሮ በርጭም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 38,
+      "category": "rice",
+      "name": {
+        "en": "Rice with Vegetables",
+        "am": "ሰካብት በርጭም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 39,
+      "category": "rice",
+      "name": {
+        "en": "Rice with Meat",
+        "am": "ስጋ በርጭም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 40,
+      "category": "pasta",
+      "name": {
+        "en": "Spaghetti with Bolognese",
+        "am": "ስፓጌቲ በቦሎክኔዝ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 41,
+      "category": "pasta",
+      "name": {
+        "en": "Spaghetti with Tuna",
+        "am": "ስፓጌቲ በቱና"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 42,
+      "category": "pasta",
+      "name": {
+        "en": "Spaghetti with Chicken",
+        "am": "ስፓጌቲ በዶሮ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 43,
+      "category": "pasta",
+      "name": {
+        "en": "Spaghetti with Vegetables",
+        "am": "ስፓጌቲ በሰካብት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 44,
+      "category": "pasta",
+      "name": {
+        "en": "Spaghetti with Meat",
+        "am": "ስፓጌቲ በስጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 45,
+      "category": "pasta",
+      "name": {
+        "en": "Spaghetti with Tomato",
+        "am": "ስፓጌቲ በቲማቲም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 46,
+      "category": "pizza",
+      "name": {
+        "en": "Chef Style Pizza",
+        "am": "ᨹፕፍ ስታይል ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 943,
+      "available": true,
+      "photoNote": "The pizza as it leaves the kitchen, whole, on the board or plate it is served on, at the size a guest receives. Shoot 40-50 degrees above the table - enough to show the topping surface and the rim of the base, not enough to become a flat lay. Frame the whole pizza with an even margin of surface on all four sides, filling about three quarters of the 4:3 frame, and keep the outer edge of the base well inside the crop so nothing important is clipped. At 64px what must read is the round base with its rim and the contrast of the topping against it, so the silhouette and the two-tone read have to be legible at thumbnail size. Neutral table surface, same as the rest of the batch, shot at the same camera distance as the other pizzas in the set so they sit together on the menu. Soft controlled daylight, no hard shadow across the plate and no flash, same white balance as every other dish. Out of frame: hands, a server lifting a slice, cutlery, menus, other dishes, and no text, logo or watermark in the photograph."
+    },
+    {
+      "id": 47,
+      "category": "pizza",
+      "name": {
+        "en": "Tuna Pizza with Cheese",
+        "am": "ቱና ፓዝዛ ከችስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 650,
+      "available": true
+    },
+    {
+      "id": 48,
+      "category": "pizza",
+      "name": {
+        "en": "Margherita Pizza",
+        "am": "ማርጌሪታ ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 49,
+      "category": "pizza",
+      "name": {
+        "en": "Chicken Pizza",
+        "am": "የዶሮ ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 750,
+      "available": true,
+      "photoNote": "The pizza as it leaves the kitchen, whole, on the board or plate it is served on, at the size a guest receives. Shoot 40-50 degrees above the table - enough to show the topping surface and the rim of the base, not enough to become a flat lay. Frame the whole pizza with an even margin of surface on all four sides, filling about three quarters of the 4:3 frame, and keep the outer edge of the base well inside the crop so nothing important is clipped. At 64px what must read is the round base with its rim and the contrast of the topping against it, so the silhouette and the two-tone read have to be legible at thumbnail size. Neutral table surface, same as the rest of the batch, and shot at the same camera distance and the same angle as the Chef Style Pizza in this set so the two read as one photograph of the same thing. Soft controlled daylight, no hard shadow across the plate and no flash, same white balance as every other dish. Out of frame: hands, a server lifting a slice, cutlery, menus, other dishes, and no text, logo or watermark in the photograph."
+    },
+    {
+      "id": 50,
+      "category": "pizza",
+      "name": {
+        "en": "Special Pizza",
+        "am": "ልዩ ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 700,
+      "available": true
+    },
+    {
+      "id": 51,
+      "category": "pizza",
+      "name": {
+        "en": "Vegetable Pizza",
+        "am": "ሰካብት ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 52,
+      "category": "pizza",
+      "name": {
+        "en": "Pizza without Cheese",
+        "am": "ፓዝዛ ያለ ችስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 460,
+      "available": true
+    },
+    {
+      "id": 53,
+      "category": "pizza",
+      "name": {
+        "en": "Africana Pizza",
+        "am": "አፍሪካና ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 850,
+      "available": true
+    },
+    {
+      "id": 54,
+      "category": "pizza",
+      "name": {
+        "en": "Pineapple Pizza",
+        "am": "ተማሽበል ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 690,
+      "available": true
+    },
+    {
+      "id": 55,
+      "category": "pizza",
+      "name": {
+        "en": "Beef Pizza",
+        "am": "የስጋ ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 56,
+      "category": "pizza",
+      "name": {
+        "en": "Tuna Pizza without Cheese",
+        "am": "ቱና ፓዝዛ ያለ ችስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 57,
+      "category": "pizza",
+      "name": {
+        "en": "Mini Tuna Pizza",
+        "am": "ሚኒ ቱና ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 58,
+      "category": "pizza",
+      "name": {
+        "en": "Mini Beef Pizza",
+        "am": "ሚኒ የስጋ ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 400,
+      "available": true
+    },
+    {
+      "id": 59,
+      "category": "pizza",
+      "name": {
+        "en": "Mini Special Pizza",
+        "am": "ሚኒ ልዩ ፓዝዛ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 60,
+      "category": "sandwiches",
+      "name": {
+        "en": "Chicken Club Sandwich",
+        "am": "የዶሮ ክላብ ሳንድቪች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 61,
+      "category": "sandwiches",
+      "name": {
+        "en": "Beef Club Sandwich",
+        "am": "የስጋ ክላብ ሳንድቪች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 62,
+      "category": "sandwiches",
+      "name": {
+        "en": "Tuna Club Sandwich",
+        "am": "ቱና ክላብ ሳንድቪች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 63,
+      "category": "sandwiches",
+      "name": {
+        "en": "Special Club Sandwich",
+        "am": "ልዩ ክላብ ሳንድቪች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 64,
+      "category": "sandwiches",
+      "name": {
+        "en": "Vegetable Club Sandwich",
+        "am": "ሰካብት ክላብ ሳንድቪች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 65,
+      "category": "burgers",
+      "name": {
+        "en": "Chips",
+        "am": "ቺፕስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 66,
+      "category": "burgers",
+      "name": {
+        "en": "Beef Burger",
+        "am": "የስጋ በርገር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 67,
+      "category": "burgers",
+      "name": {
+        "en": "Cheese Burger",
+        "am": "ችስ በርገር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 68,
+      "category": "burgers",
+      "name": {
+        "en": "Chicken Burger",
+        "am": "የዶሮ በርገር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 69,
+      "category": "burgers",
+      "name": {
+        "en": "Tuna Burger",
+        "am": "ቱና በርገር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 70,
+      "category": "burgers",
+      "name": {
+        "en": "Special Burger",
+        "am": "ልዩ በርገር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 690,
+      "available": true
+    },
+    {
+      "id": 71,
+      "category": "burgers",
+      "name": {
+        "en": "Double Burger",
+        "am": "ድዋል በርገር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 900,
+      "available": true,
+      "photoNote": "The burger as served, assembled and complete, in the state it is handed over - not opened up, not cut, not held. Shoot at about 30-40 degrees above the table, high enough to show the top of the bun and the two stacked layers and their height, low enough that the stack still reads as vertical and not as a top-down circle. Frame the whole burger including the full height of the top bun, filling about three quarters of the 4:3 frame with equal surface margin around it and nothing touching an edge. At 64px what must read is the stacked silhouette and the two-layer height - the reason it says Double - so the height must be legible in a thumbnail and the bun must not be cropped. Neutral table surface, same as the rest of the batch, same camera distance as every other dish in the set. Soft controlled daylight from one side with the light raking enough to show the surface of the bun without blowing out highlights, no flash, same white balance as every other dish. Out of frame: hands, a bite taken out, cutlery, fries or sides, menus, signage, packaging, and no text, logo or watermark in the photograph."
+    },
+    {
+      "id": 72,
+      "category": "burgers",
+      "name": {
+        "en": "Double Special Burger",
+        "am": "ድዋል ልዩ በርገር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 1200,
+      "available": true
+    },
+    {
+      "id": 73,
+      "category": "grilled",
+      "name": {
+        "en": "Chicken Breast",
+        "am": "የዶሮ ደረስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 700,
+      "available": true
+    },
+    {
+      "id": 74,
+      "category": "grilled",
+      "name": {
+        "en": "Chicken Kabab",
+        "am": "የዶሮ ካባብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 75,
+      "category": "grilled",
+      "name": {
+        "en": "Beef Kabab",
+        "am": "የስጋ ካባብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 76,
+      "category": "grilled",
+      "name": {
+        "en": "Shishu Kabab",
+        "am": "ሽሹ ካባብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 77,
+      "category": "grilled",
+      "name": {
+        "en": "Beef Steak",
+        "am": "የስጋ ስታክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 78,
+      "category": "grilled",
+      "name": {
+        "en": "½ Chicken Roasted",
+        "am": "ግማሽ የተጠበሰ ዶሮ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 1150,
+      "available": true
+    },
+    {
+      "id": 79,
+      "category": "grilled",
+      "name": {
+        "en": "1 Whole Chicken Roasted",
+        "am": "ሙሉ የተጠበሰ ዶሮ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 2300,
+      "available": true,
+      "photoNote": "The whole roasted chicken as it is served, complete and intact on the serving plate - the whole bird is the dish, so nothing is removed and nothing is carved for the camera. Shoot 35-45 degrees above the table so the full outline of the bird reads and the roasted surface catches light without the shot becoming a flat lay. Frame the bird and its plate with even margin on all four sides, filling about three quarters of the 4:3 frame, and keep the tips of the limbs and the plate edge inside the crop. At 64px what must read is the silhouette of a whole roasted bird and the colour of the roasted skin - the size and completeness is the whole identity, so the entire bird must fit inside the frame with nothing cut off. Neutral table surface, same as the rest of the batch, same camera distance as every other dish in the set so it does not read as a different menu. Soft controlled daylight from one side, no flash and no glossy artificial lighting, same white balance as every other dish. Out of frame: hands, a carving knife or board, cutlery, other dishes, menus, signage, and no text, logo or watermark in the photograph."
+    },
+    {
+      "id": 80,
+      "category": "grilled",
+      "name": {
+        "en": "Beef Roasted with Rice",
+        "am": "የስጋ የተጠበሰ ከርጭም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 633,
+      "available": true
+    },
+    {
+      "id": 81,
+      "category": "grilled",
+      "name": {
+        "en": "Goat Roasted with Rice",
+        "am": "የፍየል የተጠበሰ ከርጭም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 850,
+      "available": true
+    },
+    {
+      "id": 82,
+      "category": "grilled",
+      "name": {
+        "en": "House Special",
+        "am": "የቤት ልዩ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 805,
+      "available": true
+    },
+    {
+      "id": 83,
+      "category": "fish",
+      "name": {
+        "en": "Fish Goulash",
+        "am": "የስጋ ጉላሽ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 84,
+      "category": "fish",
+      "name": {
+        "en": "Fish Casserole",
+        "am": "የስጋ ካሰሮል"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 85,
+      "category": "fish",
+      "name": {
+        "en": "Fish Cutlet",
+        "am": "የስጋ ካትሌት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 86,
+      "category": "fish",
+      "name": {
+        "en": "Finger Fish",
+        "am": "የማጭሰረት ስጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 87,
+      "category": "fish",
+      "name": {
+        "en": "Fish Kabab",
+        "am": "የስጋ ካባብ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 88,
+      "category": "fish",
+      "name": {
+        "en": "Whole Fish",
+        "am": "ሙሉ ስጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 800,
+      "available": true
+    },
+    {
+      "id": 89,
+      "category": "shawarma",
+      "name": {
+        "en": "Beef Shawarma",
+        "am": "የስጋ ሸዋርማ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 90,
+      "category": "shawarma",
+      "name": {
+        "en": "Tuna Shawarma",
+        "am": "ቱና ሸዋርማ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 91,
+      "category": "shawarma",
+      "name": {
+        "en": "Cheese Shawarma",
+        "am": "ችስ ሸዋርማ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 575,
+      "available": true
+    },
+    {
+      "id": 92,
+      "category": "shawarma",
+      "name": {
+        "en": "Chicken Shawarma",
+        "am": "የዶሮ ሸዋርማ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 93,
+      "category": "shawarma",
+      "name": {
+        "en": "Special Shawarma",
+        "am": "ልዩ ሸዋርማ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 650,
+      "available": true
+    },
+    {
+      "id": 94,
+      "category": "combos",
+      "name": {
+        "en": "House Combo",
+        "am": "የቤት ኮምቦ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 1200,
+      "available": true
+    },
+    {
+      "id": 95,
+      "category": "combos",
+      "name": {
+        "en": "House Combo (Fasting)",
+        "am": "የቤት ኮምቦ (የእርሳ)"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 700,
+      "available": true
+    },
+    {
+      "id": 96,
+      "category": "juices",
+      "name": {
+        "en": "Holland Juice",
+        "am": "ሆላንድ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 161,
+      "available": true
+    },
+    {
+      "id": 97,
+      "category": "juices",
+      "name": {
+        "en": "Holland Juice Flavored",
+        "am": "የማስታምሽ ሆላንድ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 173,
+      "available": true
+    },
+    {
+      "id": 98,
+      "category": "juices",
+      "name": {
+        "en": "Lemon Juice",
+        "am": "የሎሚን ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 99,
+      "category": "juices",
+      "name": {
+        "en": "Mini Fruit Punch",
+        "am": "ሚኒ ፍሩት ጫንች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 100,
+      "category": "juices",
+      "name": {
+        "en": "Telba Juice",
+        "am": "ጤላ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 101,
+      "category": "juices",
+      "name": {
+        "en": "Mini Fruit Watermelon",
+        "am": "ሚኒ የፍሩት ባቡን"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 102,
+      "category": "juices",
+      "name": {
+        "en": "Papaya Juice",
+        "am": "ፓፓያ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 103,
+      "category": "juices",
+      "name": {
+        "en": "Banana Shake",
+        "am": "ሙዝ ሸየክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 104,
+      "category": "juices",
+      "name": {
+        "en": "Guava Juice",
+        "am": "ፍርጋው ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 105,
+      "category": "juices",
+      "name": {
+        "en": "Mixed Juice",
+        "am": "የተደባለ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 106,
+      "category": "juices",
+      "name": {
+        "en": "Watermelon Juice",
+        "am": "ባቡን ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 107,
+      "category": "juices",
+      "name": {
+        "en": "Mojito",
+        "am": "ሞጂቶ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 108,
+      "category": "juices",
+      "name": {
+        "en": "Avocado Juice",
+        "am": "አቭካዳዶ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 109,
+      "category": "juices",
+      "name": {
+        "en": "Orange Juice",
+        "am": "የብርትና ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true,
+      "photoNote": "A single glass of orange juice as it is poured and served, in the glass the venue already uses, filled to the level it is normally served. Shoot level with the middle of the glass, or at most 10-15 degrees above it, so the glass reads as a glass with height and clear liquid in it rather than as a flat circle. Frame the whole glass from base to rim with even surface margin around it, filling about three quarters of the 4:3 frame height, and keep both the base and the rim inside the crop. At 64px what must read is the tall glass shape and the colour and clarity of the liquid, so the glass must be recognisably a drink and the colour must not wash out to pale yellow in shadow. Neutral surface, same as the rest of the batch, same camera distance as every other dish in the set. Soft controlled daylight from one side with a readable highlight down the glass and light transmitted through the liquid, no hard backlight, no flash, same white balance as every other dish so the orange reads true. Out of frame: a second glass, the fruit it came from, straw or garnish, hands, other dishes, menus, signage, and no text, logo or watermark in the photograph."
+    },
+    {
+      "id": 110,
+      "category": "juices",
+      "name": {
+        "en": "Strawberry Juice",
+        "am": "የስትሮበሪ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 111,
+      "category": "juices",
+      "name": {
+        "en": "Mango Juice",
+        "am": "የማንጎ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 112,
+      "category": "juices",
+      "name": {
+        "en": "Pineapple Juice",
+        "am": "የተማሽበል ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 113,
+      "category": "juices",
+      "name": {
+        "en": "Strawberry Sweet Dream Juice",
+        "am": "የስትሮበሪ ስዌት ድሪም ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 114,
+      "category": "juices",
+      "name": {
+        "en": "Milk Shake Juice",
+        "am": "የሚልክ ሸየክ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 115,
+      "category": "juices",
+      "name": {
+        "en": "Special Juice",
+        "am": "ልዩ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 116,
+      "category": "juices",
+      "name": {
+        "en": "Chocolate Juice",
+        "am": "የቾኮሌት ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 117,
+      "category": "juices",
+      "name": {
+        "en": "Fruit Punch",
+        "am": "ፍሩት ጫንች"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 118,
+      "category": "juices",
+      "name": {
+        "en": "Avocado Milk Shake",
+        "am": "አቭካዳዶ ሚልክ ሸየክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 119,
+      "category": "juices",
+      "name": {
+        "en": "Mango Milk Shake",
+        "am": "የማንጎ ሚልክ ሸየክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 120,
+      "category": "juices",
+      "name": {
+        "en": "Protein Juice",
+        "am": "የፕሮቲን ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 400,
+      "available": true
+    },
+    {
+      "id": 121,
+      "category": "juices",
+      "name": {
+        "en": "Watermelon Fruit",
+        "am": "የባቡን ፍሩት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 400,
+      "available": true
+    },
+    {
+      "id": 122,
+      "category": "juices",
+      "name": {
+        "en": "Protein Plus Juice",
+        "am": "ፕሮቲን ፕላስ ጁስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 450,
+      "available": true
+    },
+    {
+      "id": 123,
+      "category": "hot",
+      "name": {
+        "en": "Tea",
+        "am": "ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 40,
+      "available": true
+    },
+    {
+      "id": 124,
+      "category": "hot",
+      "name": {
+        "en": "House Coffee",
+        "am": "የቤት ቡና"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 125,
+      "category": "hot",
+      "name": {
+        "en": "Traditional Coffee",
+        "am": "ባህላዊ ቡና"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 126,
+      "category": "hot",
+      "name": {
+        "en": "Moringa Tea",
+        "am": "የሞሪንጋ ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 127,
+      "category": "hot",
+      "name": {
+        "en": "Ginger Tea",
+        "am": "የዘንጂራ ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 128,
+      "category": "hot",
+      "name": {
+        "en": "Spire Tea",
+        "am": "ስፓይር ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 129,
+      "category": "hot",
+      "name": {
+        "en": "Orange Tea",
+        "am": "የብርትና ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 130,
+      "category": "hot",
+      "name": {
+        "en": "Pineapple Tea",
+        "am": "የተማሽበል ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 131,
+      "category": "hot",
+      "name": {
+        "en": "Lemon Tea",
+        "am": "የሎሚን ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 132,
+      "category": "hot",
+      "name": {
+        "en": "Mango Tea",
+        "am": "የማንጎ ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 133,
+      "category": "hot",
+      "name": {
+        "en": "Milk",
+        "am": "ወተት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 134,
+      "category": "hot",
+      "name": {
+        "en": "Macchiato",
+        "am": "ማኪያቶ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 80,
+      "available": true
+    },
+    {
+      "id": 135,
+      "category": "hot",
+      "name": {
+        "en": "Milk with Coffee",
+        "am": "ቡና ከወተት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 100,
+      "available": true
+    },
+    {
+      "id": 136,
+      "category": "hot",
+      "name": {
+        "en": "Special Tea",
+        "am": "ልዩ ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 100,
+      "available": true
+    },
+    {
+      "id": 137,
+      "category": "hot",
+      "name": {
+        "en": "Peanut Tea",
+        "am": "የአባል ታ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 100,
+      "available": true
+    },
+    {
+      "id": 138,
+      "category": "hot",
+      "name": {
+        "en": "Cappuccino",
+        "am": "ካፑሲኖ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 139,
+      "category": "hot",
+      "name": {
+        "en": "Hot Chocolate",
+        "am": "ሞት ቾኮሌት"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 140,
+      "category": "hot",
+      "name": {
+        "en": "Iced Coffee",
+        "am": "የቀዝቃይ ቡና"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 141,
+      "category": "soft",
+      "name": {
+        "en": "Water 0.5 L",
+        "am": "ውሃ 0.5 ሊትር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 35,
+      "available": true
+    },
+    {
+      "id": 142,
+      "category": "soft",
+      "name": {
+        "en": "Water 1 L",
+        "am": "ውሃ 1 ሊትር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 143,
+      "category": "soft",
+      "name": {
+        "en": "Pepsi",
+        "am": "ፔፕሲ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 144,
+      "category": "soft",
+      "name": {
+        "en": "Coca-Cola",
+        "am": "ኮካ ኮላ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 145,
+      "category": "soft",
+      "name": {
+        "en": "Water 2 L",
+        "am": "ውሃ 2 ሊትር"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 146,
+      "category": "soft",
+      "name": {
+        "en": "Plastic Bottled Soft Drink",
+        "am": "በፕላስቲክ መጠቢያ ጨማት ሶፍት ድል"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 147,
+      "category": "desserts",
+      "name": {
+        "en": "English Cake",
+        "am": "እንግሊዝ ኬክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 110,
+      "available": true
+    },
+    {
+      "id": 148,
+      "category": "desserts",
+      "name": {
+        "en": "Soft Cake",
+        "am": "ሶፍት ኬክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 149,
+      "category": "desserts",
+      "name": {
+        "en": "Dark Soft Cake",
+        "am": "ዳርክ ሶፍት ኬክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 180,
+      "available": true
+    },
+    {
+      "id": 150,
+      "category": "desserts",
+      "name": {
+        "en": "Small Ice Cream",
+        "am": "ትንሽ አይስ ክሪም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 151,
+      "category": "desserts",
+      "name": {
+        "en": "Big Ice Cream",
+        "am": "ትልልቅ አይስ ክሪም"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 152,
+      "category": "desserts",
+      "name": {
+        "en": "Mini Torta Cake",
+        "am": "ሚኒ ቶርታ ኬክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 400,
+      "available": true,
+      "photoNote": "The mini torta cake at its real served portion size - the whole point is that it is a small individual cake, so do not substitute a full-size cake or scale it up for the camera. Shoot at 30-45 degrees above the table, high enough to show the cut face if it is served cut, low enough to keep the cake's height and layers readable. Frame the cake on its plate or board with even surface margin on all four sides, filling about two thirds of the 4:3 frame, and keep the plate and every edge of the cake inside the crop. At 64px what must read is a small round individual cake and the contrast between its layers and its surface, so the whole cake has to fit and the silhouette has to be clean at thumbnail size. Neutral surface, same as the rest of the batch, same camera distance as every other dish in the set. Soft controlled daylight from one side with light raking across the surface so the layers read without a blown highlight, no flash, same white balance as every other dish. Out of frame: hands, a fork, a slice already lifted, a full-size cake beside it for comparison, other desserts, menus, signage, and no text, logo or watermark in the photograph."
+    },
+    {
+      "id": 153,
+      "category": "desserts",
+      "name": {
+        "en": "Torta Cake",
+        "am": "ቶርታ ኬክ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 1200,
+      "available": true
+    },
+    {
+      "id": 154,
+      "category": "extras",
+      "name": {
+        "en": "Extra Bread / Injera",
+        "am": "ተጨማሪ ዳቦ / እንጀራ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 20,
+      "available": true
+    },
+    {
+      "id": 155,
+      "category": "extras",
+      "name": {
+        "en": "Juice Takeaway Packaging",
+        "am": "የጁስ የመውሃት ማሸጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 20,
+      "available": true
+    },
+    {
+      "id": 156,
+      "category": "extras",
+      "name": {
+        "en": "Hot Takeaway Packaging",
+        "am": "የሞት የመውሃት ማሸጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 30,
+      "available": true
+    },
+    {
+      "id": 157,
+      "category": "extras",
+      "name": {
+        "en": "Extra Ketchup",
+        "am": "ተጨማሪ ኬትሆፕ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 40,
+      "available": true
+    },
+    {
+      "id": 158,
+      "category": "extras",
+      "name": {
+        "en": "Food Takeaway Packaging",
+        "am": "የምግብ የመውሃት ማሸጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 159,
+      "category": "extras",
+      "name": {
+        "en": "Extra Mayonnaise",
+        "am": "ተጨማሪ ማዮኔዝ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 160,
+      "category": "extras",
+      "name": {
+        "en": "Extra Cheese",
+        "am": "ተጨማሪ ችስ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 100,
+      "available": true
+    },
+    {
+      "id": 161,
+      "category": "extras",
+      "name": {
+        "en": "Macchiato Takeaway Packaging",
+        "am": "የማኪያቶ የመውሃት ማሸጋ"
+      },
+      "description": {
+        "en": ""
+      },
+      "price": 100,
+      "available": true
+    }
+  ]
+}

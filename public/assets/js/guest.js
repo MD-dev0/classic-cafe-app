@@ -1,0 +1,1255 @@
+/* =============================================================================
+   guest.js — one page: the menu is the landing page.
+
+   A guest scans a code and is already looking at the menu. There is no welcome
+   screen and no "open the menu" button, because a screen that has to be
+   dismissed before the menu appears is a screen that can be lost, and a guest
+   holding a phone in a restaurant will assume it is broken.
+
+   The table or room number is never typed. It arrives in the link the QR code
+   carries and is read here, once, at boot.
+
+   What this file has to get right, in order of how often a guest touches it:
+   scrolling, finding a dish, and changing a quantity. Everything else is
+   secondary, which is why the search filters as you type rather than waiting
+   for a submit, and why a quantity change re-renders one row instead of the
+   whole menu.
+   ========================================================================== */
+
+import { applyTheme, renderLogo, escapeHtml } from './theme.js';
+import { makeI18n, makeMoney } from './i18n.js';
+
+const $ = (id) => document.getElementById(id);
+
+const api = async (path, options) => {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    ...options
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.error ?? 'Something went wrong'), { status: res.status, body });
+  return body;
+};
+
+const state = {
+  config: null,
+  i18n: null,
+  money: null,
+  menu: null,
+  location: null,
+  unknown: null,      // 'table' or 'room' when a code matched nothing
+  items: new Map(),      // menu_item_id -> qty
+  catalogue: new Map(),  // menu_item_id -> item
+  rows: new Map(),       // menu_item_id -> <li>
+  query: '',
+  section: null,         // the section the spy is currently on
+  spy: false,            // whether the spy is listening
+  /*
+   * Whether the board has paused ordering. Held from the config the page booted
+   * with, and re-read when the guest opens their order, because the pause is
+   * turned on while they are reading the menu and the server refusing the order
+   * is a poor way to find out.
+   */
+  orderingPaused: false
+};
+
+/* ------------------------------------------------------------------ boot */
+
+async function boot() {
+  let config;
+  try {
+    config = await api('/api/config');
+  } catch {
+    document.body.innerHTML =
+      '<p style="padding:40px;font-family:system-ui">The menu could not be loaded. Please ask your waiter.</p>';
+    return;
+  }
+
+  state.config = config;
+  applyTheme(config);
+  state.i18n = makeI18n(config);
+  state.money = makeMoney(config);
+  state.orderingPaused = !!config.service?.orderingPaused;
+
+  resolveLocationFromUrl();
+  /*
+   * A code that resolved to nothing stops here, before the menu is fetched.
+   * Nothing below this line can put a table on the header, so building it would
+   * only be thrown away.
+   */
+  if (state.unknown) {
+    showUnknownLocation();
+    return;
+  }
+  renderChrome();
+  paintChrome();
+
+  try {
+    state.menu = await api('/api/menu');
+  } catch {
+    return;
+  }
+  state.catalogue = new Map(state.menu.items.map((i) => [i.id, i]));
+
+  /*
+   * The stored cart is read HERE and not one line earlier, and that position is
+   * load-bearing. cartLines() resolves every id through state.catalogue, which
+   * does not exist until the line above; restoring before it would silently drop
+   * every line. It is also before renderMenu() so the restored quantities are in
+   * place when the rows are first drawn, which means the order bar and the
+   * steppers come up already correct and nothing has to be re-rendered twice.
+   */
+  restoreCart();
+
+  renderMenu();
+  renderRail();
+  wire();
+  measureTools();
+  startSpy();
+  renderOrderBar();
+}
+
+/**
+ * Work out where this guest is sitting, from the link the code carried.
+ *
+ * Three outcomes, and they are genuinely different:
+ *   - a code, and it matches a location  -> that location
+ *   - no code at all                     -> the demo picker, if the venue allows one
+ *   - a code, and it matches nothing      -> state.unknown
+ *
+ * The third one used to fall through to the same branch as the second, which
+ * left a guest holding a menu they could never order from: the header had no
+ * table, and every "send" came back refused. It now has its own page.
+ */
+function resolveLocationFromUrl() {
+  const params = new URLSearchParams(location.search);
+  // The server rewrites /t/T7 to /?t=T7, so both spellings are accepted.
+  const raw = params.get('t') || params.get('room') || params.get('table');
+  if (!raw) {
+    state.location = config_demoPick();
+    return;
+  }
+  const wanted = raw.toLowerCase();
+  const all = [
+    ...config_locations().tables.map((t) => ({ ...t, kind: 'table' })),
+    ...config_locations().rooms.map((r) => ({ ...r, kind: 'room' }))
+  ];
+  state.location = all.find((l) => String(l.id).toLowerCase() === wanted) ?? null;
+  if (state.location) state.location.kind = state.location.kind ?? (params.get('room') ? 'room' : 'table');
+  // A code is a statement that a guest is somewhere specific. If it resolves to
+  // nothing, it is a stale or foreign card, and the kind of place it claimed
+  // decides which word the page uses.
+  else state.unknown = params.get('room') ? 'room' : 'table';
+}
+
+/**
+ * The page for a code that matches nothing.
+ *
+ * It renders the brand and the venue's address, in the guest's language, and
+ * asks for a waiter. Deliberately not the menu: a menu whose order button is
+ * guaranteed to fail is a worse experience than being told plainly that the
+ * code is not ours.
+ */
+function showUnknownLocation() {
+  const { config, i18n } = state;
+  const room = state.unknown === 'room';
+
+  $('app').hidden = true;
+  $('lostMark').innerHTML = renderLogo(config, { size: 40, tone: 'brassLight' });
+  $('lostTitle').textContent = i18n.t(room ? 'guest.locationUnknownRoomTitle' : 'guest.locationUnknownTitle');
+  $('lostBody').textContent = i18n.t('guest.locationUnknownBody');
+  $('lostAddress').textContent = [config.brand.address?.[i18n.code] ?? config.brand.address?.en, config.brand.phone]
+    .filter(Boolean)
+    .join(' | ');
+
+  /*
+   * The language switcher still works here. It is the one control on the page,
+   * and a guest who cannot read the message is the guest most likely to be
+   * holding a card printed before the venue changed its mind.
+   */
+  const bar = $('lostLangbar');
+  bar.className = 'langbar lost__langs';
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', i18n.t('staff.title')); // a stable, non-empty name for the group
+  bar.innerHTML = '';
+  for (const lang of i18n.languages) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.lang = lang.code;
+    b.textContent = lang.label;
+    b.title = lang.name;
+    b.setAttribute('aria-pressed', String(lang.code === i18n.current));
+    b.addEventListener('click', () => i18n.set(lang.code));
+    bar.append(b);
+  }
+
+  const repaint = () => {
+    $('lostTitle').textContent = i18n.t(room ? 'guest.locationUnknownRoomTitle' : 'guest.locationUnknownTitle');
+    $('lostBody').textContent = i18n.t('guest.locationUnknownBody');
+    $('lostAddress').textContent = [
+      config.brand.address?.[i18n.code] ?? config.brand.address?.en,
+      config.brand.phone
+    ].filter(Boolean).join(' | ');
+    for (const b of bar.children) b.setAttribute('aria-pressed', String(b.lang === i18n.current));
+  };
+  i18n.onChange(repaint);
+  repaint();
+
+  $('lost').hidden = false;
+}
+
+const config_locations = () => state.config?.locations ?? { tables: [], rooms: [] };
+
+/* Pitching on a laptop, with no QR code in your hand: config.demo allows a
+   picker. Turn it off before this goes near a real guest. */
+function config_demoPick() {
+  if (!state.config?.demo?.allowUnscannedDemo) return null;
+  return { id: null, kind: 'table', label: '', isDemo: true };
+}
+
+/* ---------------------------------------------------------------- chrome */
+
+/**
+ * "Table 7", composed from the language-aware type word and the display number.
+ *
+ * The `id` is the internal key the QR link carries (T7, 201) and is deliberately
+ * ugly; `number` is what a guest should read. Never show the id.
+ */
+function locationLabel(loc) {
+  if (!loc || loc.isDemo) return '';
+  const key = loc.kind === 'room' ? 'guest.roomLabel' : 'guest.tableLabel';
+  return `${state.i18n.t(key)} ${loc.number ?? loc.id}`;
+}
+
+function renderChrome() {
+  const { config, i18n } = state;
+  $('brandMark').innerHTML = renderLogo(config, { size: 22 });
+  $('brandName').textContent = config.brand.name.en;
+
+  const bar = $('langbar');
+  bar.innerHTML = '';
+  for (const lang of i18n.languages) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.lang = lang.code;
+    b.textContent = lang.label;
+    b.title = lang.name;
+    b.setAttribute('aria-pressed', String(lang.code === i18n.current));
+    b.addEventListener('click', () => i18n.set(lang.code));
+    bar.append(b);
+  }
+
+  i18n.onChange(() => {
+    for (const b of bar.children) b.setAttribute('aria-pressed', String(b.lang === i18n.current));
+    paintChrome();
+    // The rail and every dish name carry the chosen language, so all of it is
+    // rebuilt. The search query stays: a guest who typed "kitfo" and switched to
+    // Amharic should not lose their search.
+    renderRail();
+    renderMenu();
+    applySearch();
+    if (!$('review').hidden) renderReview();
+  });
+}
+
+function paintChrome() {
+  const { i18n, config } = state;
+  const loc = state.location;
+
+  $('searchLabel').textContent = i18n.t('guest.search');
+  $('search').placeholder = i18n.t('guest.search');
+  $('searchClear').setAttribute('aria-label', i18n.t('guest.clearSearch'));
+  $('railPrev').setAttribute('aria-label', i18n.t('guest.prevSection'));
+  $('railNext').setAttribute('aria-label', i18n.t('guest.nextSection'));
+  $('railAll').textContent = i18n.t('guest.allSections');
+  $('nothing').textContent = i18n.t('guest.nothingFound');
+
+  const showWhere = loc && !loc.isDemo;
+  $('whereLabel').textContent = showWhere ? i18n.t('guest.whereLabel') : '';
+  $('whereName').textContent = showWhere ? locationLabel(loc) : '';
+
+  if (!showWhere) {
+    const demo = showDemoPicker();
+    if (demo) $('welcome').append(demo);
+  }
+}
+
+/* For a pitch, and only when config.demo.allowUnscannedDemo is on. */
+function showDemoPicker() {
+  const wrap = document.createElement('div');
+  wrap.className = 'demo';
+  const { tables, rooms } = config_locations();
+  const group = (title, list, kind) => `
+    <p class="demo__group">${escapeHtml(title)}</p>
+    <div class="demo__list">
+      ${list.map((l) => `<button type="button" class="add" data-demo="${escapeHtml(l.id)}" data-kind="${kind}">${escapeHtml(l.label)}</button>`).join('')}
+    </div>`;
+
+  /*
+   * The two headings come from config rather than being written here. They were
+   * inline literals, so the Amharic was one edit away from degrading into "?"
+   * characters and nothing would have noticed: a data file is where these words
+   * belong, and lint-data.js checks all four languages of them.
+   */
+  wrap.innerHTML =
+    `<p class="demo__note">${escapeHtml(state.i18n.t('guest.pickOne'))}</p>` +
+    group(state.i18n.t('guest.tablesLabel'), tables, 'table') +
+    group(state.i18n.t('guest.roomsLabel'), rooms, 'room');
+
+  wrap.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-demo]');
+    if (!btn) return;
+    const url = new URL(location.href);
+    if (btn.dataset.kind === 'room') {
+      url.searchParams.set('room', btn.dataset.demo);
+      url.searchParams.delete('t');
+    } else {
+      url.searchParams.set('t', btn.dataset.demo);
+      url.searchParams.delete('room');
+    }
+    location.href = url.toString();
+  });
+
+  return wrap;
+}
+
+/* ================================================================== menu */
+
+/*
+ * Every section, in order, in one document. Not one section at a time: a guest
+ * scrolling a printed menu can see the whole thing, and hiding fifteen of the
+ * seventeen sections behind tabs means a dish they want is only findable if they
+ * happen to guess which tab it is under.
+ */
+function renderMenu() {
+  const { menu, i18n } = state;
+  const altLang = i18n.secondaryLanguage;
+
+  $('menu').innerHTML = menu.categories
+    .map((cat) => {
+      const items = menu.items.filter((i) => i.category === cat.id);
+      if (!items.length) return '';
+      const alt = i18n.secondaryOf(cat.name);
+      return `<section class="section" id="sec-${escapeHtml(cat.id)}" data-section="${escapeHtml(cat.id)}">
+        <div class="section__head">
+          <h2 class="section__name">${escapeHtml(i18n.pick(cat.name))}</h2>
+          ${alt ? `<span class="section__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
+          <span class="section__tally" data-tally></span>
+        </div>
+        <ul class="dishes">${items.map((item) => dishRow(item)).join('')}</ul>
+      </section>`;
+    })
+    .join('') + menuFootHtml();
+
+  state.rows.clear();
+  for (const li of $('menu').querySelectorAll('li.dish')) {
+    state.rows.set(Number(li.dataset.item), li);
+  }
+}
+
+function menuFootHtml() {
+  const { i18n, config } = state;
+  const address = i18n.pick(config.brand.address);
+  const hours = i18n.pick(config.brand.hours);
+  const demo = i18n.t('guest.demoNote');
+  return `<footer class="menufoot">
+    <hr class="rule--marked">
+    <p class="menufoot__name">${escapeHtml(config.brand.name.en)}</p>
+    ${address ? `<p class="menufoot__line">${escapeHtml(address)}</p>` : ''}
+    ${hours ? `<p class="menufoot__line">${escapeHtml(hours)}</p>` : ''}
+    ${config.brand.phone ? `<p class="menufoot__line">${escapeHtml(config.brand.phone)}</p>` : ''}
+    ${demo ? `<p class="menufoot__demo">${escapeHtml(demo)}</p>` : ''}
+  </footer>`;
+}
+
+/*
+ * A dish image is either a real photograph or it is not there. No placeholder,
+ * no hatched box: a labelled gap in front of a paying guest advertises that the
+ * venue has not finished its own menu. The shoot list in data/menu.json is the
+ * owner's working note and is never sent to a browser at all.
+ */
+function itemFigure(item) {
+  if (!item.image_url) return '';
+  return `<figure class="dish__figure">
+    <img src="${escapeHtml(item.image_url)}" alt="" loading="lazy" decoding="async">
+  </figure>`;
+}
+
+/*
+ * A photograph that will not load, undone rather than papered over.
+ *
+ * lint-data refuses a photo path with no file behind it, but that is a check on
+ * the data at the moment it is linted. Afterwards the file can be deleted, a
+ * cache can already hold a year of the wrong bytes, a phone can refuse to
+ * decode a webp no desktop ever opened - and then the row that reserved a 64px
+ * column has nothing to put in it. That is the one outcome the design rules
+ * forbid outright: a gap in front of a paying guest.
+ *
+ * So the failed figure is removed and the class that reserved its column is
+ * removed with it. What is left is not an approximation of the no-photo row, it
+ * is that row: same markup, same columns, same text at the left margin, nothing
+ * reserved. dishRow() decided the column from the presence of the figure, so
+ * the two are taken back down together and cannot be left disagreeing.
+ *
+ * Nothing is put in the figure's place. Not a placeholder, not an icon, not a
+ * stock or generated picture, not a different file - a venue's menu shows that
+ * venue's own photographs or it shows text.
+ *
+ * Scoped by closest() to this one row and this one figure, so a single bad file
+ * cannot empty the rest of the menu, and the logo - which is an img too - is
+ * left alone.
+ */
+function dropBrokenPhoto(img) {
+  if (img?.tagName !== 'IMG') return;
+  const figure = img.closest('.dish__figure, .line__figure');
+  if (!figure) return;
+  figure.closest('.dish, .line')?.classList.remove('dish--photo', 'line--photo');
+  figure.remove();
+}
+
+/*
+ * What search matches against: every name the menu carries, in every language,
+ * plus the price both bare and formatted. A guest typing "250", "br 250" or
+ * "ቡና" should all find something.
+ */
+function haystack(item) {
+  const names = Object.values(item.name ?? {}).join('   ');
+  const digits = String(item.price);
+  const money = state.money(item.price);
+  return `${names} ${digits} ${money} ${digits.split('').join('')}`.toLowerCase();
+}
+
+function dishRow(item) {
+  const { i18n, money } = state;
+  const altLang = i18n.secondaryLanguage;
+  const alt = i18n.secondaryOf(item.name);
+  const desc = i18n.pick(item.description);
+  const photo = itemFigure(item);
+  // An unwritten description is not printed. A blank gap under every dish would
+  // read as a bug rather than as an absence.
+  const descHtml = desc ? `<p class="dish__desc">${escapeHtml(desc)}</p>` : '';
+
+  let action;
+  if (!item.available) {
+    action = `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
+  } else {
+    action = actionHtml(item, i18n);
+  }
+
+  return `<li class="dish ${item.available ? '' : 'dish--out'} ${photo ? 'dish--photo' : ''}"
+      data-item="${item.id}" data-hay="${escapeHtml(haystack(item))}">
+    ${photo}
+    <div class="dish__body">
+      <h3 class="dish__name">${escapeHtml(i18n.pick(item.name))}</h3>
+      ${alt ? `<span class="dish__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
+      ${descHtml}
+    </div>
+    <span class="price dish__price">${money(item.price)}</span>
+    <div class="dish__action">${action}</div>
+  </li>`;
+}
+
+function actionHtml(item, i18n = state.i18n) {
+  const qty = state.items.get(item.id) ?? 0;
+  if (qty > 0) {
+    return `<span class="stepper">
+      <button class="step" type="button" data-act="dec" data-id="${item.id}"
+        aria-label="${escapeHtml(i18n.t('guest.decrease'))}">&minus;</button>
+      <span class="count">${qty}</span>
+      <button class="step" type="button" data-act="inc" data-id="${item.id}"
+        aria-label="${escapeHtml(i18n.t('guest.increase'))}">+</button>
+    </span>`;
+  }
+  return `<button class="add" type="button" data-act="inc" data-id="${item.id}">${escapeHtml(i18n.t('guest.add'))}</button>`;
+}
+
+/* ================================================================ search */
+
+/*
+ * Filters as the guest types. A section with nothing in it is removed entirely
+ * rather than left as a bare heading: an empty "Pizza" above nothing is worse
+ * than no "Pizza" at all.
+ */
+function applySearch() {
+  const { i18n } = state;
+  const q = state.query.trim().toLowerCase();
+  const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+
+  let shown = 0;
+  for (const section of $('menu').querySelectorAll('.section')) {
+    let inSection = 0;
+    for (const li of section.querySelectorAll('li.dish')) {
+      // Every term must appear somewhere in the row, so "bur 500" narrows
+      // rather than widening.
+      const hit = terms.every((t) => li.dataset.hay.includes(t));
+      li.hidden = !hit;
+      if (hit) inSection++;
+    }
+    section.hidden = inSection === 0;
+    const tally = section.querySelector('[data-tally]');
+    if (tally) tally.textContent = '';
+    if (inSection) shown += inSection;
+  }
+
+  const count = $('resultCount');
+  const clear = $('searchClear');
+  clear.hidden = !q;
+  count.hidden = !q;
+  count.textContent = q
+    ? `${shown} ${i18n.t(shown === 1 ? 'guest.result' : 'guest.results')}`
+    : '';
+
+  $('nothing').hidden = shown !== 0;
+  $('menu').hidden = shown === 0;
+
+  // With most of the page hidden, the section being spied is no longer on
+  // screen, so the spy has nothing to say until the guest scrolls again.
+  if (q) stopSpy();
+  else startSpy();
+}
+
+function onSearchInput(e) {
+  state.query = e.target.value;
+  applySearch();
+}
+
+function clearSearch() {
+  state.query = '';
+  $('search').value = '';
+  applySearch();
+  $('search').focus();
+}
+
+/* =========================================================== section rail */
+
+function renderRail() {
+  const { menu, i18n } = state;
+  const rail = $('rail');
+  rail.innerHTML = '';
+  for (const cat of menu.categories) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rail__chip';
+    // Text only. Emoji were removed: they render per device, and a flag is two
+    // letters on Windows.
+    b.textContent = i18n.pick(cat.name);
+    b.dataset.cat = cat.id;
+    b.setAttribute('aria-current', 'false');
+    b.addEventListener('click', () => scrollToSection(cat.id));
+    rail.append(b);
+  }
+  state.section = null;
+  updateRailState();
+}
+
+/**
+ * The offset the sticky bar occupies, published so each section can use it as
+ * scroll-margin-top. Measured rather than guessed: the bar is two rows on a
+ * phone and one on a laptop, and it grows when the result count appears.
+ */
+function measureTools() {
+  const h = Math.ceil($('tools').getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--tools-h', `${h}px`);
+}
+
+function scrollToSection(id) {
+  const section = $(`sec-${id}`);
+  if (!section || section.hidden) return;
+  // scroll-margin-top does the work: the heading lands just under the bar.
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setCurrent(id);
+}
+
+function setCurrent(id) {
+  if (state.section === id) return;
+  state.section = id;
+  updateRailState();
+}
+
+function updateRailState() {
+  const rail = $('rail');
+  for (const chip of rail.children) {
+    chip.setAttribute('aria-current', String(chip.dataset.cat === state.section));
+  }
+  centreChip(state.section);
+  updateArrowState();
+}
+
+/**
+ * Keep the active chip on screen.
+ *
+ * scrollIntoView is deliberately not used: it can also move the page, which
+ * would fight the scroll-spy that just fired. The rail's own scrollLeft is moved
+ * instead, so only the bar scrolls.
+ */
+function centreChip(id) {
+  if (!id) return;
+  const rail = $('rail');
+  if (rail.dataset.all) return; // everything is already visible
+  const chip = rail.querySelector(`[data-cat="${CSS.escape(id)}"]`);
+  if (!chip) return;
+  const target = chip.offsetLeft - (rail.clientWidth / 2) + (chip.offsetWidth / 2);
+  rail.scrollTo({ left: Math.max(0, target), behavior: railScroll() });
+}
+
+/**
+ * Smooth unless the guest has asked us not to animate.
+ *
+ * Every scroll of the rail goes through here rather than naming a behaviour at
+ * each call site, so the reduced-motion answer is in one place and cannot be
+ * forgotten on the next one. Matched, not cached: the setting can be changed
+ * while the page is open, and reading it costs nothing.
+ */
+const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const railScroll = () => (calmMotion() ? 'auto' : 'smooth');
+
+/**
+ * Which chevrons to offer, and which edges to fade.
+ *
+ * One side at a time, and hidden rather than greyed: a disabled-looking control
+ * that cannot do anything still occupies 44px of a phone and still reads as a
+ * thing that is broken. So each side appears only while there is genuinely
+ * somewhere to go that way, and the edge fade says the same thing about the
+ * names underneath it.
+ *
+ * Two things take the controls away entirely. "All sections" unwraps the bar,
+ * so there is nothing left to scroll. And a coarse pointer swipes: on a phone
+ * the buttons cost more width than they earn, and the rule is the pointer
+ * rather than the width, so a touchscreen laptop keeps them and a narrow desktop
+ * window keeps them too.
+ */
+function updateArrowState() {
+  const rail = $('rail');
+  const unwrapped = rail.hasAttribute('data-all');
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const max = rail.scrollWidth - rail.clientWidth;
+  const canLeft = !unwrapped && !coarse && max > 1 && rail.scrollLeft > 1;
+  const canRight = !unwrapped && !coarse && max > 1 && rail.scrollLeft < max - 1;
+
+  $('railPrev').hidden = !canLeft;
+  $('railNext').hidden = !canRight;
+  rail.toggleAttribute('data-fade-l', canLeft);
+  rail.toggleAttribute('data-fade-r', canRight);
+}
+
+/**
+ * About 70% of the bar per press.
+ *
+ * Enough that a second press usually lands on the next section, and little
+ * enough that the guest can see where they are going before they get there -
+ * and that the chip they are aiming at is not the one that just slid under
+ * their thumb.
+ */
+function scrollRailBy(direction) {
+  const rail = $('rail');
+  const step = Math.max(160, Math.round(rail.clientWidth * 0.7));
+  rail.scrollBy({ left: step * direction, behavior: railScroll() });
+}
+
+/**
+ * The wheel, sideways.
+ *
+ * A vertical wheel over the bar moves the bar, but only while the bar still has
+ * somewhere to go. Once it reaches an end the event is left alone so the page
+ * keeps scrolling underneath - a rail that steals the wheel at its end traps
+ * the guest on a phone-sized bar.
+ */
+function onRailWheel(e) {
+  const rail = $('rail');
+  if (rail.hasAttribute('data-all')) return;
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+
+  const max = rail.scrollWidth - rail.clientWidth;
+  const atStart = rail.scrollLeft <= 0;
+  const atEnd = rail.scrollLeft >= max - 1;
+  if ((e.deltaY < 0 && atStart) || (e.deltaY > 0 && atEnd)) return;
+
+  e.preventDefault();
+  rail.scrollLeft += e.deltaY;
+}
+
+/** Click and drag, because a laptop has no swipe. */
+function wireRailDrag() {
+  const rail = $('rail');
+  let dragging = false;
+  let startX = 0;
+  let startLeft = 0;
+  let moved = 0;
+
+  rail.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return; // the browser already swipes
+    if (e.target.closest('.rail__chip')) return; // let a click on a chip be a click
+    dragging = true;
+    moved = 0;
+    startX = e.clientX;
+    startLeft = rail.scrollLeft;
+    rail.setAttribute('data-dragging', '');
+    rail.setPointerCapture(e.pointerId);
+  });
+
+  rail.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    moved = Math.abs(dx);
+    rail.scrollLeft = startLeft - dx;
+  });
+
+  const end = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    rail.removeAttribute('data-dragging');
+    try { rail.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+  };
+  rail.addEventListener('pointerup', end);
+  rail.addEventListener('pointercancel', end);
+  rail.addEventListener('click', (e) => {
+    // A drag that ended over a chip must not also activate that chip.
+    if (moved > 6) { e.preventDefault(); e.stopPropagation(); }
+    moved = 0;
+  }, true);
+}
+
+function onRailKey(e) {
+  const rail = $('rail');
+  if (e.key === 'ArrowRight') { e.preventDefault(); scrollRailBy(1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); scrollRailBy(-1); }
+  else if (e.key === 'Home') { e.preventDefault(); rail.scrollTo({ left: 0, behavior: railScroll() }); }
+  else if (e.key === 'End') { e.preventDefault(); rail.scrollTo({ left: rail.scrollWidth, behavior: railScroll() }); }
+}
+
+/* "All sections": unwrap the bar so every section is legible at once. */
+function toggleAllSections() {
+  const rail = $('rail');
+  const btn = $('railAll');
+  const all = rail.toggleAttribute('data-all');
+  btn.setAttribute('aria-expanded', String(all));
+  btn.textContent = all ? state.i18n.t('guest.showOne') : state.i18n.t('guest.allSections');
+  if (all) {
+    rail.scrollLeft = 0;
+    centreChip(state.section);
+  }
+  measureTools();
+  updateArrowState();
+}
+
+/* ============================================================== scroll-spy */
+
+/*
+ * Which section is the guest looking at.
+ *
+ * A scroll handler rather than an IntersectionObserver. The observer was the
+ * tidier answer and it was wrong: with a top margin that excluded the lower
+ * half of the viewport it left the previous chip marked as current after a long
+ * jump, because a fast scroll can cross a whole section between two observer
+ * callbacks and leave no intersecting entry behind. Measuring the bar's offset
+ * directly cannot drift, and it is the same number the tap handler already
+ * uses for scroll-margin-top, so the two can never disagree.
+ *
+ * Throttled to one measurement per frame, and it does no work unless the page
+ * has actually moved.
+ */
+let spyQueued = false;
+
+function onScroll() {
+  if (spyQueued) return;
+  spyQueued = true;
+  requestAnimationFrame(() => {
+    spyQueued = false;
+    spyUpdate();
+  });
+}
+
+/*
+ * A scroll event is the normal signal and is what a real browser sends. The
+ * wheel, touch and key listeners are insurance: if scroll events are ever
+ * coalesced, throttled or - as in an offscreen headless page - not dispatched
+ * at all, the spy still tracks a guest who is scrolling by any of these.
+ * They only ever ask for the same update, so firing twice is harmless.
+ */
+const SPY_SIGNALS = ['scroll', 'wheel', 'touchstart', 'touchmove', 'keydown', 'pointerdown'];
+
+function startSpy() {
+  for (const type of SPY_SIGNALS) {
+    window.removeEventListener(type, onScroll);
+    window.addEventListener(type, onScroll, { passive: true });
+  }
+  state.spy = true;
+  spyUpdate();
+}
+
+function stopSpy() {
+  for (const type of SPY_SIGNALS) window.removeEventListener(type, onScroll);
+  state.spy = false;
+}
+
+function spyUpdate() {
+  if (state.query.trim()) return; // a search is showing a filtered menu, not a position
+  const sections = [...$('menu').querySelectorAll('.section')].filter((s) => !s.hidden);
+  if (!sections.length) return;
+
+  // The line the guest reads at: just under the sticky tools.
+  const line = $('tools').getBoundingClientRect().height + 2;
+
+  let current = sections[0];
+  for (const section of sections) {
+    if (section.getBoundingClientRect().top <= line) current = section;
+    else break;
+  }
+
+  // At the very bottom, the last section is the one on screen even if its
+  // heading has not yet passed the bar.
+  const scroller = document.scrollingElement ?? document.documentElement;
+  if (scroller.scrollTop + window.innerHeight >= scroller.scrollHeight - 2) {
+    current = sections[sections.length - 1];
+  }
+
+  setCurrent(current.dataset.section);
+}
+
+
+/* ================================================================= storage */
+
+/*
+ * The guest's cart, kept across a refresh.
+ *
+ * A guest holding a phone in a restaurant taps Back, or the browser reclaims the
+ * page, and an order they had already built is gone. The cart is an id and a
+ * count per line, so keeping it costs almost nothing and loses almost nothing.
+ *
+ * Three rules this deliberately obeys.
+ *
+ * Keyed by location. One device can be handed round a room, and Table 9 must not
+ * inherit the basket somebody built at Table 7. The location id is already in the
+ * link the guest arrived on, so nothing has to be typed or guessed.
+ *
+ * Ids and quantities only. Prices, names and availability are read from the menu
+ * on this load and never from storage, so a kept cart cannot quote a stale price
+ * or offer a dish the kitchen has since finished.
+ *
+ * Nothing else about the guest. No kitchen note, no name, no table hint. There is
+ * nothing personal here to keep, and the less that outlives the tab the better.
+ *
+ * The live cart is still the Map in `state`. This is persistence, not a second
+ * implementation: every read goes through cartLines(), and the only writer is
+ * still setQty().
+ */
+
+const CART_VERSION = 1;
+const CART_PREFIX = 'gara.cart.';
+
+/* The same 50 the order endpoint enforces, so a stored quantity can never be one
+   the server would refuse. */
+const CART_MAX_QTY = 50;
+
+/** Storage key for one location, or null when there is no location to key by.
+ *  The laptop demo picker carries id null, so keying on it would give every demo
+ *  guest the same basket. */
+function cartKey(location = state.location) {
+  const id = location?.id;
+  if (id === null || id === undefined || id === '') return null;
+  return `${CART_PREFIX}${id}`;
+}
+
+/** Write the cart out. Called wherever the map changes. A storage failure is
+ *  never a reason to lose the cart, so every failure here is swallowed: private
+ *  mode and a full quota both leave the guest ordering exactly as they were. */
+function saveCart() {
+  const key = cartKey();
+  if (!key) return;
+  try {
+    const items = [...state.items].map(([id, qty]) => [id, qty]);
+    // An emptied cart is removed rather than written as an empty array, so a
+    // later load has nothing to read instead of something to reject.
+    if (!items.length) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify({ v: CART_VERSION, items }));
+  } catch { /* private mode or no quota left; the cart still works */ }
+}
+
+/** Forget the stored cart for this location. Called in exactly one place: after
+ *  the server has accepted the order. A refused order keeps everything the
+ *  guest built, which is the whole point of keeping it. */
+function clearStoredCart() {
+  const key = cartKey();
+  if (!key) return;
+  try {
+    localStorage.removeItem(key);
+  } catch { /* nothing to do, and nothing depends on it */ }
+}
+
+/**
+ * Put a stored cart back, keeping only what the menu on this load can still honour.
+ *
+ * Unrecognised storage is discarded rather than guessed at: a shape from an older
+ * build, a hand-edited entry, a write cut off part way. A guest who loses a basket
+ * to a version change is let down for one visit. A guest handed yesterday's basket,
+ * quoting yesterday's prices, is worse.
+ *
+ * Two different fates for a line that is no longer orderable, and the difference
+ * matters:
+ *
+ *   - The dish is gone from the menu (retired, or the id was never one). There is
+ *     nothing to render, so the line is dropped.
+ *   - The dish is on the menu but finished today. The line is KEPT: the review
+ *     sheet already marks it struck through, and the server refuses the order
+ *     naming the dish rather than dropping it quietly. The guest removes it
+ *     themselves. A cart that silently loses a dish is not a cart they placed.
+ *
+ * Returns how many lines came back, so the caller can tell an empty menu from an
+ * empty basket.
+ */
+function restoreCart() {
+  const key = cartKey();
+  if (!key) return 0;
+
+  let raw = null;
+  try {
+    raw = localStorage.getItem(key);
+  } catch {
+    return 0;
+  }
+  if (!raw) return 0;
+
+  let stored = null;
+  try {
+    stored = JSON.parse(raw);
+  } catch {
+    stored = null;
+  }
+  // Shape and version are checked together, because a version this build does not
+  // know is exactly a shape it cannot read.
+  if (!stored || typeof stored !== 'object' || stored.v !== CART_VERSION || !Array.isArray(stored.items)) {
+    clearStoredCart();
+    return 0;
+  }
+
+  let kept = 0;
+  // The slice is a ceiling on a corrupt or hand-edited value, not a product rule:
+  // no cart reaches this many lines through the UI.
+  for (const line of stored.items.slice(0, 500)) {
+    if (!Array.isArray(line) || line.length !== 2) continue;
+    const [id, qty] = line;
+    if (!Number.isInteger(id) || !Number.isInteger(qty)) continue;
+    if (qty < 1) continue;
+    if (!state.catalogue.has(id)) continue; // gone from the menu
+    state.items.set(id, Math.min(CART_MAX_QTY, qty));
+    kept++;
+  }
+
+  /*
+   * Written straight back, so a cart that lost a line to any of the rules above
+   * is not re-examined on every later load, and so a partly-invalid entry cannot
+   * sit in storage indefinitely waiting for the menu to change again.
+   */
+  saveCart();
+  return kept;
+}
+
+/* =================================================================== cart */
+
+const cartLines = () =>
+  [...state.items.entries()]
+    .map(([id, qty]) => ({ item: state.catalogue.get(id), qty }))
+    .filter((l) => l.item);
+
+const cartCount = () => cartLines().reduce((n, l) => n + l.qty, 0);
+const cartTotal = () => cartLines().reduce((n, l) => n + l.qty * l.item.price, 0);
+
+function setQty(id, qty) {
+  if (qty <= 0) state.items.delete(id);
+  else state.items.set(id, Math.min(CART_MAX_QTY, qty));
+
+  // Persist alongside the change, not at the end of service: this is the only
+  // writer of the cart, so putting it here means there is exactly one place that
+  // can make storage and the map disagree, and it is the place that made the map.
+  saveCart();
+
+  // One row, not the whole menu. Re-rendering 161 rows on every tap would drop
+  // the scroll position and make the stepper feel like the page blinked.
+  const row = state.rows.get(id);
+  const item = state.catalogue.get(id);
+  if (row && item) {
+    row.querySelector('.dish__action').innerHTML = actionHtml(item);
+  }
+
+  renderOrderBar();
+  if (!$('review').hidden) renderReview();
+}
+
+function renderOrderBar() {
+  const { i18n, money } = state;
+  const bar = $('orderbar');
+  const count = cartCount();
+  if (count === 0) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  const noun = i18n.t(count === 1 ? 'guest.item' : 'guest.items');
+  $('orderbarCount').textContent = `${count} ${noun}`;
+  $('orderbarTotal').textContent = money(cartTotal());
+  $('orderbarMore').textContent = i18n.t('guest.viewOrderShort');
+}
+
+function openReview() {
+  $('review').hidden = false;
+  document.body.style.overflow = 'hidden';
+  renderReview();
+  $('reviewBack').focus({ preventScroll: true });
+  // Re-read the service settings now, not only at boot: this is the last moment
+  // before the guest commits, and it is the moment a pause matters.
+  refreshService();
+}
+
+/**
+ * Ask the server whether ordering is paused right now.
+ *
+ * Only the settings, and only when the guest is about to send: the menu page
+ * polls nothing, because a guest browsing a menu is not waiting for a number to
+ * change and a phone on a venue's wi-fi is not worth a request every few seconds.
+ */
+async function refreshService() {
+  try {
+    const config = await api('/api/config');
+    state.orderingPaused = !!config.service?.orderingPaused;
+    paintSend();
+  } catch {
+    /* The send itself is still guarded by the server, so a failed check here
+       costs a guest nothing but a clear message. */
+  }
+}
+
+function closeReview() {
+  $('review').hidden = true;
+  document.body.style.overflow = '';
+}
+
+function renderReview() {
+  const { i18n, money } = state;
+  const altLang = i18n.secondaryLanguage;
+  $('reviewTitle').textContent = i18n.t('guest.viewOrder');
+  // The label goes in its own span: the button also carries the chevron, and a
+  // textContent write on the button would take the mark with it.
+  $('reviewBackLabel').textContent = i18n.t('guest.backToMenu');
+  $('noteLabel').textContent = i18n.t('guest.noteLabel');
+  $('note').placeholder = i18n.t('guest.notePlaceholder');
+  $('note').maxLength = state.config.service?.noteCharacterLimit ?? 180;
+  $('totalLabel').textContent = i18n.t('guest.total');
+  $('totalValue').textContent = money(cartTotal());
+  $('sendBtn').textContent = i18n.t('guest.sendOrder');
+  $('reviewFine').textContent = i18n.t('guest.landingHint');
+
+  const lines = cartLines();
+  $('reviewLines').innerHTML = lines.length
+    ? lines.map(({ item, qty }) => {
+        // No photograph means no thumbnail, and the row gives up the column
+        // rather than reserving space for something empty.
+        const photo = item.image_url
+          ? `<figure class="line__figure"><img src="${escapeHtml(item.image_url)}" alt="" loading="lazy"></figure>`
+          : '';
+        /*
+         * A dish that went sold out after it was added. The server refuses the
+         * whole order rather than quietly dropping the line, so the guest is told
+         * which line is the problem and can take it out. It is never removed for
+         * them: an order that silently loses a dish is not an order they placed.
+         */
+        const out = item.available
+          ? ''
+          : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
+        return `<div class="line ${photo ? 'line--photo' : ''} ${item.available ? '' : 'line--out'}">
+        ${photo}
+        <div>
+          <span class="line__name">${escapeHtml(i18n.pick(item.name))}</span>
+          ${out}
+          ${i18n.secondaryOf(item.name) ? `<span class="line__alt" lang="${altLang}">${escapeHtml(i18n.secondaryOf(item.name))}</span>` : ''}
+        </div>
+        <div class="line__qty">
+          <button class="step" type="button" data-act="dec" data-id="${item.id}" aria-label="${escapeHtml(i18n.t('guest.decrease'))}">&minus;</button>
+          <span class="count">${qty}</span>
+          <button class="step" type="button" data-act="inc" data-id="${item.id}" aria-label="${escapeHtml(i18n.t('guest.increase'))}">+</button>
+        </div>
+        <span class="line__total">${money(qty * item.price)}</span>
+      </div>`;
+      }).join('')
+    : `<p style="padding:26px 0;color:var(--ink-faint);font-size:.875rem">${escapeHtml(i18n.t('guest.emptyOrder'))}</p>`;
+
+  paintSend();
+}
+
+/**
+ * Send, or the reason there is nothing to send.
+ *
+ * The message takes the button's place rather than appearing above it: a guest
+ * holding a phone should not have a live-looking control that will be refused.
+ * The server refuses the order either way - this is the courtesy, not the guard.
+ */
+function paintSend() {
+  const paused = state.orderingPaused;
+  $('pausedNote').hidden = !paused;
+  $('pausedNote').textContent = state.i18n.t('guest.orderingPaused');
+  $('sendBtn').hidden = paused;
+  $('sendBtn').disabled = paused || cartCount() === 0;
+}
+
+/* ============================================================= submitting */
+
+async function submitOrder() {
+  const { i18n } = state;
+  const lines = cartLines();
+  if (!lines.length) return;
+
+  const btn = $('sendBtn');
+  btn.disabled = true;
+  btn.textContent = '…';
+
+  try {
+    const { order, wait_minutes } = await api('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        location: state.location.id,
+        items: lines.map((l) => ({ menu_item_id: l.item.id, quantity: l.qty })),
+        note: $('note').value,
+        lang: i18n.current
+      })
+    });
+    /*
+     * The one place the cart is emptied, and the only place the stored copy is
+     * dropped. It sits inside the try, after the server has answered 201, so a
+     * refused order - paused, sold out, offline - keeps everything the guest
+     * built. Clearing the map first and the storage second also means a storage
+     * failure can never show an empty order bar over a full cart: worst case the
+     * guest refreshes and finds their basket again, which is the correct outcome.
+     */
+    state.items.clear();
+    clearStoredCart();
+    closeReview();
+    showDone(order, wait_minutes);
+  } catch (err) {
+    /*
+     * The two refusals a guest can do nothing about are answered in the guest's
+     * own language rather than by the server's English, because the server does
+     * not know which of four languages to write in, and the dish name it echoes
+     * back is the default language, which may not be the one on screen.
+     */
+    const code = err.body?.code;
+    if (code === 'ORDERING_PAUSED') {
+      state.orderingPaused = true;
+      toast(i18n.t('guest.orderingPaused'), 'bad');
+    } else if (code === 'SOLD_OUT') {
+      // The dish is named on the line in the review sheet, so say that rather
+      // than only saying that something is finished.
+      toast(i18n.t('guest.soldOut'), 'bad');
+      renderReview();
+    } else {
+      toast(err.message, 'bad');
+    }
+    btn.textContent = i18n.t('guest.sendOrder');
+    paintSend();
+  }
+}
+
+function showDone(order, waitMinutes) {
+  const { i18n, money } = state;
+  $('app').hidden = true;
+  $('done').hidden = false;
+  document.body.style.overflow = '';
+
+  $('doneTitle').textContent = i18n.t('guest.confirmTitle');
+  $('doneBody').textContent = i18n.t('guest.confirmBody');
+  $('refLabel').textContent = i18n.t('guest.reference');
+  $('refValue').textContent = order.id;
+  $('waitLabel').textContent = i18n.t('guest.waitLabel');
+  $('waitValue').textContent = waitMinutes ?? order.wait_minutes;
+  $('waitUnit').textContent = i18n.t('guest.minutes');
+  $('againBtn').textContent = i18n.t('guest.backToMenu');
+  /*
+   * Where the food is going. The sentence is copy, in every language, with a
+   * {location} placeholder rather than four template literals here - this was
+   * inline and so was the only guest sentence that could not be reworded by the
+   * venue without a code change. The placeholder is the header's own label, built
+   * in the guest's language already, so it is substituted whole.
+   */
+  $('doneWhere').textContent = state.location?.isDemo
+    ? i18n.t('guest.callStaff')
+    : i18n.t('guest.willBring').replace('{location}', locationLabel(state.location));
+
+  $('doneLines').innerHTML = order.items
+    .map((l) => `<li><span><span class="qty">${l.quantity}</span>&nbsp; ${escapeHtml(i18n.pick(l.name))}</span><span>${money(l.line_total)}</span></li>`)
+    .join('');
+
+  $('orderbar').hidden = true;
+  window.scrollTo(0, 0);
+}
+
+/* =================================================================== misc */
+
+let toastTimer;
+function toast(message, tone = 'ok') {
+  const el = $('toast');
+  el.textContent = message;
+  el.dataset.tone = tone;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3600);
+}
+
+function wire() {
+  $('search').addEventListener('input', onSearchInput);
+  $('searchClear').addEventListener('click', clearSearch);
+  $('railPrev').addEventListener('click', () => scrollRailBy(-1));
+  $('railNext').addEventListener('click', () => scrollRailBy(1));
+  $('railAll').addEventListener('click', toggleAllSections);
+  $('rail').addEventListener('wheel', onRailWheel, { passive: false });
+  $('rail').addEventListener('keydown', onRailKey);
+  $('rail').addEventListener('scroll', updateArrowState, { passive: true });
+  wireRailDrag();
+
+  window.addEventListener('resize', () => {
+    measureTools();
+    startSpy();
+    // How much of the bar is showing is a fact about the width, so a narrower
+    // window can bring a chevron back or take it away. Recomputed here rather
+    // than trusted from the last scroll, which may have been at another size.
+    updateArrowState();
+  });
+
+  $('orderbarBtn').addEventListener('click', openReview);
+  $('reviewBack').addEventListener('click', closeReview);
+  $('sendBtn').addEventListener('click', submitOrder);
+  $('againBtn').addEventListener('click', () => {
+    $('done').hidden = true;
+    $('app').hidden = false;
+    $('note').value = '';
+    window.scrollTo(0, 0);
+    startSpy();
+  });
+
+  // One delegated handler for every quantity control, in the menu and the sheet.
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const id = Number(btn.dataset.id);
+    const current = state.items.get(id) ?? 0;
+    setQty(id, btn.dataset.act === 'inc' ? current + 1 : current - 1);
+  });
+
+  /*
+   * The same trick for a photograph that fails: one capture-phase listener on
+   * the document, covering the menu and the review sheet and every row they are
+   * rebuilt into. An error event does not bubble, so capturing is the only way
+   * to hear one from an element the menu replaced, and listening on the document
+   * rather than on a container is what makes it survive every re-render without
+   * being rewired. Registered here, beside the click delegation, because wire()
+   * is where this page puts the handlers that outlive the markup.
+   */
+  document.addEventListener('error', (e) => dropBrokenPhoto(e.target), true);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!$('review').hidden) closeReview();
+      else if (state.query) clearSearch();
+    }
+  });
+}
+
+boot();

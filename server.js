@@ -1,0 +1,262 @@
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { join, extname, normalize, sep } from 'node:path';
+import { networkInterfaces } from 'node:os';
+import { config, qrBaseUrl, PUBLIC_DIR, ROOT } from './src/config.js';
+import { seed } from './src/db.js';
+import { handleApi } from './src/api.js';
+import { parseCookies, sweepSessions } from './src/auth.js';
+
+const PORT = Number(process.env.PORT ?? 3000);
+/* How many consecutive ports to try before giving up. A demo handed to someone
+   should not simply die because they already have a server on 3000. */
+const PORT_ATTEMPTS = Number(process.env.PORT_ATTEMPTS ?? 20);
+
+const FONTS_DIR = join(ROOT, 'fonts');
+
+/*
+ * The only font files this server will hand out. Everything else in fonts/ is
+ * 404: the SIL OFL licence and the README live there but are not published, and
+ * an unlisted binary should not be servable just by guessing its name.
+ *
+ * Latin subset, variable weights, normal and italic. Keep this list and
+ * scripts/lint-data.js in step.
+ */
+const ALLOWED_FONT_FILES = new Set([
+  'archivo-latin-variable.woff2',
+  'karla-latin-variable.woff2',
+  'karla-latin-variable-italic.woff2'
+]);
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8'
+};
+
+/* ------------------------------------------------------------- routing */
+
+/**
+ * The QR link. `/t/T7` is a table, `/room/201` is a room, and the id is the last
+ * segment. That id is what the guest's phone reads to know where it is sitting,
+ * which is why nobody is ever asked to type a table number.
+ */
+const QR_PATH = /^\/(t|room)\/([A-Za-z0-9_-]{1,12})\/?$/;
+
+async function serveStatic(res, path, { immutable = false } = {}) {
+  const full = join(PUBLIC_DIR, path);
+  try {
+    const info = await stat(full);
+    if (!info.isFile()) throw new Error('not a file');
+    const body = await readFile(full);
+    res.writeHead(200, {
+      'content-type': TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream',
+      'content-length': body.length,
+      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache'
+    });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`);
+  const cookies = parseCookies(req.headers.cookie);
+
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('referrer-policy', 'same-origin');
+
+  if (url.pathname.startsWith('/api/') || url.pathname === '/qr.svg') {
+    const handled = await handleApi(req, res, url, cookies);
+    if (!handled && !res.headersSent) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'no such endpoint' }));
+    }
+    return;
+  }
+
+  // A scanned code points at /t/T7 or /room/201. Both are rewritten to the app
+  // with the location as a query parameter, so there is one page to cache.
+  const scanned = QR_PATH.exec(url.pathname);
+  if (scanned) {
+    const [, kind, id] = scanned;
+    const params = new URLSearchParams(url.searchParams);
+    params.set(kind === 'room' ? 'room' : 't', id);
+    res.writeHead(302, { location: `/?${params}` });
+    res.end();
+    return;
+  }
+
+  if (url.pathname === '/staff' || url.pathname === '/staff/') {
+    await serveStatic(res, 'staff.html');
+    return;
+  }
+  /*
+   * The staff history page. Served statically, exactly like /staff and /print, and
+   * gated the same way they are: the page itself holds no data, it fetches
+   * /api/history, and that route is staffOnly. So this line grants nothing - an
+   * anonymous caller gets a shell with no orders in it, and the 401 arrives from
+   * the API where it belongs.
+   */
+  if (url.pathname === '/staff/history' || url.pathname === '/staff/history/') {
+    await serveStatic(res, 'history.html');
+    return;
+  }
+  if (url.pathname === '/print' || url.pathname === '/print/') {
+    await serveStatic(res, 'print.html');
+    return;
+  }
+  if (url.pathname === '/healthz') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  /*
+   * The two brand faces are self-hosted. fonts/ lives beside public/ rather than
+   * inside it, so the licence and the README are never served - only the font
+   * binaries, and only those named in ALLOWED_FONT_FILES. Anything else in
+   * fonts/, including OFL.txt, returns 404: the licence has to travel with the
+   * files, not be published at a guessable URL.
+   */
+  if (url.pathname.startsWith('/fonts/')) {
+    const name = url.pathname.slice('/fonts/'.length);
+    if (!/^[a-z0-9._-]+\.(woff2|woff)$/i.test(name) || !ALLOWED_FONT_FILES.has(name)) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('Not found');
+      return;
+    }
+    try {
+      const body = await readFile(join(FONTS_DIR, name));
+      res.writeHead(200, {
+        'content-type': TYPES[extname(name).toLowerCase()],
+        'content-length': body.length,
+        'cache-control': 'public, max-age=31536000, immutable'
+      });
+      res.end(body);
+    } catch {
+      // The files are optional. A 404 here makes the @font-face fail and the
+      // browser falls through to the next family in the stack, so the page
+      // renders correctly in the device font rather than breaking.
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('Font not installed');
+    }
+    return;
+  }
+
+  // Static assets, behind a path-traversal guard.
+  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+  if (rel.startsWith('..') || rel.split(sep).includes('..')) {
+    res.writeHead(400, { 'content-type': 'text/plain' });
+    res.end('Bad path');
+    return;
+  }
+  await serveStatic(res, rel === '' ? 'index.html' : rel, { immutable: rel.startsWith('assets/') });
+});
+
+/* --------------------------------------------------------------- boot */
+
+function localAddresses() {
+  const out = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const net of list ?? []) {
+      if (net.family === 'IPv4' && !net.internal) out.push(net.address);
+    }
+  }
+  return out;
+}
+
+const c = config();
+/* tagline is a plain string, not a language map, so it needs no .en */
+const tagline = typeof c.brand?.tagline === 'string' ? c.brand.tagline : (c.brand?.tagline?.en ?? '');
+console.log(`\n  ${c.brand?.name?.en ?? 'QR Ordering'} — ${c.brand?.descriptor?.en ?? ''}`);
+console.log(`  ${tagline}\n`);
+console.log('  Loading the menu…');
+seed();
+
+sweepSessions();
+setInterval(sweepSessions, 10 * 60 * 1000).unref();
+
+let attempt = 0;
+let announced = false;
+
+function onListen() {
+  if (announced) return;
+  announced = true;
+  const port = server.address().port;
+  if (process.env.HOST) console.log(`  Listening on ${process.env.HOST}`);
+  console.log(`  Guest    http://localhost:${port}/?t=T7`);
+  for (const ip of localAddresses()) {
+    console.log(`           http://${ip}:${port}/?t=T7   <- open this on a phone`);
+  }
+  console.log(`  Staff    http://localhost:${port}/staff`);
+  console.log(`  QR sheet http://localhost:${port}/print   (staff sign-in)`);
+  /*
+   * The address that goes inside the printed codes, which is not this machine.
+   * It is the one line that has to be right before anything is cut, so it is
+   * printed even when it is the file's own value: a sheet generated on a laptop
+   * and carrying the laptop's address is a stack of dead cards, and this is where
+   * that is noticed rather than after 20 of them are cut.
+   */
+  const base = qrBaseUrl();
+  const overridden = !!String(process.env.QR_BASE_URL ?? '').trim();
+  console.log(
+    `  QR base  ${base || '(none set - /print will not draw codes)'}` +
+      `${overridden ? '   <- QR_BASE_URL' : '   (data/config.json)'}\n`
+  );
+}
+
+function fatal(err) {
+  console.error(`\n  Could not start: ${err.message}\n`);
+  process.exit(1);
+}
+
+function onPortBusy(port) {
+  if (attempt >= PORT_ATTEMPTS) {
+    fatal(
+      Object.assign(new Error(`ports ${port} to ${port + PORT_ATTEMPTS} are all in use`), { code: 'EADDRINUSE' })
+    );
+  }
+  attempt += 1;
+  if (attempt === 1) console.log(`  Port ${port} is busy, trying ${port + attempt}…`);
+  listen(PORT + attempt, 0);
+}
+
+/*
+ * On most machines `localhost` resolves to ::1 before 127.0.0.1. An IPv4-only
+ * bind then leaves the URL we just printed hanging instead of refusing it, which
+ * looks like a broken server. So try the IPv6 wildcard first — it accepts IPv4
+ * too — and fall back to IPv4 only when there is no usable IPv6.
+ *
+ * A busy port is a different problem: that moves to the next port, not the next
+ * address, so the two cases are kept apart deliberately.
+ */
+function listen(port, hostIndex = 0) {
+  const hosts = process.env.HOST ? [process.env.HOST] : ['::', '0.0.0.0'];
+
+  server.once('error', (err) => {
+    if (err.code === 'EADDRINUSE') return onPortBusy(port);
+    if (hostIndex + 1 < hosts.length) return listen(port, hostIndex + 1);
+    return fatal(err);
+  });
+
+  server.listen(port, hosts[hostIndex], () => onListen());
+}
+
+listen(PORT);
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => server.close(() => process.exit(0)));
+}

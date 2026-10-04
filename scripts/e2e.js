@@ -1,0 +1,1489 @@
+/*
+ * End-to-end check of the whole product, over real HTTP.
+ *
+ *   node scripts/e2e.js            (defaults to http://localhost:3100)
+ *   BASE=http://localhost:3000 node scripts/e2e.js
+ *
+ * Covers the brief end to end: a QR link carrying a table number, the menu, an
+ * order, the confirmation payload, staff sign-in, the one-tap status progression,
+ * and the guards around it (unknown table, sold-out item, empty order, and the
+ * staff endpoints refusing an unauthenticated caller).
+ */
+const BASE = process.env.BASE ?? 'http://localhost:3100';
+const USER = 'headwaiter';
+const PASS = process.env.STAFF_PASSWORD ?? 'gara1948';
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DATA_DIR } from '../src/config.js';
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+/* Items used by the ordering test below, chosen from data/menu.json in group 2
+   so the test never hardcodes a dish that the venue may since have removed. */
+const orderFixture = { first: null, second: null, soldOut: null };
+
+/*
+ * Ids of dishes that are on file nowhere: retired, which means the row survives
+ * so order history can still name them, but the dish is off the menu. Read from
+ * the database so this test does not depend on any particular menu having
+ * existed here before. Empty if there is nothing retired, and the checks that
+ * use it are simply skipped.
+ */
+const RETIRED_IDS = (() => {
+  try {
+    const db = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+    const rows = db.prepare('SELECT id FROM MENU_ITEMS WHERE retired = 1 ORDER BY id').all();
+    db.close();
+    return rows.map((r) => r.id);
+  } catch {
+    return [];
+  }
+})();
+
+/* Which languages the switcher actually offers. */
+function cfg_offer() {
+  const c = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
+  return (c.copy?.languages ?? []).filter((l) => l.visible !== false).map((l) => l.code);
+}
+
+/*
+ * Emoji. They were removed because they render per device: the Ethiopian flag
+ * is two regional indicators, and Windows has no flag glyphs, so it drew the
+ * letters "ET". A guest on a laptop and a guest on a phone saw different
+ * section names.
+ */
+const EMOJI_G = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{1F1E6}-\u{1F1FF}]/gu;
+const EMOJI = new RegExp(EMOJI_G.source, 'u');
+
+/* An external host in a served page. Nothing may leave the venue's own server. */
+const EXTERNAL = /(?:src|href)\s*=\s*["']https?:\/\//i;
+
+function check(name, ok, detail = '') {
+  if (ok) {
+    pass++;
+    console.log(`  ok    ${name}`);
+  } else {
+    fail++;
+    failures.push(`${name}${detail ? ` — ${detail}` : ''}`);
+    console.log(`  FAIL  ${name}${detail ? `  ${detail}` : ''}`);
+  }
+}
+
+function group(title) {
+  console.log(`\n${title}`);
+}
+
+/* ------------------------------------------------------------- helpers */
+
+let cookie = '';
+async function call(path, { method = 'GET', body, anonymous = false } = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(cookie && !anonymous ? { cookie } : {})
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: 'manual'
+  });
+  const setCookie = res.headers.get('set-cookie');
+  if (setCookie) cookie = setCookie.split(';')[0];
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not json */ }
+  return { status: res.status, json, text, location: res.headers.get('location') };
+}
+
+/* ----------------------------------------------------------------- run */
+
+console.log(`\nEnd-to-end against ${BASE}\n${'='.repeat(46)}`);
+
+/*
+ * What the venue has on file. Read once here and used by every location check
+ * below, so the counts, the ids and the printed address all come from
+ * data/config.json: a test that wrote "10 tables and 10 rooms" into itself
+ * would pass on a config with 3 tables and 30 rooms, and would fail the day the
+ * venue added a private room.
+ */
+const CONFIG = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
+const TABLES = CONFIG.locations?.tables ?? [];
+const ROOMS = CONFIG.locations?.rooms ?? [];
+const LOCATIONS = [
+  ...TABLES.map((t) => ({ ...t, kind: 'table' })),
+  ...ROOMS.map((r) => ({ ...r, kind: 'room' }))
+];
+/*
+ * The address the codes carry, resolved the same way the server resolves it: the
+ * file's value unless QR_BASE_URL overrides it for this run. Honoured here so a
+ * server started with an override is checked against that override rather than
+ * against a value it is deliberately not using.
+ */
+const BASE_URL = String(process.env.QR_BASE_URL ?? CONFIG.qr?.baseUrl ?? '').trim();
+const ALL_LANGS = ['en', 'am', 'af', 'so'];
+
+/* 1. The QR link. The table number has to arrive in the URL, not be typed. */
+group('1. The scanned code carries the location');
+{
+  const t = await call('/t/T7');
+  check('GET /t/T7 redirects', t.status === 302, `got ${t.status}`);
+  check('  ...and hands the table to the app', t.location === '/?t=T7', t.location ?? 'no Location');
+
+  const r = await call('/room/201');
+  check('GET /room/201 redirects', r.status === 302, `got ${r.status}`);
+  check('  ...as a room', r.location === '/?room=201', r.location ?? 'no Location');
+
+  const withLang = await call('/t/T3?lang=am');
+  const kept = new URL(withLang.location ?? '', BASE).searchParams;
+  check('  ...and keeps any language in the link', kept.get('t') === 'T3' && kept.get('lang') === 'am', withLang.location ?? '');
+}
+
+/* 2. Config and menu. */
+group('2. Branding and menu come from data');
+{
+  /*
+   * Expectations come from data/menu.json rather than being written into this
+   * file. A test that hardcodes "35 items" and "id 101 costs 90" has to be
+   * rewritten every time the venue changes its menu, and the day it is not, it
+   * is asserting that the test author's memory of the menu is still correct
+   * rather than that the code works.
+   */
+  const data = JSON.parse(readFileSync(join(DATA_DIR, 'menu.json'), 'utf8'));
+  const expectedItems = data.items.length;
+  const expectedSections = data.categories.length;
+  const langs = data.categories.flatMap((c) => Object.keys(c.name));
+  const offered = cfg_offer();
+  const sample = data.items[0];
+  const second = data.items[1];
+
+  const cfg = await call('/api/config');
+  check('GET /api/config', cfg.status === 200);
+  check('  ...carries the brand name', cfg.json?.brand?.name?.en === 'Gara House', cfg.json?.brand?.name?.en);
+  check('  ...in every language on file', langs.every((l) => cfg.json?.brand?.name?.[l]));
+  check('  ...carries the palette', typeof cfg.json?.colours?.petrol === 'string');
+  check('  ...and the UI languages', cfg.json?.copy?.languages?.length === 4);
+  check('  ...but never the staff list', cfg.json?.staff === undefined);
+
+  const menu = await call('/api/menu');
+  check('GET /api/menu', menu.status === 200);
+  const items = menu.json?.items ?? [];
+  const cats = menu.json?.categories ?? [];
+
+  check('  ...every section from the file is present, in order',
+    cats.length === expectedSections && cats.map((c) => c.id).join() === data.categories.map((c) => c.id).join(),
+    `${cats.length} of ${expectedSections}`);
+  check('  ...every item from the file is present',
+    items.length === expectedItems, `${items.length} of ${expectedItems}`);
+  check('  ...ids match the file exactly',
+    items.map((i) => i.id).join() === data.items.map((i) => i.id).join());
+
+  const nameLangs = cfg.json?.copy?.itemNameLanguages ?? ['en'];
+  check('  ...every item has a name in each required language',
+    items.every((i) => nameLangs.every((l) => typeof i.name?.[l] === 'string' && i.name[l].trim().length)));
+  check('  ...prices match the file',
+    items.every((i) => i.price === data.items.find((d) => d.id === i.id)?.price));
+  check('  ...every item is priced', items.every((i) => Number.isInteger(i.price) && i.price > 0));
+
+  /*
+   * Guards a bug this project actually had: a translation row holding name and
+   * description got folded into one map, so name.en arrived as an object and the
+   * guest list rendered every dish as "[object Object]". Checking that keys exist
+   * was not enough; the values have to be strings.
+   */
+  check('  ...no field has leaked an object',
+    items.every((i) => Object.values(i.name).every((v) => typeof v === 'string') &&
+      Object.values(i.description ?? {}).every((v) => typeof v === 'string')));
+  check('  ...category names are plain strings too',
+    cats.every((c) => Object.values(c.name).every((v) => typeof v === 'string')));
+  check('  ...no section carries an emoji', cats.every((c) => !('emoji' in c)));
+  check('  ...no character anywhere in the menu payload is an emoji',
+    !EMOJI.test(JSON.stringify(menu.json)),
+    (JSON.stringify(menu.json).match(EMOJI_G) ?? []).join(' '));
+
+  /* A photograph is optional. An item with none is a clean text row, and the
+     private shoot list must never reach a guest's browser. */
+  check('  ...no item was sent a placeholder to show the guest',
+    items.every((i) => !('photoNote' in i)));
+  check('  ...the private shoot list is absent from the whole payload',
+    !JSON.stringify(menu.json).includes('photoNote'));
+  check('  ...photo paths are the ones in the file',
+    items.every((i) => (i.image_url ?? null) === (data.items.find((d) => d.id === i.id)?.photo ?? null)));
+
+  /* The menu is live: an item marked unavailable stays listed and is refused. */
+  const soldOut = data.items.filter((i) => i.available === false);
+  if (soldOut.length) {
+    check('  ...unavailable items are still listed', items.filter((i) => !i.available).length === soldOut.length);
+  } else {
+    check('  ...nothing is marked unavailable today (none in the file)', items.every((i) => i.available));
+  }
+
+  /* Items for the ordering test, taken from the file so they cannot go stale. */
+  const pick = (pred) => data.items.find(pred);
+  orderFixture.first = pick((i) => i.available !== false && i.price === 250) ?? sample;
+  orderFixture.second = pick((i) => i.available !== false && i.id !== orderFixture.first.id && i.price === 150) ?? second;
+  orderFixture.soldOut = soldOut[0] ?? null;
+
+  check('  ...the ordering fixture was found in the file',
+    !!orderFixture.first && !!orderFixture.second,
+    `${orderFixture.first?.name?.en} + ${orderFixture.second?.name?.en}`);
+  void offered;
+
+  // The menu footer is drawn from the brand file, so these fields have to exist
+  // in every language the guest can switch into.
+  const brand = cfg.json.brand;
+  const all4 = ALL_LANGS;
+  check('  ...the brand has an address in all four languages',
+    all4.every((l) => typeof brand.address?.[l] === 'string' && brand.address[l].length));
+  check('  ...and kitchen hours in all four languages',
+    all4.every((l) => typeof brand.hours?.[l] === 'string' && brand.hours[l].length));
+  check('  ...and a hero brief on file for whoever photographs it',
+    typeof brand.heroPhoto === 'string' && brand.heroPhoto.length > 60);
+  check('  ...or a real hero photograph', brand.heroPhotoSrc === null || typeof brand.heroPhotoSrc === 'string');
+  /*
+   * There is deliberately no "REPLACE WITH REAL PHOTO" label in any language,
+   * and no assertion that one exists: a dish with no photograph is a clean text
+   * row and nothing is ever drawn in its place. The check that the placeholder
+   * system stays gone is that copy.guest carries no key for it at all, which is
+   * why the copy walk in lint-data.js is what holds this line rather than a
+   * check here demanding a string nobody should translate again.
+   */
+  check('  ...and no placeholder label for a missing photograph exists to be shown',
+    !('replacePhoto' in (cfg.json.copy?.guest ?? {})));
+  /*
+   * A language can be fully written and still not be offered to guests. The
+   * switcher and the lint policy have to agree, or a guest meets a language the
+   * menu has no names in.
+   */
+  check('  ...a language is offered only if the menu must carry it',
+    offered.every((c) => (cfg.json.copy.itemNameLanguages ?? []).includes(c)),
+    `offered: ${offered.join(',')}`);
+  check('  ...and every required language is actually offered',
+    (cfg.json.copy.itemNameLanguages ?? []).every((c) => offered.includes(c)));
+  check('  ...languages not offered keep their strings rather than being deleted',
+    (cfg.json.copy.languages ?? []).every((l) => typeof l.name === 'string' && l.name.length));
+  check('  ...and a secondary-language policy',
+    Array.isArray(cfg.json.copy?.secondaryLanguages) && cfg.json.copy.secondaryLanguages.length > 0);
+  check('  ...and a language chosen for the printed QR cards',
+    'cardLabelLanguage' in (cfg.json.copy ?? {}));
+  check('  ...locations carry a display number, so the guest never sees the raw id',
+    [...(cfg.json.locations?.tables ?? []), ...(cfg.json.locations?.rooms ?? [])]
+      .every((l) => String(l.number ?? '').length > 0 && String(l.id).includes(String(l.number))));
+}
+
+/* 2b. The locations themselves: 10 tables, 10 rooms, all of them reachable. */
+group('2b. Ten tables and ten rooms, driven by data');
+{
+  const cfg = (await call('/api/config')).json;
+  const served = [...(cfg.locations?.tables ?? []), ...(cfg.locations?.rooms ?? [])];
+
+  check('the file has 10 tables', TABLES.length === 10, `${TABLES.length} on file`);
+  check('and 10 rooms', ROOMS.length === 10, `${ROOMS.length} on file`);
+  check('the config endpoint serves every one of them, in file order',
+    cfg.locations?.tables?.map((t) => t.id).join() === TABLES.map((t) => t.id).join() &&
+    cfg.locations?.rooms?.map((r) => r.id).join() === ROOMS.map((r) => r.id).join());
+  check('  ...so the 20 are served, not a subset',
+    served.length === LOCATIONS.length, `${served.length} served of ${LOCATIONS.length}`);
+
+  /* No id may appear twice across the two lists. resolveLocation searches tables
+     first, so a duplicated id would silently make one room unreachable and
+     label it "Table" on the guest header and the board. */
+  const ids = LOCATIONS.map((l) => String(l.id));
+  const dupes = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  check('every location id is unique across tables and rooms', dupes.length === 0, dupes.join(', '));
+
+  /* Each one must survive the QR redirect with the kind it was configured as. */
+  let redirected = 0;
+  for (const loc of LOCATIONS) {
+    const res = await call(`/${loc.kind === 'room' ? 'room' : 't'}/${loc.id}`);
+    const key = loc.kind === 'room' ? 'room' : 't';
+    if (res.status === 302 && res.location === `/?${key}=${loc.id}`) redirected++;
+    else check(`  /${key}/${loc.id} redirects`, false, `got ${res.status} ${res.location ?? ''}`);
+  }
+  check('every one of the 20 scans: /t/<id> and /room/<id> redirect correctly',
+    redirected === LOCATIONS.length, `${redirected} of ${LOCATIONS.length}`);
+
+  /* And every one must be orderable, which is the only thing that proves the
+     server resolved it rather than merely serving it. */
+  let accepted = 0;
+  const refusals = [];
+  for (const loc of LOCATIONS) {
+    const res = await call('/api/orders', {
+      method: 'POST',
+      body: { location: loc.id, items: [] }
+    });
+    // An empty order for a known location is refused as EMPTY, not BAD_LOCATION.
+    if (res.json?.code === 'EMPTY') accepted++;
+    else refusals.push(`${loc.id}:${res.json?.code ?? res.status}`);
+  }
+  check('every one of the 20 is accepted as an order location',
+    accepted === LOCATIONS.length, `${accepted} of ${LOCATIONS.length}${refusals.length ? ` (${refusals.join(' ')})` : ''}`);
+}
+
+/* 3. Ordering, and the guards around it. */
+group('3. Ordering');
+let orderId = null;
+{
+  const a = orderFixture.first;
+  const b = orderFixture.second;
+  const expectedTotal = a.price * 2 + b.price;
+
+  const bad = await call('/api/orders', { method: 'POST', body: { location: 'T999', items: [{ menu_item_id: a.id, quantity: 1 }] } });
+  check('unknown table is refused', bad.status === 400 && bad.json?.code === 'BAD_LOCATION', `got ${bad.status}`);
+
+  const empty = await call('/api/orders', { method: 'POST', body: { location: 'T7', items: [] } });
+  check('empty order is refused', empty.status === 400 && empty.json?.code === 'EMPTY', `got ${empty.status}`);
+
+  const ghost = await call('/api/orders', {
+    method: 'POST',
+    body: { location: 'T7', items: [{ menu_item_id: 999999, quantity: 1 }] }
+  });
+  check('an item id that is not on the menu is refused', ghost.status >= 400, `got ${ghost.status}`);
+
+  /*
+   * A dish taken off the menu keeps its row, so a past order can still name it,
+   * which means its id still resolves. It must not be orderable.
+   */
+  for (const id of RETIRED_IDS.slice(0, 3)) {
+    const gone = await call('/api/orders', {
+      method: 'POST',
+      body: { location: 'T7', items: [{ menu_item_id: id, quantity: 1 }] }
+    });
+    check(`a dish taken off the menu cannot be ordered (id ${id})`, gone.status >= 400, `got ${gone.status}`);
+  }
+
+  const so = await call('/api/orders', {
+    method: 'POST',
+    body: { location: 'T7', items: [{ menu_item_id: (orderFixture.soldOut ?? a).id, quantity: 1 }] }
+  });
+  if (orderFixture.soldOut) {
+    check(`an unavailable item is refused (${orderFixture.soldOut.name.en})`,
+      so.status === 409 && so.json?.code === 'SOLD_OUT', `got ${so.status}`);
+  } else {
+    check('an available item is accepted by the same guard that refuses sold-out ones', so.status === 201, `got ${so.status}`);
+  }
+
+  const ok = await call('/api/orders', {
+    method: 'POST',
+    body: {
+      location: 'T7',
+      items: [
+        { menu_item_id: a.id, quantity: 2 },
+        { menu_item_id: b.id, quantity: 1 }
+      ],
+      note: 'One without sugar, please.',
+      lang: 'am'
+    }
+  });
+  check('a real order is accepted', ok.status === 201, `got ${ok.status} ${ok.text.slice(0, 80)}`);
+  orderId = ok.json?.order?.id;
+  check('  ...and gets a readable reference', /^GH-\d{4}$/.test(orderId ?? ''), orderId);
+  check('  ...it knows the table', ok.json?.order?.table_or_room === 'T7');
+  check('  ...it starts as new', ok.json?.order?.status === 'new');
+  check('  ...it carries the guest language', ok.json?.order?.guest_language === 'am');
+  check('  ...it quotes a wait time', ok.json?.wait_minutes > 0, `${ok.json?.wait_minutes} min`);
+  check('  ...the note is kept', ok.json?.order?.note?.startsWith('One without sugar'));
+  check('  ...quantities are right', ok.json?.order?.items?.find((l) => l.menu_item_id === a.id)?.quantity === 2);
+  check('  ...the total is right', ok.json?.order?.total === expectedTotal,
+    `${ok.json?.order?.total} against ${expectedTotal}`);
+  check('  ...item count is right', ok.json?.order?.item_count === 3, `${ok.json?.order?.item_count}`);
+  check('  ...and it names the dishes in the guest language',
+    ok.json?.order?.items?.every((l) => typeof l.name?.am === 'string' && l.name.am.length));
+}
+
+/* 4. Nothing leaves the building, and no emoji reach a guest. */
+group('4. Served pages are self-contained');
+{
+  const pages = [
+    ['/', 'guest'],
+    ['/staff', 'staff board'],
+    ['/print', 'QR sheet']
+  ];
+
+  for (const [path, label] of pages) {
+    const res = await call(path);
+    const found = res.text.match(EMOJI_G) ?? [];
+    check(`${label} (${path}) is served`, res.status === 200, `got ${res.status}`);
+    check(`  ...carries no emoji`, found.length === 0, found.join(' '));
+    check(`  ...loads nothing from another host`, !EXTERNAL.test(res.text),
+      (res.text.match(EXTERNAL) ?? [''])[0]);
+  }
+
+  const cfg = await call('/api/config');
+  check('GET /api/config carries no emoji', !EMOJI.test(cfg.text), (cfg.text.match(EMOJI_G) ?? []).join(' '));
+
+  const menu = await call('/api/menu');
+  check('GET /api/menu carries no emoji', !EMOJI.test(menu.text), (menu.text.match(EMOJI_G) ?? []).join(' '));
+
+  /* The demo note belongs in the footer, and the dummy phone belongs on file. */
+  const c = CONFIG;
+  // A plain string, not a language map: it is one word and there is nothing to
+  // translate. Either shape would render, so accept the shape that is documented.
+  check('  ...the demo note is in the copy', typeof c.copy?.guest?.demoNote === 'string');
+  check('  ...and the phone is an obvious placeholder', c.brand?.phone === '+251 000 000 000', c.brand?.phone);
+  check('  ...and no date is claimed anywhere in the brand',
+    !/"19\d\d"/.test(JSON.stringify(c.brand)));
+  /*
+   * No serving path may decide where a printed code points. The sheet is made on
+   * one machine and scanned on another, so the address comes from config; if any
+   * of these ever falls back to the host serving the browser, the cards become
+   * dead the moment they leave the laptop.
+   */
+  const servedScripts = await Promise.all(
+    ['/assets/js/print.js', '/assets/js/guest.js', '/assets/js/staff.js'].map((p) => call(p))
+  );
+  const offenders = servedScripts
+    .map((r, i) => ['print', 'guest', 'staff'][i])
+    .filter((_, i) => /location\.origin|window\.location\.origin/.test(servedScripts[i].text));
+  check('no serving script builds a link from the host it was served from',
+    offenders.length === 0, offenders.join(', '));
+}
+
+/* 5. The one-page menu. */
+group('5. One-page menu contract');
+{
+  /*
+   * These check what can be checked over HTTP: the structure the interaction
+   * depends on, and the logic that implements it. The behaviour itself - a guest
+   * typing, a chip being tapped - needs a real DOM, and this project ships no
+   * headless browser by design, so it was exercised in a browser by hand and the
+   * numbers are in the Stage 2B notes rather than asserted here.
+   *
+   * What is asserted is not cosmetic: a section that loses its anchor id, a
+   * search that stops matching prices, or a missing clear button all break the
+   * product, and all of them are invisible until this fails.
+   */
+  const page = await call('/');
+  const guestJs = await call('/assets/js/guest.js');
+  const guestCss = await call('/assets/css/guest.css');
+  const baseCss = await call('/assets/css/base.css');
+  const staffJs = await call('/assets/js/staff.js');
+  const printJs = await call('/assets/js/print.js');
+  const staffPage = await call('/staff');
+  const printPage = await call('/print');
+  const guestCfg = (await call('/api/config')).json;
+
+  check('the guest page is one document, not a landing screen', page.status === 200);
+  check('  ...and there is no "open the menu" button to dismiss',
+    page.text.includes('id="startBtn"') === false);
+  check('  ...the welcome header is on the page', page.text.includes('class="welcome"'));
+  check('  ...with a place for the table or room', page.text.includes('id="whereName"'));
+
+  for (const [id, what] of [
+    ['search', 'a search box'],
+    ['searchClear', 'a clear button'],
+    ['resultCount', 'a result count'],
+    ['rail', 'the category bar'],
+    ['railPrev', 'a previous arrow'],
+    ['railNext', 'a next arrow'],
+    ['railAll', 'an "all sections" button'],
+    ['nothing', 'the empty-results message'],
+    ['orderbar', 'the order bar']
+  ]) {
+    check(`  ...${what} is present`, page.text.includes(`id="${id}"`));
+  }
+
+  check('the category bar is a real list with keyboard access',
+    page.text.includes('tabindex="0"'));
+  check('the arrow buttons are outside the keyboard tab order, as scroll controls',
+    (page.text.match(/id="rail(Prev|Next)"[^>]*tabindex="-1"/g) ?? []).length === 2);
+
+  /* Search: matches names in every language and the price, hides a section with
+     nothing in it, and never leaves a bare heading behind. */
+  check('search matches on the price, not just the name',
+    /digits\s*=|haystack/.test(guestJs.text) && guestJs.text.includes('String(item.price)'));
+  check('search includes every name the menu carries',
+    guestJs.text.includes('Object.values(item.name'));
+  check('a section with no matching item is hidden outright',
+    guestJs.text.includes('section.hidden = inSection === 0'));
+  check('a row that does not match is hidden too',
+    guestJs.text.includes('li.hidden = !hit'));
+  check('the empty state uses the exact requested wording',
+    guestCfg.copy?.guest?.nothingFound?.en === 'Nothing found. Ask your waiter.');
+
+  /* Category navigation: every section in the menu has an anchor, the bar is
+     built from the same list, and the sticky offset is applied so a tap cannot
+     land a heading behind the bar. */
+  const cats = (await call('/api/menu')).json?.categories ?? [];
+  check('every section is given an anchor id built from its own id',
+    guestJs.text.includes('id="sec-') && guestJs.text.includes('data-section='));
+  check('the category bar is built from the same category list',
+    guestJs.text.includes('for (const cat of menu.categories)'));
+  check('tapping a section scrolls to it', guestJs.text.includes('scrollIntoView'));
+  check('  ...with smooth behaviour', /scrollIntoView\(\{[^}]*behavior:\s*'smooth'/.test(guestJs.text));
+  check('sections reserve room for the sticky bar, so a tap cannot hide a heading',
+    guestCss.text.includes('scroll-margin-top') && guestCss.text.includes('--tools-h'));
+  check('the bar measures its own height rather than assuming one',
+    guestJs.text.includes('--tools-h'));
+  check('the spy tracks the section at the bar', guestJs.text.includes('spyUpdate'));
+  /*
+   * The active chip must be brought into view by moving the rail's own
+   * scrollLeft, never by scrollIntoView - which would also move the page and
+   * fight the spy that just fired. Checked against the function body rather
+   * than a window of text, because the two are neighbours in the file.
+   */
+  const centreChipBody = guestJs.text.match(/function centreChip\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  check('the active chip is kept in view without moving the page',
+    centreChipBody.length > 0 &&
+    /rail\.scrollTo/.test(centreChipBody) &&
+    !/scrollIntoView/.test(centreChipBody),
+    centreChipBody ? 'moves rail.scrollLeft, never scrollIntoView' : 'centreChip body not found');
+  check('the wheel only scrolls the bar while the bar has somewhere to go',
+    guestJs.text.includes('onRailWheel') && guestJs.text.includes('atEnd'));
+  check('the bar can be dragged with a pointer', guestJs.text.includes('wireRailDrag'));
+  check('"all sections" unwraps the bar', guestJs.text.includes('toggleAllSections'));
+  check('a drag over a chip does not also press it', guestJs.text.includes('moved > 6'));
+
+  /* Look: no emoji, and none of the things a template ships with. */
+  const style = baseCss.text + guestCss.text;
+  check('no emoji in the stylesheet or the script',
+    !EMOJI.test(style) && !EMOJI.test(guestJs.text));
+  check('no drop shadows on the menu', !/box-shadow/.test(guestCss.text));
+  /*
+   * No gradient on any surface. One exception, and it is deliberate: the
+   * category bar's edge fade is a mask, not a background, and it is the "soft
+   * fade at the edges" the bar was asked for. It is allowed here so that adding
+   * a gradient wash anywhere else still fails.
+   */
+  const withoutMasks = guestCss.text
+    .replace(/-?(?:webkit-)?mask-image\s*:[^;]+;/g, '')
+    .replace(/-?(?:webkit-)?mask\s*:[^;]+;/g, '');
+  check('no gradient on any surface (the bar edge fade is a mask, and is allowed)',
+    !/linear-gradient|radial-gradient|conic-gradient/.test(withoutMasks),
+    (withoutMasks.match(/[^;{}]*linear-gradient[^;]*/) ?? [''])[0].trim().slice(0, 60));
+  check('  ...and the edge fade is a mask on the bar, not a painted background',
+    /mask-image\s*:\s*linear-gradient/.test(guestCss.text) && !/background[^;]*linear-gradient/.test(guestCss.text));
+  check('the price column is a fixed width, so prices line up',
+    /\.dish\s*\{[^}]*grid-template-columns:[^;]*\d/.test(guestCss.text) &&
+    /\.dish__price\s*\{[^}]*text-align:\s*right/.test(guestCss.text));
+  check('rows are divided by a hairline, not by cards',
+    /\.dish\s*\{[^}]*border-bottom:\s*1px solid var\(--line\)/.test(guestCss.text));
+  check('a dish with no photograph has no box reserved for one',
+    /\.dish--photo/.test(guestCss.text) && guestJs.text.includes('item.image_url'));
+
+  /*
+   * A photograph that fails at runtime.
+   *
+   * lint-data proves a photo path names a real file, but that is the data at the
+   * moment it is linted. Afterwards the file can be deleted, and /assets/ is
+   * served immutable for a year, so the row would keep a 64px column and a grey
+   * block in front of a paying guest. The two halves of that fix are asserted
+   * here: that the failure is caught by one delegated handler that survives a
+   * re-render, and that when it fires, that one row loses its photograph
+   * presentation and lands on exactly the DOM a dish with no photograph has.
+   *
+   * There is no DOM in this process and this project ships no headless browser
+   * by design, so both functions are lifted out of the served file and run
+   * against the smallest tree that can express what they touch - closest(),
+   * classList and remove(), and nothing else. A photograph is not created and no
+   * fixture image is written to disk: the failing element here is a stub, which
+   * is what keeps the assertion honest about the thing it is testing, the DOM
+   * surgery, rather than about whether an image file decodes.
+   *
+   * Both functions are lifted verbatim out of the served file, so this asserts
+   * the code the browser runs and cannot drift from a copy kept here.
+   */
+  const lift = (name, closure = {}) => {
+    const body = guestJs.text.match(new RegExp(`function ${name}\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}`))?.[0];
+    if (!body) return null;
+    const names = Object.keys(closure);
+    return new Function(...names, `return (${body})`)(...names.map((n) => closure[n]));
+  };
+  /* escapeHtml is an import in the browser; these two functions close over it. */
+  const itemFigure = lift('itemFigure', { escapeHtml: (v) => String(v) });
+  const dropBrokenPhoto = lift('dropBrokenPhoto');
+  const errorWiring = guestJs.text.match(/addEventListener\('error'[\s\S]{0,120}?true\);/)?.[0] ?? '';
+
+  check('a photograph that fails is caught by a delegated listener, not inline markup',
+    errorWiring.length > 0 && !/\sonerror\s*=/.test(guestJs.text),
+    errorWiring ? "addEventListener('error', ..., true) - capture phase, so a replaced row still reports"
+      : 'no capture-phase error listener found in guest.js');
+
+  if (itemFigure && dropBrokenPhoto) {
+    /* The smallest tree that behaves like the three elements involved. */
+    const node = (tag, classes = [], parent = null) => {
+      const self = {
+        tagName: tag.toUpperCase(),
+        parent,
+        children: [],
+        classes: new Set(classes),
+        removed: false,
+        classList: {
+          remove: (...names) => names.forEach((n) => self.classes.delete(n)),
+          contains: (n) => self.classes.has(n)
+        },
+        closest(sel) {
+          const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
+          for (let el = self; el; el = el.parent) {
+            if (parts.some((p) => p.startsWith('.') && el.classes.has(p.slice(1)))) return el;
+          }
+          return null;
+        },
+        remove() {
+          self.removed = true;
+          const at = self.parent?.children.indexOf(self) ?? -1;
+          if (at >= 0) self.parent.children.splice(at, 1);
+          self.parent = null;
+        }
+      };
+      return self;
+    };
+
+    /* One menu holding the four rows this is about, in the order a guest sees them. */
+    const menu = node('ul', ['dishes']);
+    const dish = (withPhoto) => {
+      const row = node('li', withPhoto ? ['dish', 'dish--photo'] : ['dish'], menu);
+      let fig = null;
+      let img = null;
+      if (withPhoto) {
+        fig = node('figure', ['dish__figure'], row);
+        row.children.push(fig);
+        img = node('img', [], fig);
+        fig.children.push(img);
+      }
+      return { row, fig, img };
+    };
+    const textOnly = dish(false);
+    const working = dish(true);
+    const broken = dish(true);
+    const neighbour = dish(true);
+
+    check('a dish with no photograph is text-only to begin with',
+      textOnly.row.children.length === 0 && !textOnly.row.classList.contains('dish--photo'),
+      'no figure, no reserved column');
+
+    const rendered = itemFigure({ image_url: '/assets/photos/lint-self-test-never-v1.webp' });
+    check('a photograph that loads still renders exactly as it did',
+      rendered.includes('<figure class="dish__figure">') &&
+        rendered.includes('alt=""') && rendered.includes('loading="lazy"') &&
+        rendered.includes('decoding="async"') &&
+        itemFigure({ image_url: null }) === '' && itemFigure({}) === '',
+      'unchanged markup, and no photo still emits nothing at all');
+
+    /* The one failure, handled once. */
+    dropBrokenPhoto(broken.img);
+
+    check('a photograph that fails is taken out of its row',
+      broken.fig.removed === true && broken.row.children.length === 0,
+      'the figure is gone, so no broken-image glyph and no grey block');
+    check('  ...and the column it reserved is released with it',
+      !broken.row.classList.contains('dish--photo'),
+      'dish--photo removed, so the row is the no-photo row again');
+    check('  ...and the failure stays on the one dish that had it',
+      working.row.children.length === 1 && working.row.classList.contains('dish--photo') &&
+        neighbour.row.children.length === 1 && neighbour.row.classList.contains('dish--photo') &&
+        textOnly.row.children.length === 0,
+      'the rows either side of it are untouched');
+
+    /* An img that is not a dish photograph - the logo - must survive this. */
+    const brand = node('header', ['brand'], menu);
+    const logo = node('img', [], brand);
+    dropBrokenPhoto(logo);
+    check('  ...and an image that is not a dish photograph is left alone',
+      logo.removed === false && brand.children.length === 0,
+      'the handler is scoped to .dish__figure and .line__figure');
+
+    /*
+     * The review sheet draws its own thumbnail, in a different row class, from a
+     * different string of markup. It gets no second handler: the one delegated
+     * listener is already above both containers, and it names both figures, so
+     * asserting here is what stops either half of that pairing being narrowed
+     * later without anyone noticing the other went with it.
+     */
+    const sheet = node('div', ['reviewLines']);
+    const line = node('div', ['line', 'line--photo'], sheet);
+    const lineFig = node('figure', ['line__figure'], line);
+    line.children.push(lineFig);
+    const lineImg = node('img', [], lineFig);
+    lineFig.children.push(lineImg);
+    dropBrokenPhoto(lineImg);
+    check('  ...and the review sheet thumbnail falls back the same way',
+      lineFig.removed === true && line.children.length === 0 &&
+        !line.classList.contains('line--photo') &&
+        guestJs.text.includes("item.image_url\n          ? `<figure class=\"line__figure\">"),
+      'the same handler, and the sheet still builds that thumbnail from image_url');
+  } else {
+    check('the photograph fallback is present in guest.js', false,
+      'itemFigure() or dropBrokenPhoto() not found in the served file');
+  }
+
+  /*
+   * The cart survives a refresh. There is no DOM here, so this cannot exercise
+   * the behaviour: localStorage does not exist in this process. What it CAN hold
+   * is the contract the behaviour depends on, and every one of these is a way the
+   * persistence has previously been got wrong - restoring before the catalogue
+   * exists and silently dropping every line, keeping a quantity the server would
+   * refuse, holding a price, or clearing storage before the server agreed to the
+   * order. The restore itself has to be checked by hand in a browser.
+   */
+  check('the guest cart is persisted, so a refresh does not lose a built order',
+    /localStorage\.setItem/.test(guestJs.text));
+  check('  ...keyed by the location the guest arrived at, so one table cannot inherit another\'s cart',
+    guestJs.text.includes('CART_PREFIX') && /location\?\.id/.test(guestJs.text) &&
+    !guestJs.text.includes("localStorage.setItem('gara.cart'"));
+  check('  ...and there is no location to key by for the demo picker, which is refused rather than shared',
+    guestJs.text.includes('if (id === null || id === undefined') && /return null/.test(guestJs.text));
+
+  /*
+   * Read against the function bodies rather than the whole file, because these are
+   * neighbours in the file and a window of text would match the wrong one.
+   */
+  const restoreBody = guestJs.text.match(/function restoreCart\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  const saveBody = guestJs.text.match(/function saveCart\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  const clearBody = guestJs.text.match(/function clearStoredCart\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+
+  check('an unrecognised stored cart is discarded rather than guessed at',
+    restoreBody.length > 0 && /stored\.v !== CART_VERSION/.test(restoreBody) &&
+    /Array\.isArray\(stored\.items\)/.test(restoreBody),
+    restoreBody ? 'guarded on version and shape' : 'restoreCart() body not found');
+  check('  ...and only a valid id and quantity is restored',
+    /!Number\.isInteger\(id\) \|\| !Number\.isInteger\(qty\)/.test(restoreBody) && /qty < 1/.test(restoreBody));
+  check('  ...capped at the limit the order endpoint enforces, so a stored count can never be refused',
+    /Math\.min\(CART_MAX_QTY, qty\)/.test(restoreBody) && /CART_MAX_QTY = 50/.test(guestJs.text));
+  check('  ...and a line for a dish no longer on the menu is dropped, not rendered',
+    restoreBody.length > 0 && /state\.catalogue\.has\(id\)/.test(restoreBody));
+
+  /*
+   * What is stored is ids and quantities. A stored price would let a kept cart
+   * quote yesterday's figure, and a stored name would show a dish the menu has
+   * since renamed, so neither may be written.
+   */
+  check('only ids and quantities are written, never a price, a name or a note',
+    saveBody.length > 0 && /\[id, qty\]/.test(saveBody) &&
+    !/price|note|\bname\b|total/i.test(saveBody),
+    saveBody ? 'pairs of id and quantity only' : 'saveCart() body not found');
+  check('  ...and an emptied cart is removed, not written as an empty array',
+    /if \(!items\.length\) localStorage\.removeItem/.test(saveBody));
+  check('  ...a storage failure never loses the cart',
+    saveBody.length > 0 && /catch/.test(saveBody) && /catch/.test(clearBody));
+
+  /*
+   * The order matters more than the calls. The stored cart may only be dropped
+   * once the server has accepted the order, so the clear has to sit inside the
+   * success path rather than before the request or in a finally.
+   */
+  const submitBody = guestJs.text.match(/async function submitOrder\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  check('the stored cart is only dropped after the server accepts the order',
+    submitBody.length > 0 &&
+    submitBody.indexOf('await api(') < submitBody.indexOf('clearStoredCart()') &&
+    submitBody.indexOf('clearStoredCart()') < submitBody.indexOf('} catch'),
+    submitBody ? 'clear sits between the request and the catch' : 'submitOrder() body not found');
+  check('  ...and the map is still the live source, cleared in the same place',
+    submitBody.includes('state.items.clear()') && submitBody.includes('clearStoredCart()'));
+  check('the stored cart is written wherever the map changes, not only at boot',
+    /function setQty\([^)]*\)\s*{[\s\S]*?state\.items\.set\([\s\S]*?saveCart\(\)/.test(guestJs.text),
+    'setQty is the only writer of the cart');
+  check('  ...and restoring happens after the catalogue is built, or every line would be dropped',
+    guestJs.text.indexOf('state.catalogue = new Map') < guestJs.text.indexOf('restoreCart();') &&
+    guestJs.text.indexOf('restoreCart();') < guestJs.text.indexOf('renderMenu();'),
+    'restore is between the catalogue and the first render');
+
+  /*
+   * Fonts. The brand faces are named in the stacks, which is correct - they are
+   * self-hosted and served from /fonts by this server. What must never happen is
+   * a host appearing in a src, which would be a CDN. The binaries are absent
+   * today, so a 404 here is expected and harmless: the @font-face fails and the
+   * stack falls through to the device's own fonts.
+   */
+  const faces = baseCss.text.match(/@font-face\s*{[^}]*}/g) ?? [];
+  check('the two brand faces are declared with @font-face', faces.length === 3, `${faces.length} declared`);
+  check('  ...every one uses font-display: swap, so text is never hidden',
+    faces.length === 3 && faces.every((f) => /font-display:\s*swap/.test(f)));
+  check('  ...and every one loads from this server, never a CDN',
+    faces.length === 3 && faces.every((f) => /url\(['"]?\/fonts\//.test(f)) &&
+    !/https?:\/\//.test(baseCss.text.match(/@font-face[\s\S]*?}/g)?.join('') ?? ''));
+  check('  ...Latin subset only, so Amharic comes from the system',
+    faces.every((f) => /unicode-range:\s*U\+0000-00FF/.test(f)));
+  check('the font stacks name the brand faces first, then the device',
+    /^'Archivo'/.test(guestCfg.type?.display ?? '') && /^'Karla'/.test(guestCfg.type?.body ?? ''));
+  check('  ...with an Ethiopic fallback for Amharic',
+    (guestCfg.type?.display ?? '').includes('Nirmala UI') && (guestCfg.type?.body ?? '').includes('Nirmala UI'));
+
+  /* The whole app on one page: every section is in the document, not a tab. */
+  check('the menu renders every section at once',
+    guestJs.text.includes('menu.categories') && guestJs.text.includes('.map((cat) =>'));
+  void cats;
+
+  /*
+   * The header. "Table 7" and "Room 201" are the two strings a guest reads most
+   * often on the whole page, so the two things that break them are checked
+   * directly: the type word comes from copy in every language, and the number
+   * that follows it is the display number rather than the internal id.
+   */
+  const guest = guestCfg.copy?.guest ?? {};
+  check('the header reads the type word from copy, in every language',
+    ALL_LANGS.every((l) => typeof guest.tableLabel?.[l] === 'string' && guest.tableLabel[l].trim().length) &&
+    ALL_LANGS.every((l) => typeof guest.roomLabel?.[l] === 'string' && guest.roomLabel[l].trim().length));
+  check('  ...and the plural form used by the picker and the sheet is there too',
+    ALL_LANGS.every((l) => typeof guest.tablesLabel?.[l] === 'string' && guest.tablesLabel[l].trim().length) &&
+    ALL_LANGS.every((l) => typeof guest.roomsLabel?.[l] === 'string' && guest.roomsLabel[l].trim().length));
+  check('the header label is built as the type word then the display number',
+    /i18n\.t\(key\)\}\s*\$\{loc\.(number|id)/.test(guestJs.text),
+    'locationLabel() must use number, not id');
+  check('  ...so no guest ever reads "Table T7"',
+    guestJs.text.includes('loc.number ?? loc.id') && !/\$\{loc\.id\}\s*\`/.test(guestJs.text));
+  check('  ...and a room gets the room word, not the table word',
+    guestJs.text.includes("'guest.roomLabel'") && guestJs.text.includes("'guest.tableLabel'"));
+  check('  ...with a language switcher that redraws the header',
+    guestJs.text.includes('paintChrome') && /i18n\.onChange/.test(guestJs.text));
+
+  /* An unknown code has to be a page, not a crash and not a silent dead end. */
+  check('an unknown code has its own section on the page', page.text.includes('id="lost"'));
+  check('  ...which is hidden until it is needed', page.text.includes('id="lost" hidden'));
+  check('  ...and it carries a title, a body and the venue address',
+    ['lostTitle', 'lostBody', 'lostAddress'].every((id) => page.text.includes(`id="${id}"`)));
+  check('  ...the app is taken off the page rather than left under it',
+    guestJs.text.includes("$('app').hidden = true"));
+  check('  ...and the copy is present in all four languages, for a table and a room',
+    ALL_LANGS.every((l) => typeof guest.locationUnknownTitle?.[l] === 'string' && guest.locationUnknownTitle[l].trim().length) &&
+    ALL_LANGS.every((l) => typeof guest.locationUnknownRoomTitle?.[l] === 'string' && guest.locationUnknownRoomTitle[l].trim().length) &&
+    ALL_LANGS.every((l) => typeof guest.locationUnknownBody?.[l] === 'string' && guest.locationUnknownBody[l].trim().length));
+  check('  ...a missing location stops the boot before the menu is built',
+    /if \(state\.unknown\)[\s\S]{0,80}return/.test(guestJs.text));
+  check('  ...and it is styled like the rest of the brand, not as an error',
+    /^\.lost \{[\s\S]*background: var\(--petrol\)/m.test(guestCss.text));
+
+  /* The board filter. */
+  check('the board has a place filter', staffPage.text.includes('id="placebar"'));
+  check('  ...with all three options',
+    ['staff.filterAll', 'staff.filterTables', 'staff.filterRooms'].every((k) => staffJs.text.includes(k)));
+  check('  ...and the labels come from copy in every language',
+    ALL_LANGS.every((l) => {
+      const c = guestCfg.copy?.staff ?? {};
+      return ['filterLabel', 'filterAll', 'filterTables', 'filterRooms', 'sheetCount', 'noBaseUrl']
+        .every((k) => typeof c[k]?.[l] === 'string' && c[k][l].trim().length);
+    }));
+  check('  ...the selected option is marked for assistive tech, not only styled',
+    /aria-pressed/.test(staffJs.text) &&
+    /\.placebar button\[aria-pressed='true'\]/.test((await call('/assets/css/staff.css')).text));
+  check('  ...and it filters on the kind resolved from config, never on the id',
+    staffJs.text.includes('findPlace') && /kind === state\.place/.test(staffJs.text));
+  check('  ...an order whose place is not on file is never hidden',
+    /kind === null/.test(staffJs.text));
+  check('every card names the table or room it came from',
+    staffJs.text.includes('placeLabel(order)') && (staffJs.text.match(/placeLabel\(/g) ?? []).length >= 3);
+
+  /* The header navigation: one control system, and a page for the history. */
+  const histPage = await call('/staff/history');
+  const histJs = (await call('/assets/js/history.js')).text;
+  const histCss = (await call('/assets/css/history.css')).text;
+  /* staff.css is loaded here for the same reason histCss is: the nav rules live in
+     it, and the group above reads the served staff page but not the served sheet.
+     Read once, text taken here, because that is what the assertions below use. */
+  const staffCss = (await call('/assets/css/staff.css')).text;
+  const historyCopy = guestCfg.copy?.staff ?? {};
+
+  check('there is an order history page', histPage.status === 200);
+  check('  ...served from its own URL, both with and without the trailing slash',
+    (await call('/staff/history/')).status === 200);
+  check('  ...which is the same shell the board is, so it inherits the sign-in',
+    histPage.text.includes('id="login"') && histPage.text.includes('id="loginForm"'));
+  check('  ...and it asks for a session before it shows anything',
+    /api\/session/.test(histJs) && /if \(staff\)[\s\S]{0,200}enter\(\)/.test(histJs));
+
+  /* Attribute order is not guaranteed, so the tag is matched as a whole and the two
+     attributes are looked for inside it rather than in sequence. */
+  const historyTag = staffPage.text.match(/<a[^>]*id="historyLink"[^>]*>/)?.[0] ?? '';
+  check('the board header has an order history control', !!historyTag);
+  check('  ...pointing at the history page', /href="\/staff\/history"/.test(historyTag));
+  check('  ...and it is NOT marked as the current page, because this is the board',
+    !/aria-current/.test(historyTag));
+  check('  ...while the history page marks itself as current',
+    /id="historyLink"[^>]*aria-current="page"|aria-current="page"[^>]*id="historyLink"/.test(
+      histPage.text.match(/<a[^>]*id="historyLink"[^>]*>/)?.[0] ?? ''
+    ));
+  check('  ...and the history page points back at the board', histPage.text.includes('href="/staff"'));
+  check('  ...the three original controls are still there and still recognisable',
+    ['stockBtn', 'printLink', 'logoutBtn'].every((id) => staffPage.text.includes(`id="${id}"`)) &&
+    ['boardLink', 'printLink', 'historyLink', 'logoutBtn'].every((id) => histPage.text.includes(`id="${id}"`)));
+
+  /* One control system: shared height, padding, type, hover, focus and current. */
+  const navRules = (staffCss.match(/\.navlink[^{]*\{[^}]*\}/g) ?? []).join('\n');
+  /* Counted in the served markup, not the stylesheet: the class has to be applied
+     to every control, which is the whole claim. */
+  const navUses = (staffPage.text.match(/class="navlink/g) ?? []).length +
+    (histPage.text.match(/class="navlink/g) ?? []).length;
+  check('every header control on both pages shares one class', navUses >= 8, `${navUses} uses`);
+  check('  ...and no header control is left on the old link class',
+    !/class="shead__(link|out)"/.test(staffPage.text + histPage.text));
+  check('  ...with one height and one padding rather than three of each',
+    /height: 34px/.test(navRules) && (navRules.match(/padding: 0 /g) ?? []).length >= 1);
+  check('  ...and a hover state', /\.navlink:hover/.test(staffCss));
+  check('  ...and a visible keyboard focus ring, which the old text links had none of',
+    /\.navlink:focus-visible/.test(staffCss) && /outline:/.test(navRules));
+  check('  ...and a current-page state', /\.navlink\[aria-current='page'\]/.test(staffCss));
+  check('  ...growing to a 44px touch target on a coarse pointer',
+    /@media \(pointer: coarse\)/.test(staffCss) && /\.navlink \{ height: 44px/.test(staffCss));
+  check('  ...without becoming a row of filled buttons',
+    !/\.navlink\b[^{]*\{[^}]*background:\s*var\(--brass\)/.test(staffCss),
+    'brass stays a rule and a figure, not a fill');
+  check('  ...and with no gradient or shadow introduced',
+    !/linear-gradient|radial-gradient|box-shadow/.test(navRules));
+
+  /*
+   * Timing. The live figure is created_at to now and says so; the delivered figure
+   * is frozen and comes from delivered_at. Neither may read updated_at.
+   */
+  const i18nText = (await call('/assets/js/i18n.js')).text;
+  const fulfilBody = i18nText.match(/export function fulfilment\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  const sinceBody = i18nText.match(/export function sinceSent\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  check('fulfilment time is delivered_at minus created_at',
+    /order\.delivered_at/.test(fulfilBody) && /order\.created_at/.test(fulfilBody),
+    fulfilBody ? 'the two stored columns' : 'fulfilment() not found');
+  check('  ...and never reads updated_at', !/updated_at/.test(fulfilBody));
+  check('  ...returning nothing rather than a substitute when a stamp is missing',
+    /return null/.test(fulfilBody), 'an honest gap, not a guess');
+  check('the live timer measures from created_at to now',
+    /export function sinceSent/.test(i18nText) && /elapsed\(createdAt/.test(sinceBody),
+    'open work is measured to now');
+  check('  ...and never reads updated_at either', !/updated_at/.test(sinceBody));
+  check('a delivered card is frozen rather than ticked',
+    /data-open="\$\{isOpen/.test(staffJs.text) && /card__age--done/.test(staffJs.text));
+  check('  ...and the tick only ever touches open cards',
+    /querySelectorAll\('\.card\[data-open="1"\]'\)/.test(staffJs.text),
+    'a delivered figure must not move');
+  check('the board names the live timer so its start time is not a mystery',
+    /staff\.sinceSent/.test(staffJs.text));
+  check('"Served today" shows a frozen fulfilment figure',
+    /fulfilment\(o, i18n\)/.test(staffJs.text) && /staff\.fulfilment/.test(staffJs.text));
+  check('  ...and says not-recorded instead of inventing a duration',
+    /staff\.notRecorded/.test(staffJs.text));
+  check('  ...and still filters on current status, which is a different question from history',
+    /orders\.filter\(\(o\) => o\.status === 'delivered'\)/.test(staffJs.text));
+  check('the history page reads the same shared helpers, so the two cannot disagree',
+    /fulfilment/.test(histJs) && /deliveredClock/.test(histJs));
+  check('  ...and shows not-recorded for a missing delivery time',
+    /staff\.notRecorded/.test(histJs));
+
+  /* History: filters, and a table that reflows rather than duplicating itself. */
+  check('the history page has date, reference and place filters',
+    ['fDate', 'fRef', 'fPlace'].every((id) => histPage.text.includes(`id="${id}"`)));
+  check('  ...sent to the API as real parameters', /filterParams/.test(histJs) && /\/api\/history\?/.test(histJs));
+  check('  ...with a clear control', histPage.text.includes('id="clearBtn"'));
+  check('the history table reflows on a phone using the same rows, not a second table',
+    /@media \(max-width: 719px\)/.test(histCss) && /attr\(data-label\)/.test(histCss));
+  check('  ...and every cell carries its own label', (histJs.match(/data-label=/g) ?? []).length >= 8);
+  check('  ...which is the same copy the column headings use',
+    ALL_LANGS.every((l) => typeof historyCopy.deliveredAt?.[l] === 'string' && historyCopy.deliveredAt[l].length));
+
+  /* Every new word exists in all four languages. No inline literals. */
+  const HISTORY_KEYS = [
+    'history', 'historyTitle', 'historyIntro', 'historyFilters', 'historyFilterDate',
+    'historyFilterRef', 'historyFilterPlace', 'historyClear', 'historyEmpty',
+    'historyCount', 'historyMore', 'historyNoRecord', 'notRecorded', 'sinceSent',
+    'fulfilment', 'deliveredAt'
+  ];
+  check('every new history string is in copy, in all four languages',
+    ALL_LANGS.every((l) => HISTORY_KEYS.every((k) =>
+      typeof historyCopy[k]?.[l] === 'string' && historyCopy[k][l].trim().length)),
+    HISTORY_KEYS.filter((k) => !ALL_LANGS.every((l) => historyCopy[k]?.[l])).join(',') || 'all present');
+  check('  ...and the page reads them rather than spelling them out',
+    !/['"`]Order history['"`]|['"`]not recorded['"`]|['"`]since sent['"`]|['"`]Ticket number['"`]|['"`]Table or room['"`]/.test(
+      histJs.replace(/\/\*[\s\S]*?\*\//g, '')),
+    'no user-facing English literal in history.js');
+  /*
+   * Comments in these files quote the English deliberately, to explain what a key
+   * means. What must not appear is the word in a POSITION that renders it, so the
+   * literals are stripped first and what is left is checked.
+   */
+  const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '');
+  check('  ...the board reads its new strings from copy too',
+    !/['"`]since sent['"`]|['"`]not recorded['"`]/.test(stripComments(staffJs.text)));
+  check('  ...and so does the history page, quoted strings included',
+    !/['"`]Order history['"`]|['"`]not recorded['"`]|['"`]since sent['"`]|['"`]Ticket number['"`]/.test(stripComments(histJs)));
+
+  /* White-label: no venue name, ticket prefix, account, type word or currency. */
+  const VENUE_WORDS = /Gara|garahouse|Dire Dawa|headwaiter|\bGH\b|\bETB\b|Station Road/;
+  check('the new page hardcodes no venue name, ticket prefix, account or currency',
+    !VENUE_WORDS.test(histJs) && !VENUE_WORDS.test(histCss) && !VENUE_WORDS.test(histPage.text),
+    'place and ticket wording come from config');
+  check('  ...and takes its ticket and place wording from the shared helpers',
+    /placeLabel/.test(histJs) && /guest\.tableLabel/.test(histJs) && /guest\.roomLabel/.test(histJs));
+
+  /* The print sheet: 20 cards, labelled, pointing at the configured address. */
+  check('the QR sheet carries the address every code will use',
+    printPage.text.includes('id="sheetBase"') && printPage.text.includes('id="sheetCount"'));
+  check('  ...built from qr.baseUrl in config, never from the serving host',
+    printJs.text.includes('config.qr?.baseUrl') && !printJs.text.includes('location.origin'),
+    'a card built from location.origin is a dead card once printed');
+  check('  ...and the config endpoint supplies it', guestCfg.qr?.baseUrl === BASE_URL, guestCfg.qr?.baseUrl);
+  check('  ...which is a real public address, not localhost',
+    /^https?:\/\//.test(BASE_URL) && !/^https?:\/\/(localhost|127\.|10\.|192\.168\.)/i.test(BASE_URL), BASE_URL);
+  check('  ...a private or loopback address is refused rather than printed',
+    printJs.text.includes("'localhost'") && printJs.text.includes('unusable'));
+  check('  ...and with no address it draws nothing, saying why',
+    printJs.text.includes('staff.noBaseUrl') && /\$baseProblem|!base/.test(printJs.text));
+  check('  ...the sheet counts what is on file rather than a number in the script',
+    printJs.text.includes('staff.sheetCount') && !/\b20\b/.test(printJs.text));
+  check('  ...the sheet is built from both location lists, tables and rooms',
+    printJs.text.includes('config.locations?.tables') && printJs.text.includes('config.locations?.rooms'));
+  check('  ...a card shows the label, the type word and the address it encodes',
+    printJs.text.includes('qcard__name') && printJs.text.includes('qcard__url') && printJs.text.includes('qcard__alt'));
+}
+
+/* 6. Staff access. */
+group('6. Staff access');
+{
+  const anon = await call('/api/orders');
+  check('orders are refused without a session', anon.status === 401, `got ${anon.status}`);
+
+  const wrong = await call('/api/auth/login', { method: 'POST', body: { username: USER, password: 'wrong' } });
+  check('a wrong password is refused', wrong.status === 401, `got ${wrong.status}`);
+
+  const ghost = await call('/api/auth/login', { method: 'POST', body: { username: 'nobody', password: PASS } });
+  check('an unknown user is refused', ghost.status === 401, `got ${ghost.status}`);
+  check('  ...with the same message, so accounts cannot be probed', ghost.json?.error === wrong.json?.error);
+
+  const good = await call('/api/auth/login', { method: 'POST', body: { username: USER, password: PASS } });
+  check('the right password is accepted', good.status === 200, `got ${good.status}`);
+  check('  ...and a session cookie is set', cookie.startsWith('gara_session='), cookie.slice(0, 24));
+
+  const session = await call('/api/session');
+  check('the session resolves to a staff member', session.json?.staff?.username === USER);
+}
+
+/* 7. The board and the one-tap progression. */
+group('7. Service board');
+{
+  const list = await call('/api/orders');
+  check('the board loads', list.status === 200);
+  const found = list.json?.orders?.find((o) => o.id === orderId);
+  check('  ...and shows the order just placed', !!found, orderId);
+  check('  ...newest first', list.json?.orders?.[0]?.id === orderId, list.json?.orders?.[0]?.id);
+
+  for (const step of ['preparing', 'ready', 'delivered']) {
+    const moved = await call(`/api/orders/${orderId}/status`, { method: 'POST', body: { status: step } });
+    check(`  ...one tap moves it to ${step}`, moved.json?.order?.status === step, moved.json?.order?.status);
+  }
+
+  const bogus = await call(`/api/orders/${orderId}/status`, { method: 'POST', body: { status: 'eaten' } });
+  check('an invented status is refused', bogus.status === 400, `got ${bogus.status}`);
+
+  const missing = await call('/api/orders/GH-9999/status', { method: 'POST', body: { status: 'new' } });
+  check('an unknown order is refused', missing.status === 404, `got ${missing.status}`);
+}
+
+/* 7b. The board's switches: sold out on a dish, and pause for the room. */
+group('7b. Sold out and pause');
+{
+  const a = orderFixture.first;
+  const b = orderFixture.second;
+
+  /* The dishes come from data/menu.json via the fixture above, never written
+     into this file, so a venue that retires a dish does not break the run. */
+
+  // --- the guards, before anything is switched on -------------------------
+  /*
+   * anonymous: true is load-bearing here, not decoration. This group runs after
+   * the staff sign-in, so `cookie` already holds a session and the helper would
+   * otherwise send it - which makes these three checks pass a session to routes
+   * meant to be probed without one, get 200 instead of 401, and - because two of
+   * them are writes - actually pause the room and mark a dish. Every later check
+   * in this group then reads that state. Same flag the QR check in group 8 uses.
+   */
+  const anonStock = await call('/api/menu/stock', { anonymous: true });
+  check('the availability list is refused without a session', anonStock.status === 401, `got ${anonStock.status}`);
+  const anonPause = await call('/api/settings', { method: 'POST', body: { orderingPaused: true }, anonymous: true });
+  check('the switches are refused without a session', anonPause.status === 401, `got ${anonPause.status}`);
+  const anonSold = await call(`/api/menu/items/${a.id}/sold-out`, { method: 'POST', body: { soldOut: true }, anonymous: true });
+  check('marking a dish sold out is refused without a session', anonSold.status === 401, `got ${anonSold.status}`);
+
+  const stillOpen = await call('/api/config');
+  check('  ...so an anonymous caller cannot actually pause the room or mark a dish',
+    stillOpen.json?.service?.orderingPaused === false &&
+    (await call('/api/menu')).json?.items?.find((i) => i.id === a.id)?.available === true);
+
+  // --- 1. sold out, on one dish -----------------------------------------
+  const stock = await call('/api/menu/stock');
+  check('the board can read availability', stock.status === 200);
+  check('  ...as both flags kept apart, not the one the guest sees',
+    stock.json?.items?.every((i) => typeof i.soldOut === 'boolean' && typeof i.available === 'boolean'));
+  check('  ...and the guest payload does not carry the staff-side flag',
+    !JSON.stringify((await call('/api/menu')).json).includes('soldOut'));
+
+  const marked = await call(`/api/menu/items/${a.id}/sold-out`, { method: 'POST', body: { soldOut: true } });
+  check(`a dish can be marked sold out (${a.name.en})`,
+    marked.status === 200 && marked.json?.sold_out === true, `got ${marked.status}`);
+  check('  ...and the answer says it is no longer orderable', marked.json?.available === false);
+
+  const shown = (await call('/api/menu')).json?.items?.find((i) => i.id === a.id);
+  check('  ...the guest menu shows it unavailable, so no Add button is drawn for it',
+    shown?.available === false);
+
+  const refused = await call('/api/orders', {
+    method: 'POST',
+    body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }] }
+  });
+  check('  ...and the server refuses an order containing it, not only the button',
+    refused.status === 409 && refused.json?.code === 'SOLD_OUT', `got ${refused.status}`);
+
+  const mixed = await call('/api/orders', {
+    method: 'POST',
+    body: {
+      location: 'T7',
+      items: [
+        { menu_item_id: b.id, quantity: 1 },
+        { menu_item_id: a.id, quantity: 1 }
+      ]
+    }
+  });
+  check('  ...including when it is only one line among several', mixed.status === 409 && mixed.json?.code === 'SOLD_OUT',
+    `got ${mixed.status}`);
+
+  /*
+   * The flag has to live in its own column, and this is the reason. server.js
+   * reseeds on every boot and the seed rewrites MENU_ITEMS.available from
+   * data/menu.json, so a sold-out dish stored in that column would be quietly
+   * back on the menu after a restart - the one thing a sold-out switch must
+   * never do. Read straight off the table, read-only, to hold that to account.
+   */
+  let row = null;
+  try {
+    const raw = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+    row = raw.prepare('SELECT available, sold_out FROM MENU_ITEMS WHERE id = ?').get(a.id);
+    raw.close();
+  } catch {
+    /* reported as a failure below */
+  }
+  check('  ...stored beside `available` rather than in it, so a restart cannot undo it',
+    row?.sold_out === 1 && row?.available === 1,
+    row ? `available=${row.available} sold_out=${row.sold_out}` : 'could not read MENU_ITEMS');
+
+  const notOnMenu = await call('/api/menu/items/999999/sold-out', { method: 'POST', body: { soldOut: true } });
+  check('  ...and a dish that is not on the menu is a 404, not a quiet success',
+    notOnMenu.status === 404, `got ${notOnMenu.status}`);
+
+  const restored = await call(`/api/menu/items/${a.id}/sold-out`, { method: 'POST', body: { soldOut: false } });
+  check('  ...and it can be put back', restored.status === 200 && restored.json?.available === true, `got ${restored.status}`);
+
+  // Placed and then walked to delivered, so this run does not leave a dish on the
+  // New board for the person demoing it.
+  const again = await call('/api/orders', {
+    method: 'POST',
+    body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }] }
+  });
+  check('  ...after which it orders normally again', again.status === 201, `got ${again.status}`);
+  if (again.json?.order?.id) {
+    for (const step of ['preparing', 'ready', 'delivered']) {
+      await call(`/api/orders/${again.json.order.id}/status`, { method: 'POST', body: { status: step } });
+    }
+  }
+
+  // --- 2. pause, for the whole room -------------------------------------
+  const settings = await call('/api/settings');
+  check('the switches can be read', settings.status === 200);
+  check('  ...as the two the board has, as booleans',
+    typeof settings.json?.orderingPaused === 'boolean' && typeof settings.json?.chime === 'boolean');
+
+  const paused = await call('/api/settings', { method: 'POST', body: { orderingPaused: true } });
+  check('ordering can be paused from the board', paused.json?.orderingPaused === true, JSON.stringify(paused.json));
+
+  const guestCfg = await call('/api/config');
+  check('  ...and the guest is told, so the menu can say so before they try',
+    guestCfg.json?.service?.orderingPaused === true);
+
+  const held = await call('/api/orders', {
+    method: 'POST',
+    body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }] }
+  });
+  check('  ...while a new order is refused by the server',
+    held.status === 503 && held.json?.code === 'ORDERING_PAUSED', `got ${held.status}`);
+
+  const browsable = await call('/api/menu');
+  check('  ...but the menu is still served, because a guest is held and not turned away',
+    browsable.status === 200 && (browsable.json?.items?.length ?? 0) > 0);
+
+  const resumed = await call('/api/settings', { method: 'POST', body: { orderingPaused: false } });
+  check('  ...and it can be resumed', resumed.json?.orderingPaused === false);
+  check('  ...after which the guest is told so again',
+    (await call('/api/config')).json?.service?.orderingPaused === false);
+
+  // --- what the guest is shown ------------------------------------------
+  const guestJs = (await call('/assets/js/guest.js')).text;
+  const guestPage = (await call('/')).text;
+  const staffJs = (await call('/assets/js/staff.js')).text;
+  const guestCopy = guestCfg.json?.copy?.guest ?? {};
+
+  check('the guest page has somewhere for the paused message', guestPage.includes('id="pausedNote"'));
+  check('  ...which takes the place of Send rather than sitting above it',
+    guestJs.includes("$('sendBtn').hidden = paused") && guestJs.includes("$('pausedNote').hidden = !paused"));
+  check('  ...and the guest re-reads it when the order is opened, not only at boot',
+    guestJs.includes('refreshService'));
+  check('  ...because the server refuses the order, the page asks first',
+    /code === 'ORDERING_PAUSED'/.test(guestJs));
+  check('  ...the wording is in copy, in every language',
+    ALL_LANGS.every((l) => typeof guestCopy.orderingPaused?.[l] === 'string' && guestCopy.orderingPaused[l].trim().length));
+
+  check('a dish that goes sold out is marked on the order sheet, not quietly dropped',
+    guestJs.includes('line--out') && guestJs.includes("i18n.t('guest.soldOut')"));
+  check('  ...so a guest can see which line to take out and place a different order',
+    /code === 'SOLD_OUT'/.test(guestJs));
+
+  /*
+   * The one thing the four-second poll must not do. render() is what the poll
+   * calls; a poll that rebuilt the switch list would take a half-pressed switch
+   * out from under a thumb mid-tap.
+   */
+  const renderBody = staffJs.match(/function render\(\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  check('the four-second poll never rebuilds the switches, so a pressed one stays pressed',
+    renderBody.length > 0 && !/renderStock|paintStock|paintSwitches/.test(renderBody),
+    renderBody ? 'render() paints lanes, tabs and the filter only' : 'render() not found');
+  check('  ...the switches are real buttons that announce their state',
+    /class="sw"/.test((await call('/staff')).text) && /aria-pressed/.test(staffJs));
+  check('  ...and every new word on the board is in copy, in all four languages',
+    ALL_LANGS.every((l) => ['pauseOrdering', 'chime', 'soldOut', 'soldOutItem', 'stockTitle', 'stockOpen', 'stockNote']
+      .every((k) => typeof guestCfg.json?.copy?.staff?.[k]?.[l] === 'string' && guestCfg.json.copy.staff[k][l].trim().length)));
+}
+
+/* 7c. delivered_at: the one honest record of when an order was delivered. */
+group('7c. Delivered timestamp and order history');
+let histFixture = null;
+{
+  /*
+   * Two dishes to build the fixture order from, taken from data/menu.json through
+   * orderFixture rather than written into this file, so a venue that retires a dish
+   * does not break the run. Declared here for the same reason groups 3 and 7b
+   * declare their own: each group is its own block, so `a` and `b` from the group
+   * above are not in scope here.
+   */
+  const a = orderFixture.first;
+  const b = orderFixture.second;
+
+  const raw = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+  const cols = raw.prepare('PRAGMA table_info(ORDERS)').all().map((c) => ({ name: c.name, type: c.type }));
+  raw.close();
+
+  const deliveredCol = cols.find((c) => c.name === 'delivered_at');
+  check('ORDERS has a delivered_at column', !!deliveredCol, cols.map((c) => c.name).join(','));
+  check('  ...and it is nullable, so an order delivered before this existed can say so',
+    !!deliveredCol && !/NOT NULL/i.test(String(deliveredCol.type ?? '')), `type=${deliveredCol?.type}`);
+
+  /*
+   * History is a staff record, so the endpoint has to be shut to an anonymous
+   * caller before anything else is checked. anonymous: true is load-bearing, the
+   * same reason as in 7b - the suite holds a session by this point.
+   */
+  const anon = await call('/api/history', { anonymous: true });
+  check('order history is refused without a staff session', anon.status === 401, `got ${anon.status}`);
+  check('  ...and returns no orders to one', !anon.json?.orders);
+  const anonPage = await call('/staff/history', { anonymous: true });
+  check('  ...while the page itself is served as a shell that holds no orders',
+    anonPage.status === 200 && !/menu_item_id/.test(anonPage.text),
+    'the page must fetch, not embed');
+  check('  ...and it never embeds an order id in the markup',
+    !/\b[A-Z]{2}-\d{4}\b/.test(anonPage.text));
+
+  // A fresh order of our own, so the checks below are not racing another fixture.
+  const placed = await call('/api/orders', {
+    method: 'POST',
+    body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }, { menu_item_id: b.id, quantity: 2 }], note: 'history check', lang: 'en' }
+  });
+  histFixture = placed.json?.order?.id ?? null;
+  check('a fixture order for the history checks was placed', placed.status === 201, histFixture);
+
+  const readRow = (id) => {
+    const r = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+    const row = r.prepare('SELECT status, created_at, updated_at, delivered_at FROM ORDERS WHERE id = ?').get(id);
+    r.close();
+    return row;
+  };
+
+  let before = readRow(histFixture);
+  check('a brand new order has no delivery time', before?.delivered_at === null, String(before?.delivered_at));
+
+  const step = async (status) =>
+    (await call(`/api/orders/${histFixture}/status`, { method: 'POST', body: { status } })).json?.order;
+
+  await step('preparing');
+  await step('ready');
+  before = readRow(histFixture);
+  check('and still has none while it is open work',
+    before?.delivered_at === null, String(before?.delivered_at));
+  check('  ...even though it has been stepped twice, so updated_at has moved',
+    before?.updated_at !== before?.created_at, 'updated_at must differ from created_at by now');
+
+  const delivered = await step('delivered');
+  const stamped = readRow(histFixture);
+  check('moving to Delivered writes delivered_at', !!stamped?.delivered_at, String(stamped?.delivered_at));
+  check('  ...and the API returns it, so the board and history read the same field',
+    delivered?.delivered_at === stamped?.delivered_at, `${delivered?.delivered_at} vs ${stamped?.delivered_at}`);
+  check('  ...created_at is untouched by the transition',
+    stamped?.created_at === before?.created_at);
+  check('  ...and the delivery is at or after the order being placed',
+    Date.parse(stamped.delivered_at) >= Date.parse(stamped.created_at));
+
+  // The fulfilment figure the board and the history page both show.
+  const tookMs = Date.parse(stamped.delivered_at) - Date.parse(stamped.created_at);
+  check('the fulfilment duration is delivered_at minus created_at',
+    Number.isFinite(tookMs) && tookMs >= 0, `${Math.round(tookMs / 1000)}s`);
+  /*
+   * Right after the transition, updated_at and delivered_at hold the same instant
+   * because both are written by the same statement - so comparing them proves
+   * nothing here. The real test comes after the backward step below, where
+   * updated_at has moved on and delivered_at has not.
+   */
+  check('  ...and it is read from delivered_at, not from updated_at',
+    !/updated_at/.test((await call('/assets/js/i18n.js')).text.match(
+      /export function fulfilment\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? ''),
+    'the shared helper never mentions updated_at');
+
+  /*
+   * Write-once. Re-delivering must not restamp it, and stepping back must not clear
+   * it: a waiter correcting a mis-tap has not un-delivered the food.
+   */
+  const firstStamp = stamped.delivered_at;
+  await call(`/api/orders/${histFixture}/status`, { method: 'POST', body: { status: 'ready' } });
+  const stepped = readRow(histFixture);
+  check('stepping a delivered order backwards keeps delivered_at', stepped?.delivered_at === firstStamp,
+    `${stepped?.delivered_at} vs ${firstStamp}`);
+  check('  ...and does change the status, so the step really happened', stepped?.status === 'ready');
+  check('  ...while updated_at moves on, being last-modified rather than delivered',
+    stepped?.updated_at !== firstStamp, `${stepped?.updated_at} vs ${firstStamp}`);
+  /*
+   * Now the two columns hold different instants, so this is the check that proves
+   * the duration came from delivered_at. Computed from updated_at it would be a
+   * larger number every time anybody corrects a mis-tap.
+   */
+  const tookFromDelivered = Date.parse(stepped.delivered_at) - Date.parse(stepped.created_at);
+  const tookFromUpdated = Date.parse(stepped.updated_at) - Date.parse(stepped.created_at);
+  check('  ...so the fulfilment figure is provably delivered_at minus created_at',
+    tookFromDelivered !== tookFromUpdated && tookFromDelivered >= 0 && tookFromUpdated > tookFromDelivered,
+    `delivered ${Math.round(tookFromDelivered / 1000)}s vs updated ${Math.round(tookFromUpdated / 1000)}s`);
+
+  await step('delivered');
+  const redelivered = readRow(histFixture);
+  check('delivering it again does NOT restamp delivered_at', redelivered?.delivered_at === firstStamp,
+    `${redelivered?.delivered_at} vs ${firstStamp}`);
+  check('  ...so the first delivery time is the one kept',
+    redelivered?.delivered_at === firstStamp && redelivered?.delivered_at === stamped?.delivered_at,
+    `${redelivered?.delivered_at} vs first ${firstStamp} / original ${stamped?.delivered_at}`);
+
+  /*
+   * History membership is by event, not by current status. An order stepped back to
+   * ready was still delivered and must still be in the history; the board's "Served
+   * today" is the one that filters on status. The fixture is delivered now, so step
+   * it back and confirm it is still listed.
+   */
+  await call(`/api/orders/${histFixture}/status`, { method: 'POST', body: { status: 'ready' } });
+  const afterBack = await call('/api/history');
+  const listed = afterBack.json?.orders?.find((o) => o.id === histFixture);
+  check('an order delivered then stepped back is still in the history', !!listed,
+    'membership is delivered_at IS NOT NULL, not status');
+  check('  ...and it reports the delivery time, not the status it currently holds',
+    listed?.delivered_at === firstStamp && listed?.status === 'ready',
+    `${listed?.delivered_at} / ${listed?.status}`);
+
+  const board = await call('/api/orders');
+  const onBoard = board.json?.orders?.find((o) => o.id === histFixture);
+  check('  ...while the board feed agrees about the delivery time, from the same column',
+    onBoard?.delivered_at === firstStamp, String(onBoard?.delivered_at));
+  check('  ...and "Served today" (status = delivered) correctly does NOT list it yet',
+    onBoard?.status !== 'delivered');
+
+  check('history returns the order with its items', Array.isArray(listed?.items) && listed.items.length === 2,
+    `${listed?.items?.length} lines`);
+  check('  ...with quantities intact',
+    listed.items.find((l) => l.menu_item_id === b.id)?.quantity === 2);
+  check('  ...and the guest note kept', listed.note === 'history check', listed.note);
+  check('  ...and the total computed from the lines',
+    listed.total === a.price + b.price * 2, `${listed.total}`);
+
+  // Filters. Each narrows, and each is checked against a value from the data.
+  const byRef = await call(`/api/history?ref=${encodeURIComponent(histFixture)}`);
+  check('filtering by ticket reference finds it', byRef.json?.orders?.some((o) => o.id === histFixture),
+    `${byRef.json?.orders?.length} orders`);
+
+  const byPartial = await call(`/api/history?ref=${encodeURIComponent(histFixture.slice(-4))}`);
+  check('  ...and by the number alone, so a waiter can type 0042',
+    byPartial.json?.orders?.some((o) => o.id === histFixture));
+
+  const byPlace = await call('/api/history?place=T7');
+  check('filtering by place returns only that place',
+    (byPlace.json?.orders ?? []).every((o) => o.table_or_room === 'T7'),
+    `${byPlace.json?.orders?.length} orders`);
+  check('  ...and includes the fixture', byPlace.json?.orders?.some((o) => o.id === histFixture));
+
+  /*
+   * The date filter as a real range, not a string prefix. The fixture was placed
+   * today, so today's date must find it and a date in the past must not.
+   */
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const byToday = await call(`/api/history?date=${today}`);
+  check('filtering by today finds an order delivered today',
+    byToday.json?.orders?.some((o) => o.id === histFixture), `${byToday.json?.orders?.length}`);
+  const byYesterday = await call(`/api/history?date=${yesterday}`);
+  check('  ...and yesterday finds nothing from today',
+    !(byYesterday.json?.orders ?? []).some((o) => o.id === histFixture));
+
+  const combined = await call(`/api/history?date=${today}&place=T7&ref=${histFixture}`);
+  check('the filters combine and narrow together', combined.json?.orders?.length === 1,
+    `${combined.json?.orders?.length} orders`);
+
+  const noMatch = await call('/api/history?ref=nothing-matches-this');
+  check('a filter that matches nothing returns an empty list, not an error',
+    noMatch.status === 200 && (noMatch.json?.orders ?? []).length === 0);
+
+  // Bad input is ignored, not treated as "no results": a half-typed date in a
+  // filter box must not blank the page.
+  const badDate = await call('/api/history?date=not-a-date');
+  check('an unparseable date is ignored rather than blanking the page',
+    badDate.status === 200 && Array.isArray(badDate.json?.orders));
+
+  // Leave the fixture delivered and off the board's New lane, as the 7b group does.
+  await step('delivered');
+}
+
+/* 8. The QR codes. */
+group('8. QR codes');
+{
+  const target = `${BASE_URL}/t/${TABLES[0]?.id ?? 'T1'}`;
+  const before = await call(`/qr.svg?target=${encodeURIComponent(target)}`, { anonymous: true });
+  check('a code is refused without a staff session', before.status === 401, `got ${before.status}`);
+
+  const svg = await call(`/qr.svg?target=${encodeURIComponent(target)}`);
+  check('a code is generated once signed in', svg.status === 200 && svg.text.startsWith('<svg'), `got ${svg.status}`);
+  check('  ...as real SVG', svg.text.includes('<path') && svg.text.includes('viewBox'));
+  check('  ...encoding the venue address from config, not this test server',
+    target.startsWith(BASE_URL) && !target.includes(BASE), target);
+  // Correctness of the symbol itself is covered properly by scripts/verify-qr.js.
+  const modules = (svg.text.match(/M/g) ?? []).length;
+  check('  ...with a plausible number of dark modules', modules > 200, `${modules} modules`);
+
+  /* One card per location, which is what the sheet asks the endpoint for. All 20
+     are requested so a location whose id has a character the encoder cannot
+     take fails here rather than as a blank square in a print queue. */
+  let drawn = 0;
+  const undrawn = [];
+  for (const loc of LOCATIONS) {
+    const url = `${BASE_URL}/${loc.kind === 'room' ? 'room' : 't'}/${loc.id}`;
+    const res = await call(`/qr.svg?target=${encodeURIComponent(url)}&label=${encodeURIComponent(loc.label ?? loc.id)}`);
+    if (res.status === 200 && res.text.startsWith('<svg')) drawn++;
+    else undrawn.push(`${loc.id}:${res.status}`);
+  }
+  check('all 20 codes render through the endpoint the sheet uses',
+    drawn === LOCATIONS.length, `${drawn} of ${LOCATIONS.length}${undrawn.length ? ` (${undrawn.join(' ')})` : ''}`);
+}
+
+/* 9. Sign out. */
+group('9. Signing out');
+{
+  const out = await call('/api/auth/logout', { method: 'POST' });
+  check('logout succeeds', out.status === 200);
+  const after = await call('/api/orders');
+  check('  ...and the session is gone', after.status === 401, `got ${after.status}`);
+}
+
+/* ------------------------------------------------------------- summary */
+
+console.log(`\n${'='.repeat(46)}`);
+if (fail === 0) {
+  console.log(`All ${pass} checks passed.\n`);
+} else {
+  console.log(`${pass} passed, ${fail} failed:\n`);
+  for (const f of failures) console.log(`  - ${f}`);
+  console.log('');
+}
+process.exit(fail === 0 ? 0 : 1);

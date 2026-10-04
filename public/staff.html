@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b4a57">
+<title>Service board</title>
+<!-- No external requests: no CDN, no webfont, no analytics. Fonts come from the device. -->
+<link rel="stylesheet" href="/assets/css/base.css">
+<link rel="stylesheet" href="/assets/css/staff.css">
+</head>
+<body class="staff">
+
+<!-- ============================== login ============================== -->
+<section id="login" class="login" hidden>
+  <form class="login__card" id="loginForm" autocomplete="on">
+    <div class="login__mark" id="loginMark"></div>
+    <h1 class="login__name" id="loginName"></h1>
+    <p class="login__sub" id="loginSub"></p>
+
+    <div class="login__field">
+      <label class="login__label" for="username" id="userLabel"></label>
+      <div class="login__control">
+        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+      </div>
+    </div>
+
+    <div class="login__field">
+      <label class="login__label" for="password" id="passLabel"></label>
+      <div class="login__control login__control--reveal">
+        <input type="password" id="password" name="password" autocomplete="current-password"
+               autocapitalize="off" autocorrect="off" spellcheck="false" required>
+        <!--
+          type="button" so it can never submit the form. The icon shows the state,
+          not the action: a slashed eye means the password is hidden.
+        -->
+        <button class="login__reveal" type="button" id="passReveal" aria-label="Show password" aria-pressed="false">
+          <svg class="login__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+               stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+            <circle cx="12" cy="12" r="2.75"></circle>
+            <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <p class="login__error" id="loginError" hidden></p>
+
+    <button class="plate plate--brass plate--block" type="submit" id="loginBtn"></button>
+    <p class="login__hint" id="loginHint"></p>
+  </form>
+</section>
+
+<!-- ============================== board ============================== -->
+<div id="board" class="board" hidden>
+  <header class="shead">
+    <div class="shead__id">
+      <span class="shead__mark" id="sheadMark"></span>
+      <!--
+        The class is a layout hook, nothing more: the phone header lets this box
+        shrink and wrap (a long venue name must never be clipped), and it needs a
+        name to hang min-width:0 off rather than an anonymous child selector.
+      -->
+      <div class="shead__names">
+        <p class="shead__venue" id="sheadVenue"></p>
+        <p class="shead__title" id="sheadTitle"></p>
+      </div>
+    </div>
+    <div class="shead__right">
+      <p class="shead__clock" id="clock"></p>
+      <p class="shead__who" id="sheadWho"></p>
+      <nav class="shead__actions" aria-label="Service">
+        <div class="langbar langbar--dark" id="langbar" role="group" aria-label="Language"></div>
+        <!--
+          The label and the sold-out tally are separate elements on purpose: the
+          label is rewritten on every language change, and a textContent write
+          would take the tally with it.
+        -->
+        <button class="navlink" type="button" id="stockBtn" aria-expanded="false" aria-controls="stock">
+          <span id="stockBtnLabel"></span><span class="shead__badge" id="stockBadge" hidden></span>
+        </button>
+        <a class="navlink" href="/print" target="_blank" rel="noopener" id="printLink"></a>
+        <!--
+          Order History is a real page with its own URL rather than another panel,
+          because it is a different job - reading back over a service - and a page
+          can be reloaded, linked and bookmarked where a panel cannot. aria-current
+          marks it as the open page for assistive tech; the styling matches it.
+        -->
+        <a class="navlink" href="/staff/history" id="historyLink"></a>
+        <button class="navlink navlink--out" type="button" id="logoutBtn"></button>
+      </nav>
+    </div>
+  </header>
+
+  <!--
+    Ordering is paused, and a guest's Send is being refused by the server. The
+    panel switch is the control, but the panel is closed while somebody is
+    carrying plates, so the state also has to live on the board itself: a bar
+    that is there whenever the pause is on, and not there the moment it is off.
+  -->
+  <div class="pausebar" id="pausebar" role="status" hidden>
+    <p class="pausebar__note" id="pauseNote"></p>
+    <button class="pausebar__resume" type="button" id="resumeBtn">
+      <span id="resumeLabel"></span>
+    </button>
+  </div>
+
+  <nav class="tabs" id="tabs" aria-label="Order status"></nav>
+
+  <!--
+    All / Tables / Rooms. With ten of each on file the board needs to be
+    narrowable to the one part of the venue a waiter is working. The labels are
+    built from config, so a venue that calls them something else gets its own
+    words rather than an English filter on an Amharic board.
+  -->
+  <nav class="placebar" id="placebar" hidden></nav>
+
+  <!--
+    What the kitchen has, and the two switches that apply to the whole venue.
+
+    A fourth view rather than more chrome on the board: a waiter needs the lanes
+    and nothing else while they are carrying plates, and 161 dish rows sitting
+    above three order lanes would be the thing they scroll past.
+
+    Built once, when it is opened. The board polls every four seconds, and a poll
+    that redrew this panel would take a half-pressed switch back out from under a
+    thumb, so nothing on the four-second timer touches it.
+  -->
+  <section class="stock" id="stock" hidden aria-labelledby="stockTitle">
+    <header class="stock__head">
+      <h2 class="stock__title" id="stockTitle"></h2>
+      <button class="stock__close" type="button" id="stockClose"></button>
+    </header>
+
+    <!--
+      A switch is a real button with aria-pressed, never a checkbox: the two
+      master controls are actions on the venue right now, and aria-pressed is
+      what a screen reader announces as the state of the thing being controlled.
+      Both are 44px tall, both take a visible focus ring, and the track is a flat
+      plate in the brand's own colours. The knob slides on --toggle, which the
+      stylesheet collapses to nothing under prefers-reduced-motion.
+    -->
+    <div class="stock__switches">
+      <button class="sw" type="button" id="pauseSw" aria-pressed="false">
+        <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+        <span class="sw__label" id="pauseSwLabel"></span>
+      </button>
+      <button class="sw" type="button" id="chimeSw" aria-pressed="false">
+        <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+        <span class="sw__label" id="chimeSwLabel"></span>
+      </button>
+    </div>
+    <p class="stock__note" id="stockNote"></p>
+
+    <div class="stock__find">
+      <label class="visually-hidden" for="stockSearch" id="stockSearchLabel"></label>
+      <input type="search" id="stockSearch" autocomplete="off" autocapitalize="none"
+             spellcheck="false" enterkeyhint="search">
+    </div>
+    <p class="stock__count" id="stockCount" aria-live="polite"></p>
+
+    <div class="stock__list" id="stockList"></div>
+  </section>
+
+  <main class="lanes" id="lanes"></main>
+
+  <section class="served" id="served" hidden>
+    <h2 class="served__title" id="servedTitle"></h2>
+    <ul class="served__list" id="servedList"></ul>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="/assets/js/staff.js"></script>
+</body>
+</html>
