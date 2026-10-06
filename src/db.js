@@ -2,7 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { DATA_DIR, config, menu } from './config.js';
 
-const DB_FILE = join(DATA_DIR, 'orders.db');
+/** The database file itself, so a script can report on it or copy it. */
+export const DB_FILE = join(DATA_DIR, 'orders.db');
 
 export const db = new DatabaseSync(DB_FILE);
 db.exec('PRAGMA journal_mode = WAL');
@@ -553,11 +554,69 @@ export function setSoldOut(id, soldOut) {
   return { menu_item_id: id, sold_out: !!row.sold_out, available: !!row.available && !row.sold_out };
 }
 
-/** Human order reference, e.g. GH-0042. Staff read these out across a room. */
-export function nextOrderId(prefix) {
-  const row = db.prepare(`SELECT id FROM ORDERS WHERE id LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}-%`);
-  const last = row ? Number(row.id.slice(prefix.length + 1)) : 0;
-  return `${prefix}-${String(last + 1).padStart(4, '0')}`;
+/**
+ * Human order reference, e.g. GH-0042. Staff read these out across a room.
+ *
+ * The highest number already used is compared as a NUMBER, never as text. The
+ * obvious query - `ORDER BY id DESC LIMIT 1` - sorts the strings, and padded
+ * ids stop sorting correctly the moment the number outgrows the padding: at
+ * GH-9999 the string order still puts "GH-9999" above "GH-10000" because '9'
+ * > '1', so the next ticket comes out as GH-10000 again and the INSERT fails on
+ * the primary key. That is a wall at 10000 tickets, reached by a venue that
+ * never did anything unusual, and it fails as a 500 on a guest's order rather
+ * than as an obvious error.
+ *
+ * SUBSTR(id, ?) is bound rather than written in, so the prefix length follows
+ * the prefix. The leading `SUBSTR(id, 1, ?) = ?` compares the ticket prefix as a
+ * plain string, so a prefix containing '%' or '_' - both LIKE wildcards - is
+ * matched literally instead of turning into a pattern that matches other orders.
+ * CAST of anything non-numeric is 0, which cannot raise the maximum, so a stray
+ * row can only ever make the venue's own highest number not count.
+ *
+ * The optional second argument exists so scripts/check-order-ids.js can point the
+ * same query at a throwaway database and prove the numbering past 9999 without
+ * writing a single row into the venue's real ORDERS table.
+ */
+export function nextOrderId(prefix, conn = db) {
+  const lead = `${prefix}-`;
+  const row = conn
+    .prepare(
+      `SELECT MAX(CAST(SUBSTR(id, ?) AS INTEGER)) AS n
+         FROM ORDERS
+        WHERE SUBSTR(id, 1, ?) = ?`
+    )
+    .get(lead.length + 1, lead.length, lead);
+  const last = row?.n ?? 0;
+  return `${lead}${String(last + 1).padStart(4, '0')}`;
+}
+
+/**
+ * Fold the write-ahead log back into the database file.
+ *
+ * WAL is the reason a crash cannot lose a committed order, and also the reason
+ * a database is really three files: orders.db plus a -wal that can be several
+ * megabytes and a -shm index. Left alone, that -wal grows to its 1000-page
+ * threshold between checkpoints, and it is the copy a backup must not miss: a
+ * plain file copy of orders.db taken while a -wal exists is a database with the
+ * recent orders missing from it.
+ *
+ * TRUNCATE is asked for because it empties the log as well as folding it in, and
+ * it reports what it managed rather than throwing when another process holds a
+ * read lock - the e2e run keeps read-only connections open against this file.
+ * So a busy checkpoint is reported, not hidden, and PASSIVE is the fallback.
+ * It never throws: a checkpoint that fails must not stop the server from
+ * starting or from shutting down cleanly.
+ */
+export function checkpointWAL() {
+  for (const mode of ['TRUNCATE', 'PASSIVE']) {
+    try {
+      const r = db.prepare(`PRAGMA wal_checkpoint(${mode})`).get();
+      if (!r || !r.busy) return { mode, ...r };
+    } catch {
+      // Fall through to the next mode; reported below if both fail.
+    }
+  }
+  return { mode: 'none', busy: 1 };
 }
 
 /**

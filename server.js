@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { config, qrBaseUrl, PUBLIC_DIR, ROOT } from './src/config.js';
-import { seed } from './src/db.js';
+import { seed, checkpointWAL } from './src/db.js';
 import { handleApi } from './src/api.js';
 import { parseCookies, sweepSessions } from './src/auth.js';
 
@@ -186,6 +186,20 @@ console.log(`  ${tagline}\n`);
 console.log('  Loading the menu…');
 seed();
 
+/*
+ * Fold any write-ahead log left behind by the previous run into orders.db before
+ * the server starts serving. WAL is why a crash cannot lose a committed order,
+ * and also why a snapshot taken between runs would otherwise be missing whatever
+ * that log still holds. Checkpointing at boot means the file on disk is settled
+ * before the first request arrives, rather than after the first hundred.
+ */
+{
+  const cp = checkpointWAL();
+  if (cp.busy) {
+    console.log(`  WAL not checkpointed at boot (${cp.mode} was busy) - another process holds a read lock`);
+  }
+}
+
 sweepSessions();
 setInterval(sweepSessions, 10 * 60 * 1000).unref();
 
@@ -257,6 +271,29 @@ function listen(port, hostIndex = 0) {
 
 listen(PORT);
 
+/*
+ * Clean shutdown: stop accepting connections, then fold the log in before exiting.
+ *
+ * server.close() waits for in-flight requests, so the checkpoint runs after the
+ * last write rather than alongside it - an order accepted in the final second is
+ * in the log, and a checkpoint taken before it would leave the snapshot short by
+ * exactly the order that arrived last. The -wal is then empty and orders.db
+ * stands alone, which is what a file copy, a `VACUUM INTO` snapshot and a
+ * git-tracked data/ directory each expect to find.
+ *
+ * The timeout is a guard, not a policy: a keep-alive socket that never closes
+ * would otherwise hold the process open forever after Ctrl+C. Past it, the
+ * checkpoint still runs and the exit still happens.
+ */
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => server.close(() => process.exit(0)));
+  process.on(signal, () => {
+    server.close(() => {
+      checkpointWAL();
+      process.exit(0);
+    });
+    setTimeout(() => {
+      checkpointWAL();
+      process.exit(0);
+    }, 5000).unref();
+  });
 }

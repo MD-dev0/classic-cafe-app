@@ -1,0 +1,147 @@
+/*
+ * Open a backup and prove it is readable and complete.
+ *
+ *   npm run restore-check                              (newest data-backup-*)
+ *   npm run restore-check -- data-backup-20261006-143012
+ *   npm run restore-check -- <path to a directory or to an orders.db>
+ *
+ * A backup nobody has opened is a belief, not a backup. This opens the copy,
+ * asks SQLite whether it is internally consistent, and counts the orders in it,
+ * so "we have a backup" becomes a number somebody read.
+ *
+ * It only ever READS. The copy is opened read-only, and nothing is written back
+ * to it or to data/orders.db. Run this against the live file and it will tell you
+ * what the live file holds, which is useful but is not a check of any backup.
+ *
+ * Exits non-zero when the copy cannot be opened, fails its integrity check, or
+ * has no orders in it - because a backup of an empty database is exactly what a
+ * failed snapshot looks like from the outside.
+ */
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT } from '../src/config.js';
+
+/**
+ * The most recent data-backup-* directory, or null when there is none.
+ *
+ * Chosen by when the directory was last written, not by sorting its names. These
+ * directories are named inconsistently - data-backup-20261006-102050, but also
+ * data-backup-stage2b and data-backup-night - and a name sort puts every dated
+ * one first and then picks the alphabetically-last leftover, which is how this
+ * ended up offering a months-old stage snapshot as "the most recent backup".
+ * Modification time is what "most recent" actually means here, and the name is
+ * only used to break a tie between two written in the same second.
+ */
+function newestBackupDir() {
+  const dirs = readdirSync(ROOT, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && /^data-backup-/.test(e.name))
+    .map((e) => {
+      const full = join(ROOT, e.name);
+      return { full, name: e.name, mtimeMs: statSync(full).mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name));
+  return dirs.length ? dirs[0].full : null;
+}
+
+const given = process.argv.slice(2).join(' ').trim();
+let file;
+
+if (!given) {
+  const dir = newestBackupDir();
+  if (!dir) {
+    console.error('\n  No data-backup-* directory found. Take one first:  npm run backup\n');
+    process.exit(1);
+  }
+  file = join(dir, 'orders.db');
+  console.log(`\n  Checking the most recent backup:\n    ${file}`);
+} else {
+  const path = join(ROOT, given);
+  file = existsSync(path) && statSync(path).isDirectory() ? join(path, 'orders.db') : path;
+  console.log(`\n  Checking:\n    ${file}`);
+}
+
+if (!existsSync(file)) {
+  console.error('\n  No orders.db there. Pass a data-backup-* directory or an orders.db file.\n');
+  process.exit(1);
+}
+
+let db;
+let bad = 0;
+try {
+  db = new DatabaseSync(file, { readOnly: true });
+
+  /*
+   * integrity_check first, before anything is counted. If the file is damaged,
+   * every count read out of it is a number from a broken database, and reporting
+   * those numbers as if they were a result is worse than reporting nothing.
+   */
+  const integrity = db.prepare('PRAGMA integrity_check').all().map((r) => Object.values(r)[0]);
+  const intact = integrity.length === 1 && integrity[0] === 'ok';
+  console.log(`\n  integrity_check: ${intact ? 'ok' : integrity.join('; ')}`);
+  if (!intact) bad++;
+
+  const tables = new Set(
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
+  );
+  const orderTable = tables.has('ORDERS');
+  console.log(`  tables present   : ${[...tables].sort().join(', ') || '(none)'}`);
+  if (!orderTable) {
+    console.error('\n  That file has no ORDERS table. It is not an orders database.\n');
+    process.exit(1);
+  }
+
+  /*
+   * A snapshot can be older than the schema. An early backup has no delivered_at,
+   * and a checker that threw on that would refuse to report on a perfectly good
+   * old copy - so a column that is not there is reported as absent, not queried.
+   */
+  const columns = new Set(db.prepare('PRAGMA table_info(ORDERS)').all().map((c) => c.name));
+  const orders = db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n;
+  const lines = tables.has('ORDER_ITEMS')
+    ? db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n
+    : null;
+  const delivered = columns.has('delivered_at')
+    ? db.prepare('SELECT COUNT(*) AS n FROM ORDERS WHERE delivered_at IS NOT NULL').get().n
+    : 'delivered_at column absent (snapshot predates it)';
+  const items = tables.has('MENU_ITEMS')
+    ? db.prepare('SELECT COUNT(*) AS n FROM MENU_ITEMS').get().n
+    : null;
+  const newest = db.prepare('SELECT MAX(created_at) AS t FROM ORDERS').get().t;
+
+  console.log(`  orders          : ${orders}`);
+  console.log(`  order lines     : ${lines ?? 'ORDER_ITEMS absent'}`);
+  console.log(`  with delivered_at: ${delivered}`);
+  console.log(`  menu items      : ${items ?? 'MENU_ITEMS absent'}`);
+  console.log(`  newest order    : ${newest ?? '(none)'}`);
+
+  /*
+   * A -wal beside the copy is the sign the copy was made by copying files rather
+   * than by VACUUM INTO. Such a copy can be missing committed rows, and its -wal
+   * is the only place they exist - so it is only intact if that -wal comes with
+   * it, which is exactly the assumption this script exists to stop anyone making.
+   */
+  for (const suffix of ['-wal', '-shm']) {
+    if (existsSync(file + suffix)) {
+      console.log(`\n  Note: ${file.split(/[\\/]/).pop()}${suffix} sits beside the copy.`);
+      console.log('  That means it was copied file-by-file rather than written by VACUUM INTO,');
+      console.log('  so some committed rows may live only in that log. Copy the log too, or');
+      console.log('  re-take the snapshot with `npm run backup`.');
+    }
+  }
+
+  if (orders === 0) {
+    console.error('\n  The copy contains no orders. A snapshot with nothing in it is what a');
+    console.error('  failed backup looks like from the outside - do not rely on this one.\n');
+    bad++;
+  }
+
+  console.log(bad ? `\n  ${bad} problem(s) found.\n` : '\n  The backup opens and reads.\n');
+} catch (err) {
+  console.error(`\n  Could not open the copy: ${err.message}\n`);
+  bad++;
+} finally {
+  db?.close();
+}
+
+process.exit(bad ? 1 : 0);

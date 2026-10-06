@@ -11,9 +11,12 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "reseed": "node scripts/reseed.js",
+    "backup": "node scripts/backup.js",
+    "restore-check": "node scripts/restore-check.js",
     "lint:data": "node scripts/lint-data.js",
     "check:deps": "node scripts/check-deps.js",
-    "test": "node scripts/check-deps.js && node scripts/verify-qr.js && node scripts/lint-data.js",
+    "test": "node scripts/check-deps.js && node scripts/check-order-ids.js && node scripts/verify-qr.js && node scripts/lint-data.js",
+    "test:order-ids": "node scripts/check-order-ids.js",
     "test:qr": "node scripts/verify-qr.js",
     "test:e2e": "node scripts/e2e.js",
     "set-password": "node scripts/set-password.js"

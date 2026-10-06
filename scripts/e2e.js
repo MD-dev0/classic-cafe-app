@@ -4,19 +4,45 @@
  *   node scripts/e2e.js            (defaults to http://localhost:3100)
  *   BASE=http://localhost:3000 node scripts/e2e.js
  *
+ * STAFF_PASSWORD must be set; there is no default. The run stops with a message
+ * and a non-zero exit if it is not.
+ *
  * Covers the brief end to end: a QR link carrying a table number, the menu, an
  * order, the confirmation payload, staff sign-in, the one-tap status progression,
  * and the guards around it (unknown table, sold-out item, empty order, and the
  * staff endpoints refusing an unauthenticated caller).
  */
-const BASE = process.env.BASE ?? 'http://localhost:3100';
-const USER = 'headwaiter';
-const PASS = process.env.STAFF_PASSWORD ?? 'gara1948';
-
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from '../src/config.js';
+
+const BASE = process.env.BASE ?? 'http://localhost:3100';
+const USER = 'headwaiter';
+
+/*
+ * The staff password is read from the environment and there is NO default.
+ *
+ * A fallback would mean a run that silently signs in against the demo venue's
+ * published password, and - worse - a run that passes on one machine and fails on
+ * another for a reason that has nothing to do with what is being tested. A missing
+ * password is a setup mistake, so it stops the run before it touches anything,
+ * says what to do, and exits non-zero. The value is never echoed, so this line
+ * cannot put a real password into a log or a CI transcript.
+ */
+const PASS = process.env.STAFF_PASSWORD;
+if (!PASS) {
+  console.error(
+    '\n  STAFF_PASSWORD is not set, so the staff checks cannot run.\n' +
+    '  Set it to the staff password in data/config.json, start the server with the\n' +
+    '  same value, and run this again:\n\n' +
+    "    $env:STAFF_PASSWORD = '<the staff password>'; node scripts/e2e.js\n\n" +
+    "  (PowerShell syntax above; in bash: STAFF_PASSWORD='<password>' npm run test:e2e)\n" +
+    '  There is no default password on purpose: a silent fallback would sign in as\n' +
+    '  the demo venue without saying so.\n'
+  );
+  process.exit(1);
+}
 
 let pass = 0;
 let fail = 0;
@@ -1356,9 +1382,21 @@ let histFixture = null;
   const redelivered = readRow(histFixture);
   check('delivering it again does NOT restamp delivered_at', redelivered?.delivered_at === firstStamp,
     `${redelivered?.delivered_at} vs ${firstStamp}`);
-  check('  ...so the first delivery time is the one kept',
-    redelivered?.delivered_at === firstStamp && redelivered?.delivered_at === stamped?.delivered_at,
-    `${redelivered?.delivered_at} vs first ${firstStamp} / original ${stamped?.delivered_at}`);
+  /*
+   * `firstStamp` IS `stamped.delivered_at` (it was assigned from it a few lines
+   * above), so the check this replaces asserted the identical comparison a second
+   * time and added nothing. What is worth saying here is the part that is not a
+   * repeat: the re-delivery really was a transition - updated_at moved on - and
+   * delivered_at did not, read back from the database rather than from the copy
+   * captured at the time.
+   */
+  const reread = readRow(histFixture);
+  check('  ...so the first delivery time is the one kept, read back from the database',
+    reread?.delivered_at === firstStamp && reread?.delivered_at === stamped?.delivered_at,
+    `${reread?.delivered_at} vs first ${firstStamp}`);
+  check('  ...even though the re-delivery was a real transition, so updated_at moved on',
+    reread?.status === 'delivered' && reread?.updated_at !== firstStamp,
+    `status ${reread?.status}, updated_at ${reread?.updated_at}`);
 
   /*
    * History membership is by event, not by current status. An order stepped back to
