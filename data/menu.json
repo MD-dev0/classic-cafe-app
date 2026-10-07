@@ -216,7 +216,7 @@
       },
       "price": 250,
       "available": true,
-      "photoNote": "Whole Sudan Full exactly as it comes out of the kitchen, on its own plate or tray, nothing added for the camera. Serve in the vessel the kitchen already uses. Shoot from about 35-45 degrees above table level - low enough to read the plate as an object with height, not a flat lay. Frame the plate plus only the components that are genuinely part of the dish, filling roughly three quarters of the 4:3 frame, and keep the rim clear of all four edges. At 64px what has to survive is the plate outline and the contrast between its components, so nothing small and scattered. Neutral table surface, same one as the rest of the batch. Soft controlled daylight from one side, same angle and same white balance as every other dish in the set. Out of frame: hands, other dishes, cutlery clutter, menus, signage, and no text or watermark anywhere in the image."
+      "photo": "/assets/photos/sudan-full-v1.webp"
     },
     {
       "id": 7,
@@ -412,7 +412,7 @@
       },
       "price": 200,
       "available": true,
-      "photoNote": "The bowl as it is served, filled to the level the kitchen serves it, in the bowl the kitchen already uses. Shoot 30-40 degrees above the table, just high enough to read the surface texture and just low enough that the bowl still reads as a vessel with sides. Frame the bowl alone, filling roughly two thirds of the 4:3 frame with clear surface visible around it, and keep the rim inside the crop. At 64px the thing that must read is the bowl shape and the even surface with its slight sheen - so the surface must be smooth in the frame, not broken up by a garnish or a drizzle that will be cropped away. Neutral surface, identical to the rest of the batch. Soft controlled daylight from the same side, same intensity, same white balance as every other dish. Out of frame: hands, other dishes, cutlery clutter, menus, signage, and no text, logo or watermark in the photograph."
+      "photo": "/assets/photos/shiro-v1.webp"
     },
     {
       "id": 22,
@@ -738,7 +738,7 @@
       },
       "price": 943,
       "available": true,
-      "photoNote": "The pizza as it leaves the kitchen, whole, on the board or plate it is served on, at the size a guest receives. Shoot 40-50 degrees above the table - enough to show the topping surface and the rim of the base, not enough to become a flat lay. Frame the whole pizza with an even margin of surface on all four sides, filling about three quarters of the 4:3 frame, and keep the outer edge of the base well inside the crop so nothing important is clipped. At 64px what must read is the round base with its rim and the contrast of the topping against it, so the silhouette and the two-tone read have to be legible at thumbnail size. Neutral table surface, same as the rest of the batch, shot at the same camera distance as the other pizzas in the set so they sit together on the menu. Soft controlled daylight, no hard shadow across the plate and no flash, same white balance as every other dish. Out of frame: hands, a server lifting a slice, cutlery, menus, other dishes, and no text, logo or watermark in the photograph."
+      "photo": "/assets/photos/chef-style-pizza-v1.webp"
     },
     {
       "id": 47,
@@ -778,7 +778,7 @@
       },
       "price": 750,
       "available": true,
-      "photoNote": "The pizza as it leaves the kitchen, whole, on the board or plate it is served on, at the size a guest receives. Shoot 40-50 degrees above the table - enough to show the topping surface and the rim of the base, not enough to become a flat lay. Frame the whole pizza with an even margin of surface on all four sides, filling about three quarters of the 4:3 frame, and keep the outer edge of the base well inside the crop so nothing important is clipped. At 64px what must read is the round base with its rim and the contrast of the topping against it, so the silhouette and the two-tone read have to be legible at thumbnail size. Neutral table surface, same as the rest of the batch, and shot at the same camera distance and the same angle as the Chef Style Pizza in this set so the two read as one photograph of the same thing. Soft controlled daylight, no hard shadow across the plate and no flash, same white balance as every other dish. Out of frame: hands, a server lifting a slice, cutlery, menus, other dishes, and no text, logo or watermark in the photograph."
+      "photo": "/assets/photos/chicken-pizza-v1.webp"
     },
     {
       "id": 50,
@@ -1065,7 +1065,7 @@
       },
       "price": 900,
       "available": true,
-      "photoNote": "The burger as served, assembled and complete, in the state it is handed over - not opened up, not cut, not held. Shoot at about 30-40 degrees above the table, high enough to show the top of the bun and the two stacked layers and their height, low enough that the stack still reads as vertical and not as a top-down circle. Frame the whole burger including the full height of the top bun, filling about three quarters of the 4:3 frame with equal surface margin around it and nothing touching an edge. At 64px what must read is the stacked silhouette and the two-layer height - the reason it says Double - so the height must be legible in a thumbnail and the bun must not be cropped. Neutral table surface, same as the rest of the batch, same camera distance as every other dish in the set. Soft controlled daylight from one side with the light raking enough to show the surface of the bun without blowing out highlights, no flash, same white balance as every other dish. Out of frame: hands, a bite taken out, cutlery, fries or sides, menus, signage, packaging, and no text, logo or watermark in the photograph."
+      "photo": "/assets/photos/double-burger-v1.webp"
     },
     {
       "id": 72,
@@ -1170,7 +1170,7 @@
       },
       "price": 2300,
       "available": true,
-      "photoNote": "The whole roasted chicken as it is served, complete and intact on the serving plate - the whole bird is the dish, so nothing is removed and nothing is carved for the camera. Shoot 35-45 degrees above the table so the full outline of the bird reads and the roasted surface catches light without the shot becoming a flat lay. Frame the bird and its plate with even margin on all four sides, filling about three quarters of the 4:3 frame, and keep the tips of the limbs and the plate edge inside the crop. At 64px what must read is the silhouette of a whole roasted bird and the colour of the roasted skin - the size and completeness is the whole identity, so the entire bird must fit inside the frame with nothing cut off. Neutral table surface, same as the rest of the batch, same camera distance as every other dish in the set so it does not read as a different menu. Soft controlled daylight from one side, no flash and no glossy artificial lighting, same white balance as every other dish. Out of frame: hands, a carving knife or board, cutlery, other dishes, menus, signage, and no text, logo or watermark in the photograph."
+      "photo": "/assets/photos/whole-chicken-roasted-v1.webp"
     },
     {
       "id": 80,
@@ -1561,7 +1561,7 @@
       },
       "price": 300,
       "available": true,
-      "photoNote": "A single glass of orange juice as it is poured and served, in the glass the venue already uses, filled to the level it is normally served. Shoot level with the middle of the glass, or at most 10-15 degrees above it, so the glass reads as a glass with height and clear liquid in it rather than as a flat circle. Frame the whole glass from base to rim with even surface margin around it, filling about three quarters of the 4:3 frame height, and keep both the base and the rim inside the crop. At 64px what must read is the tall glass shape and the colour and clarity of the liquid, so the glass must be recognisably a drink and the colour must not wash out to pale yellow in shadow. Neutral surface, same as the rest of the batch, same camera distance as every other dish in the set. Soft controlled daylight from one side with a readable highlight down the glass and light transmitted through the liquid, no hard backlight, no flash, same white balance as every other dish so the orange reads true. Out of frame: a second glass, the fruit it came from, straw or garnish, hands, other dishes, menus, signage, and no text, logo or watermark in the photograph."
+      "photo": "/assets/photos/orange-juice-v1.webp"
     },
     {
       "id": 110,
@@ -2121,7 +2121,7 @@
       },
       "price": 400,
       "available": true,
-      "photoNote": "The mini torta cake at its real served portion size - the whole point is that it is a small individual cake, so do not substitute a full-size cake or scale it up for the camera. Shoot at 30-45 degrees above the table, high enough to show the cut face if it is served cut, low enough to keep the cake's height and layers readable. Frame the cake on its plate or board with even surface margin on all four sides, filling about two thirds of the 4:3 frame, and keep the plate and every edge of the cake inside the crop. At 64px what must read is a small round individual cake and the contrast between its layers and its surface, so the whole cake has to fit and the silhouette has to be clean at thumbnail size. Neutral surface, same as the rest of the batch, same camera distance as every other dish in the set. Soft controlled daylight from one side with light raking across the surface so the layers read without a blown highlight, no flash, same white balance as every other dish. Out of frame: hands, a fork, a slice already lifted, a full-size cake beside it for comparison, other desserts, menus, signage, and no text, logo or watermark in the photograph."
+      "photo": "/assets/photos/mini-torta-cake-v1.webp"
     },
     {
       "id": 153,
