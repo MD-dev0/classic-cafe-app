@@ -428,10 +428,14 @@ public/
 data/
   config.json             THE BRAND FILE
   menu.json               THE MENU
+  QUESTIONS-for-owner.txt the venue's open decisions (11 numbered questions)
 fonts/                    self-hosted woff2, served from /fonts
 scripts/
-  e2e.js                  the full gate over real HTTP
+  e2e.js                  the full gate over real HTTP (needs STAFF_PASSWORD)
   verify-qr.js            proves the QR encoder against a reference
+  check-order-ids.js      proves ticket numbering past GH-9999
+  backup.js               a consistent copy of the database, server running
+  restore-check.js        opens a backup and counts the orders in it
   lint-data.js            copy, translations, prices, photos, fonts, hosts
   check-deps.js           proves there are no runtime dependencies
   reseed.js               reload the menu
@@ -448,7 +452,7 @@ The three tables from the brief, unchanged:
 MENU_ITEMS (id, category, name, description, price, image_url, available,
             photo_note, retired, sold_out)
 ORDERS     (id, table_or_room, status, created_at, updated_at,
-            note, guest_language, wait_minutes)
+            note, guest_language, wait_minutes, delivered_at)
 ORDER_ITEMS(order_id, menu_item_id, quantity)
 VENUE_SETTINGS (key, value)
 ```
@@ -468,8 +472,19 @@ while keeping its row, so a past order can still say what it actually was.
 
 `VENUE_SETTINGS` is a key/value table for facts about the venue right now rather
 than about an order: `ordering_paused` and `chime` today. Translations and
-category names live in side tables. There is **no `delivered_at` column**, which
-is why "Served today" shows a clock rather than a duration.
+category names live in side tables.
+
+`ORDERS` also carries **`delivered_at`** — nullable, no default, added by
+`ALTER TABLE` so an existing database is not rebuilt and every pre-existing row
+reads back `NULL` honestly rather than a delivery time invented from
+`updated_at`. It is written **once**, on the transition into `delivered`, and
+never overwritten or cleared; stepping a delivered order backwards does not
+undeliver the food. `updated_at` keeps its own meaning (last modification) and is
+re-stamped on every write including a step back, so nothing may display it as a
+delivery time. "Served today" and `/staff/history` both read `delivered_at`, which
+is why both can show a duration — and the history list is by event
+(`delivered_at IS NOT NULL`), not by current status, so an order that was
+delivered and then stepped back to `ready` is still in the venue's record.
 
 There is a real migration rather than `CREATE TABLE IF NOT EXISTS` alone, because
 that will not add a column to a table that already exists. On first boot after an
@@ -485,33 +500,51 @@ than a UUID. The `GH` prefix comes from `service.ticketPrefix` in
 `data/config.json`; a venue with a different name gets its own initials with no
 code change.
 
+The next reference is chosen from the **highest number already used, compared as
+a number** — not by sorting the ids as text. Padded ids stop sorting correctly
+the moment the number outgrows the padding: as strings, `GH-9999` still sorts
+above `GH-10000` because `'9' > '1'`, so a text-ordered query hands back
+`GH-9999` at ticket 10000 and the venue reissues a reference it has already
+used. `scripts/check-order-ids.js` pins the sequence past that boundary
+(`GH-9999 → GH-10000 → GH-10001`) on a throwaway database, so it costs the
+venue nothing to run.
+
 ---
 
 ## Testing
 
 ```
-npm test            # the offline gate: zero-dep check + QR encoder + data lint
-                    # (no server needed). Exits non-zero on any failure.
+npm test            # the offline gate: zero-dep check + ticket numbering +
+                    # QR encoder + data lint (no server needed).
+                    # Exits non-zero on any failure.
 npm run test:qr     # the encoder alone, against a reference implementation
+npm run test:order-ids  # the numbering alone, past GH-9999
 npm run lint:data   # data/ copy, translations, prices, photos, fonts, hosts
 npm run check:deps  # proves the app imports nothing outside node:
-npm run test:e2e    # the full gate over real HTTP (server must be running)
+npm run test:e2e    # the full gate over real HTTP (server must be running,
+                    # and STAFF_PASSWORD must be set - see below)
+npm run backup           # a consistent copy of the database, server running
+npm run restore-check    # open the newest backup and count the orders in it
 ```
 
-**The structure of the gate.** `npm test` is three read-only scripts in sequence
+**The structure of the gate.** `npm test` is four read-only scripts in sequence
 and needs no server:
 
 1. `check-deps.js` walks every source file outside `node_modules` and fails on
    any import that is not a `node:` builtin. It allows exactly one specifier,
-   `qrcode`, and only in the test path.
-2. `verify-qr.js` generates every code the venue's own `config.locations`
+   `qrcode`, and only in the test path. It currently scans **23 source files**.
+2. `check-order-ids.js` proves ticket numbering past the four-digit padding, on a
+   throwaway database in the system temp directory. It creates its own `ORDERS`
+   table, so it writes no row into the venue's real history and depends on none of
+   it.
+3. `verify-qr.js` generates every code the venue's own `config.locations`
    describes (currently 10 tables + 10 rooms = 20), then checks the hand-rolled
    encoder two independent ways: module-for-module against the `qrcode`
    reference with the mask pinned, and a full round-trip that de-interleaves the
    blocks, confirms every Reed–Solomon syndrome is zero and parses the payload
    back. It currently reports 125 symbols round-tripped, 69 matched
    module-for-module, 59 skipped as not comparable, **0 failed**.
-3. `lint-data.js` walks `config.copy` and `config.brand` demanding every string
+4. `lint-data.js` walks `config.copy` and `config.brand` demanding every string
    in all four languages, rejects repeated words, stray middle dots, emoji and
    empty interface strings; then checks item names, prices, categories,
    photographs, the four-language language policy, location ids, `qr.baseUrl`
@@ -527,10 +560,36 @@ written into the test, so the suite follows the venue's own menu instead of
 asserting a number that has to be rewritten each time the menu changes.
 
 It points at `http://localhost:3100` by default; set `BASE` for another port.
-**Set `STAFF_PASSWORD`** — the script still falls back to a hardcoded default,
-which is the one piece of test tooling that assumes this demo venue.
 
-Last full run: **210 checks, exit code 0.**
+**`STAFF_PASSWORD` is required and there is no default.** If it is unset the
+script prints what to do and exits non-zero before it touches anything. The
+previous hardcoded fallback is gone: it would sign in against this demo venue's
+published password without saying so, and it made a run pass or fail for reasons
+that had nothing to do with what was being tested.
+
+On 2026-10-06 the owner ran `npm.cmd run test:e2e` after Slice A (commit
+`34481eb`): **all 316 checks passed.**
+
+### Backups
+
+`npm run backup` writes a consistent copy of the database into a new
+`data-backup-<timestamp>/` while the server keeps running, using `VACUUM INTO`.
+That matters because the database is in WAL mode: a plain file copy of
+`orders.db` taken mid-service is missing whatever the `-wal` still holds, which
+is to say the most recent orders. `VACUUM INTO` reads the database consistently
+itself and lands as a single file, so no `-wal` has to come along for the copy to
+be complete. `config.json` and `menu.json` are copied with it; the live
+`data/.session-secret` deliberately is not.
+
+`npm run restore-check` opens the most recent backup (or one you name), runs
+`PRAGMA integrity_check`, and counts the orders and lines in it. A backup nobody
+has opened is a belief, not a backup — and a snapshot with zero orders is what a
+failed backup looks like from the outside, so that is reported as a problem
+rather than as a clean result. It only ever reads.
+
+The server also folds the write-ahead log back into `orders.db` at boot and on a
+clean `SIGINT`/`SIGTERM`, after in-flight requests have finished, so an orderly
+stop leaves `orders.db` standing alone rather than split across three files.
 
 ### About the QR encoder
 
@@ -575,10 +634,25 @@ and the small stepper beside it steps back, which is enough to fix a mis-tap and
 not enough to delete a record.
 
 Others are simply **not built yet**, and are tracked as unfinished in
-`PROJECT_NOTES.md`: real dish photography, guest cart persistence, per-section
-availability, login rate limiting, and guest-side order tracking. Multiple staff
-roles are also absent — every `staffOnly` route has the same authority and the
-`role` field on an account is decorative today.
+`PROJECT_NOTES.md`: real dish photography, per-section availability, login rate
+limiting, and guest-side order tracking. Multiple staff roles are also absent —
+every `staffOnly` route has the same authority and the `role` field on an account
+is decorative today.
+
+**The guest cart does persist.** It is written to `localStorage` under
+`gara.cart.<location id>` as `{ v: 1, items }` — item ids and quantities only, no
+names, prices or the guest's note, so nothing in storage can go stale or say who
+placed the order. It is restored after the catalogue is built (never before, or
+the prices would come from the wrong menu), an emptied cart is removed rather than
+written as an empty array, and a successful order clears the stored copy inside the
+same `try` that got the 201 — so a refused order keeps everything the guest built.
+A stored cart whose shape or version is not recognised is discarded rather than
+guessed at — a guest handed yesterday's basket quoting yesterday's prices is worse
+than one who loses it. A dish no longer on the menu is dropped from it; a dish
+merely marked sold out is **kept**, because the server refuses the order naming
+the dish rather than subtracting it silently, and the guest removes it themselves.
+A storage failure is swallowed — private mode or a full quota must never lose an
+order the guest can still send.
 
 Staff can already mark a dish sold out, pause ordering for the whole venue, and
 filter the board to one part of the venue. Those switches live in a
