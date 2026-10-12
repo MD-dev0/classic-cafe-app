@@ -8,6 +8,12 @@
    The status colour is load-bearing, not decoration: oxblood for something the
    kitchen has not started, brass for in progress, jade for ready to carry. A
    waiter learns the edge colour of a card rather than reading a label.
+
+   So a card says its status three times over - the tint it sits on, the heavy
+   rule down its left edge, and the colour of the ticket number - and the three
+   figures a waiter calls across a counter (ticket, table, live timer) are the
+   three largest things on it. Every control is at least a 44px target, because
+   this screen is worked one-handed while carrying something.
    ========================================================================== */
 
 .staff { background: var(--chalk-deep); }
@@ -43,7 +49,7 @@
 
 .login__sub {
   margin-top: 4px;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   color: color-mix(in srgb, var(--on-petrol) 72%, transparent);
 }
 
@@ -55,7 +61,7 @@
 
 .login__label {
   display: block;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   margin-bottom: 5px;
   color: color-mix(in srgb, var(--on-petrol) 76%, transparent);
 }
@@ -73,7 +79,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--on-petrol) 30%, transparent);
   background: transparent;
   color: var(--on-petrol);
-  font-size: 1rem;
+  font-size: 1.0625rem;
   border-radius: 0;
 }
 
@@ -126,7 +132,7 @@
   border: 1px solid color-mix(in srgb, var(--oxblood) 60%, transparent);
   background: color-mix(in srgb, var(--oxblood) 26%, transparent);
   border-radius: var(--radius);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   color: color-mix(in srgb, var(--on-petrol) 88%, var(--oxblood));
   text-align: left;
 }
@@ -135,7 +141,7 @@
 
 .login__hint {
   margin-top: 16px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.5;
   color: color-mix(in srgb, var(--on-petrol) 52%, transparent);
 }
@@ -173,12 +179,12 @@
 .shead__venue {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 0.9375rem;
+  font-size: 1rem;
   letter-spacing: -0.01em;
 }
 
 .shead__title {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: color-mix(in srgb, var(--on-petrol) 66%, transparent);
 }
 
@@ -187,13 +193,13 @@
 .shead__clock {
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: var(--brass-light);
 }
 
-/* 66%, not 60%: at 60% this 11px line was 4.29:1 on petrol, which is a large-
+/* 66%, not 60%: at 60% this line was 4.29:1 on petrol, which is a large-
    text figure being used on small text. */
-.shead__who { font-size: 0.6875rem; color: color-mix(in srgb, var(--on-petrol) 66%, transparent); }
+.shead__who { font-size: 0.75rem; color: color-mix(in srgb, var(--on-petrol) 66%, transparent); }
 
 /* ========================== header navigation ======================== */
 
@@ -224,7 +230,7 @@
   height: 34px;
   padding: 0 11px;
   font-family: var(--font-body);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -275,10 +281,17 @@
 }
 
 /* On a touch screen the whole row becomes 44px tall. The language switcher beside
-   it grows with it, so the bar does not end in two different heights. */
+   it grows with it, so the bar does not end in two different heights.
+
+   The switcher is named here rather than left to base.css's 28px because base.css
+   sizes .langbar for a header on the guest menu, and this header is the one that
+   gets read at arm's length behind a pass. The phone rule further down already
+   does this for a narrow window; this is the same target for a tablet at the
+   counter, which is wide enough to miss that rule entirely. */
 @media (pointer: coarse) {
   .navlink { height: 44px; padding: 0 13px; }
   .shead__actions { gap: 0; }
+  .langbar--dark button { min-height: 44px; }
 }
 
 /* The staff language switcher sits on the petrol header, so it inverts. */
@@ -334,11 +347,15 @@
 .tabs button {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 12px 14px 10px;
+  gap: 7px;
+  /* 44px at every width, not only on the narrow one: the tab bar is the one
+     control on this screen that a waiter taps to answer "what is waiting?", and
+     the bar is shown from 900px down, which includes every tablet at the pass. */
+  min-height: 44px;
+  padding: 10px 14px;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   color: var(--ink-soft);
   white-space: nowrap;
   border-bottom: 2px solid transparent;
@@ -347,11 +364,11 @@
 .tabs button[aria-current='true'] { color: var(--petrol); border-bottom-color: var(--brass); }
 
 .tabs .tally {
-  min-width: 19px;
-  padding: 1px 5px;
+  min-width: 20px;
+  padding: 1px 6px;
   border-radius: 9px;
   background: var(--chalk-deep);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--ink);
 }
 
@@ -385,7 +402,7 @@
 .pausebar__note {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: 1.4;
   color: var(--ink);
 }
@@ -397,7 +414,8 @@
   border: 1px solid var(--brass);
   border-radius: var(--radius);
   background: transparent;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
+  font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
 }
@@ -446,7 +464,7 @@
   color: var(--ink-soft);
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
@@ -461,11 +479,11 @@
 }
 
 .placebar .tally {
-  min-width: 18px;
-  padding: 1px 5px;
+  min-width: 19px;
+  padding: 1px 6px;
   border-radius: 9px;
   background: var(--chalk-deep);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--ink);
 }
 
@@ -487,7 +505,7 @@
 .sw {
   display: inline-flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   /* 44px is the touch target, measured on the whole control and not on the
      track, which is the part that looks like the switch. */
   min-height: 44px;
@@ -496,16 +514,20 @@
   color: var(--ink);
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   text-align: left;
   transition: transform var(--toggle) var(--ease);
 }
 
+/* 46x26 rather than 42x24. The switch is the one control on this panel that
+   says something about the whole venue, and at 24px tall it was the smallest
+   thing in a panel a waiter opens one-handed. The corner stays the shared 3px
+   and the knob stays square, so it is still the same object, only bigger. */
 .sw__track {
   position: relative;
   flex-shrink: 0;
-  width: 42px;
-  height: 24px;
+  width: 46px;
+  height: 26px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--paper);
@@ -516,8 +538,8 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 2px;
   /* --ink-mute, not --ink-faint: the knob is the only thing that says which way
      a switch is pointing, and at 2.7:1 on the paper track it did not. */
@@ -529,9 +551,11 @@
 .sw:hover .sw__label { color: var(--petrol); }
 
 /* On. Petrol track, brass knob: the two colours the board already uses to mean
-   "this is the live one", so the pressed state needs no new vocabulary. */
+   "this is the live one", so the pressed state needs no new vocabulary.
+   22px is the knob's travel on the wider track above: 44px of inner track,
+   less the 20px knob and the 2px it keeps off the far end. */
 .sw[aria-pressed='true'] .sw__track { background: var(--petrol); border-color: var(--petrol); }
-.sw[aria-pressed='true'] .sw__knob { transform: translateX(18px); background: var(--brass-light); }
+.sw[aria-pressed='true'] .sw__knob { transform: translateX(22px); background: var(--brass-light); }
 
 .sw__label { transition: color var(--quick) var(--ease); }
 
@@ -555,7 +579,7 @@
 }
 
 .stock__title {
-  font-size: 1.0625rem;
+  font-size: 1.25rem;
   letter-spacing: -0.012em;
   color: var(--ink);
 }
@@ -564,7 +588,7 @@
   min-height: 44px;
   padding: 0 4px;
   color: var(--ink-soft);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
 }
@@ -581,7 +605,7 @@
 .stock__note {
   max-width: 62ch;
   padding: 6px 0 0;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--ink-mute);
 }
@@ -605,20 +629,20 @@
 
 .stock__count {
   margin-top: 8px;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--ink-mute);
 }
 
 .stock__list { padding: 6px 0 40px; }
 
-.stock__none { padding: 18px 0; font-size: 0.8125rem; color: var(--ink-mute); }
+.stock__none { padding: 18px 0; font-size: 0.875rem; color: var(--ink-mute); }
 
 .stock__section { margin-top: 16px; }
 
 .stock__sectionname {
   padding-bottom: 5px;
   border-bottom: 1px solid var(--line);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--ink-soft);
 }
 
@@ -631,8 +655,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  min-height: 52px;
-  padding: 4px 0;
+  min-height: 56px;
+  padding: 6px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
 }
 
@@ -642,21 +666,21 @@
  * It was carrying no type of its own, so all 161 of them rendered as body
  * 16px/400 while the same dish reads 15px/600 in the guest menu and in the
  * cart: the biggest, weakest version of the name on the one screen where a
- * waiter is reading it to find out what to stop selling. 15px/600 puts the
+ * waiter is reading it to find out what to stop selling. 16px/600 puts the
  * three places in step.
  */
 .stock__rowname {
   min-width: 0;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.9375rem;
+  font-size: 1rem;
   line-height: 1.3;
   color: var(--ink);
 }
 
 /* The name the board is in, with the dish's own script under it when it is
    Amharic - the kitchen reads both. 1.5 so the Ethiopic tone marks have room. */
-.stock__rowalt { display: block; font-size: 0.75rem; line-height: 1.5; color: var(--ink-mute); }
+.stock__rowalt { display: block; font-size: 0.8125rem; line-height: 1.5; color: var(--ink-mute); }
 
 .stock__row[data-sold='true'] .stock__rowname { color: var(--ink-mute); }
 
@@ -667,7 +691,19 @@
 
 /* ================================ lanes ============================== */
 
+/*
+ * The board's one readable variant of a tone. Declared here, on the container
+ * both the lane heads and the cards live inside, so the lane title and the
+ * ticket number on a brass card are darkened by the same one rule.
+ *
+ * It is a mix of two tokens rather than a colour of its own, so it follows the
+ * venue's palette: theme.js rewrites --brass and --ink at boot and this follows
+ * them, which is the same reason --tone-on and --card-bg are mixes and aliases
+ * rather than literals. Brass is the only tone light enough to need it.
+ */
 .lanes {
+  --tone-text-brass: color-mix(in srgb, var(--brass) 50%, var(--ink));
+
   display: grid;
   grid-template-columns: 1fr;
   gap: 14px;
@@ -679,6 +715,20 @@
 
 .lane { min-width: 0; }
 
+/*
+ * The in-progress lane, told apart by the same signal the cards use.
+ *
+ * data-lane is written by laneHtml() for every lane, so this keys off the lane's
+ * own identity rather than off a class nobody set: the lane head is the one place
+ * a status word is written out in words, and at brass on --chalk-deep it was
+ * 2.46:1. It reads as the brass lane now and can be read.
+ */
+.lane[data-lane='preparing'] { --tone-ink: var(--tone-text-brass); }
+
+/* The lane head is the status, written out: New / Preparing / Ready, in the
+   lane's own colour, over a rule in that same colour. It is read before any card
+   in the lane is, so it is set large enough to be read at two metres and the
+   rule under it is thick enough to be found in peripheral vision. */
 .lane__head {
   display: flex;
   align-items: baseline;
@@ -686,35 +736,52 @@
   gap: 8px;
   padding-bottom: 7px;
   margin-bottom: 10px;
-  border-bottom: 2px solid var(--tone, var(--line));
+  border-bottom: 3px solid var(--tone, var(--line));
 }
 
 .lane__name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 0.875rem;
+  font-size: 1.125rem;
   letter-spacing: -0.01em;
-  color: var(--tone, var(--ink));
+  color: var(--tone-ink, var(--tone, var(--ink)));
 }
 
-.lane__tally { font-size: 0.75rem; color: var(--ink-mute); }
+.lane__tally { font-size: 0.875rem; font-weight: 600; color: var(--ink-mute); }
 
 .lane__empty {
   padding: 20px 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   color: var(--ink-mute);
 }
 
-.lane__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.lane__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 
 /* =============================== a card ============================== */
 
+/*
+ * The card is the unit of triage, so it is built to be recognised before it is
+ * read. Three things say which lane a card is in, in this order: the ground it
+ * sits on, the heavy rule down its left edge, and the colour of the ticket
+ * number. All three are the lane's own colour, so a waiter learns the colour
+ * rather than the label.
+ *
+ * --card-bg is the lane's own tint from the same token set as everything else.
+ * It is declared here with --tone and --tone-on rather than written as a
+ * background on each status, for the reason those two are declared together: a
+ * tone, its ground and its readable partner are one decision, so a venue that
+ * changes jade in config.json gets all three right through theme.js with no
+ * per-status override left behind to fall out of step.
+ */
 .card {
   position: relative;
-  padding: 12px 13px 12px 15px;
-  background: var(--paper);
+  padding: 13px 14px 13px 17px;
+  background: var(--card-bg, var(--paper));
   border: 1px solid var(--line);
-  border-left: 4px solid var(--tone, var(--brass));
+  /* 6px, not 4px. This edge is the primary status signal and it is the thing
+     seen first from across the pass, so it is the heaviest rule in the product
+     short of the 2px brass. Still a flat edge, no shadow, no gradient. */
+  border-left: 6px solid var(--tone, var(--brass));
   border-radius: var(--radius);
 }
 
@@ -728,10 +795,23 @@
  * the pair here means a venue that darkens or lightens jade in config.json
  * gets both halves right through theme.js, with no per-card override to
  * remember and nothing hard-coded to fall out of date.
+ *
+ * The three grounds are the three tints, not three new colours: --ink on
+ * --oxblood-tint is 14.1:1, on --brass-tint 14.5:1 and on --jade-tint 13.6:1,
+ * so every line of body text on a card stays at full contrast whichever lane it
+ * is in.
+ *
+ * --tone-ink is the third pair member: the tone as it is allowed to be TEXT.
+ * Brass cannot do that job - it is 2.5:1 as a ticket number on --brass-tint -
+ * so on the one lane whose colour is too light, the text is the tone mixed half
+ * way to --ink. Still brass, still obviously the in-progress colour, and 6.1:1.
+ * Oxblood and jade pass as they are and are passed through untouched, because a
+ * colour that does not need fixing should not be adjusted to match one that did.
+ * The edge, the ground and the button keep the true --brass on all three.
  */
-.card--new { --tone: var(--oxblood); --tone-on: var(--on-oxblood); }
-.card--preparing { --tone: var(--brass); --tone-on: var(--on-brass); }
-.card--ready { --tone: var(--jade); --tone-on: var(--on-jade); background: var(--jade-tint); }
+.card--new { --tone: var(--oxblood); --tone-on: var(--on-oxblood); --card-bg: var(--oxblood-tint); --tone-ink: var(--oxblood); }
+.card--preparing { --tone: var(--brass); --tone-on: var(--on-brass); --card-bg: var(--brass-tint); --tone-ink: var(--tone-text-brass); }
+.card--ready { --tone: var(--jade); --tone-on: var(--on-jade); --card-bg: var(--jade-tint); --tone-ink: var(--jade); }
 
 .card__top {
   display: flex;
@@ -740,25 +820,49 @@
   gap: 10px;
 }
 
+/*
+ * The ticket number. 24px, the largest figure on the card.
+ *
+ * It is the one string a waiter reads out loud to a guest and the one string
+ * that has to be matched to a spoken number from across a counter, so it is set
+ * at the size of a price on a menu rather than the size of a reference in a
+ * table. Its colour is the lane's, so the number itself carries the status -
+ * via --tone-ink, which is the readable form of that tone and the reason a brass
+ * ticket is dark brass rather than an unreadable one.
+ */
 .card__ref {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.0625rem;
+  font-size: 1.5rem;
+  line-height: 1.15;
   letter-spacing: 0.005em;
-  color: var(--tone, var(--ink));
+  color: var(--tone-ink, var(--tone, var(--ink)));
 }
 
 .card__where { text-align: right; }
 
+/* The table or room, second only to the ticket. This is the other half of what is
+   called out, so it is 18px rather than metadata size. */
 .card__place {
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: 1.125rem;
+  line-height: 1.2;
   color: var(--ink);
 }
 
+/*
+ * The live timer, 13px and 600.
+ *
+ * It was 11px regular, which is the smallest thing on the card and the thing a
+ * waiter looks at most: how long has this been sitting. It now sits a clear step
+ * below the place name and above the caption that explains it, and the caption
+ * stays the quietest text in the corner, because the figure is the fact and the
+ * words are only telling you which clock it is.
+ */
 .card__age {
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--ink-mute);
 }
 
@@ -768,49 +872,59 @@
  * Both classes are written by cardHtml() and neither had a rule, so they were
  * rendering at the body's 16px - the caption "since sent" was larger than the
  * 11px number it was captioning, and a delivered card's clock time was the
- * biggest thing in the corner. Set beside .card__age, at the same size and tone,
- * so the two read as one line of metadata.
+ * biggest thing in the corner. Set beside .card__age, a step quieter and a step
+ * larger than it was, so the two read as one line of metadata.
  */
-.card__since { font-size: 0.6875rem; color: var(--ink-mute); }
+.card__since { font-size: 0.75rem; color: var(--ink-mute); }
 
 /* A delivered time is a recorded fact rather than a running clock, so it carries
    a little more weight than the live figure beside it. */
 .card__age--done { font-weight: 600; }
 
-.card--late .card__age { color: var(--oxblood); font-weight: 700; }
+/* Late is the one thing on a card that has to interrupt: a waiter needs to find
+   it among twenty without reading any of them, so it is the largest figure in
+   the corner and the loudest colour in the palette. */
+.card--late .card__age {
+  color: var(--oxblood);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
 
+/* The lines that are read out to the kitchen. 15px rather than 13px, and the
+   rows are given room to breathe so a quantity and a dish name are one glance. */
 .card__items {
   list-style: none;
-  margin: 9px 0 0;
-  padding: 8px 0 0;
+  margin: 10px 0 0;
+  padding: 9px 0 0;
   border-top: 1px solid var(--line);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
 }
 
 .card__items li {
   display: flex;
-  gap: 8px;
-  padding: 2px 0;
+  gap: 9px;
+  padding: 3px 0;
   color: var(--ink-soft);
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 .card__items .q {
   flex-shrink: 0;
-  min-width: 20px;
+  min-width: 22px;
   font-family: var(--font-display);
   font-weight: 700;
+  font-size: 1.0625rem;
   color: var(--ink);
 }
 
 .card__note {
-  margin-top: 9px;
-  padding: 7px 9px;
+  margin-top: 10px;
+  padding: 8px 10px;
   background: var(--brass-tint);
-  border-left: 2px solid var(--brass);
+  border-left: 3px solid var(--brass);
   border-radius: 0 2px 2px 0;
-  font-size: 0.75rem;
-  line-height: 1.4;
+  font-size: 0.8125rem;
+  line-height: 1.45;
   color: var(--ink);
 }
 
@@ -818,35 +932,44 @@
 
 .card__foot {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
-  margin-top: 11px;
+  margin-top: 12px;
 }
 
+/*
+ * The advance control is the tap this whole screen exists for, so it is the
+ * largest piece of type on the card and 48px tall - a step above the 44px floor,
+ * because it is pressed dozens of times an hour and always one-handed.
+ */
 .card__advance {
   flex: 1;
-  min-height: 44px;
+  min-height: 48px;
+  padding: 0 12px;
   border: 1px solid var(--tone, var(--petrol));
   border-radius: var(--radius);
   background: var(--tone, var(--petrol));
   color: var(--tone-on, var(--on-petrol));
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   transition: filter var(--quick) var(--ease);
 }
 
 .card__advance:hover { filter: brightness(1.12); }
 
 /* The icon is inline SVG, so the box no longer has to reserve a line of text
-   for a glyph. inline-flex puts it on the button's centre. */
+   for a glyph. inline-flex puts it on the button's centre.
+   44x44 rather than 40x44: this is a target like every other one, and it sits
+   beside the advance control a thumb is already aimed at, so a near-miss is
+   worse here than anywhere else on the card. */
 .card__back {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 44px;
+  width: 44px;
+  min-height: 44px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   color: var(--ink-soft);
@@ -855,12 +978,14 @@
 .card__back:hover { border-color: var(--ink-faint); color: var(--ink); }
 
 /* One attention moment: a card that has just arrived. It is used once per order,
-   never as a general hover effect. */
+   never as a general hover effect. The colour-only longhand, and it lands on the
+   card's own ground rather than on --paper, so a card that arrives in any lane
+   settles into that lane instead of flashing cream and then changing colour. */
 .card[data-fresh] { animation: arrive 1100ms var(--ease) 1; }
 
 @keyframes arrive {
-  0% { background: color-mix(in srgb, var(--oxblood) 26%, var(--paper)); }
-  100% { background: var(--paper); }
+  0% { background-color: color-mix(in srgb, var(--oxblood) 26%, var(--paper)); }
+  100% { background-color: var(--card-bg, var(--paper)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -878,7 +1003,7 @@
 .served__title {
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   color: var(--ink-mute);
   padding-bottom: 7px;
   border-bottom: 1px solid var(--line);
@@ -888,22 +1013,26 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 
 .served__list li {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 0;
+  padding: 9px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
   color: var(--ink-mute);
 }
 
+/* The ticket again, at ticket size. It is what somebody scans back through when
+   a guest asks whether their table has been served, so it is the largest thing in
+   the row and the only part of it in full ink. */
 .served__list .ref {
   font-family: var(--font-display);
-  font-weight: 600;
-  color: var(--ink-soft);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  color: var(--ink);
 }
 
 /* ============================ responsive ============================= */
@@ -940,7 +1069,7 @@
 }
 
 @media (min-width: 1200px) {
-  .card__items { font-size: 0.875rem; }
+  .card__items { font-size: 1rem; }
 }
 
 /* =============================== phone ================================ */
@@ -1060,13 +1189,8 @@
     padding: 0;
   }
 
-  .tabs button {
-    /* Same 44px target the controls above it has, and a little more padding to
-       breathe because there is now twice the room per control. */
-    min-height: 44px;
-    padding: 10px 14px;
-  }
-
+  /* The tab button keeps the 44px target and the padding it has at every other
+     width; there is twice the room per control here, so it needs nothing added. */
   /* ---------------------------- place filter -------------------------- */
 
   /*
@@ -1082,7 +1206,10 @@
 
   .lanes { gap: 12px; padding: 12px var(--gutter) 40px; }
 
-  .card { padding: 11px 12px 11px 14px; }
+  /* The left padding grows with the 6px status edge rather than sitting at 14px:
+     the figure beside it is the lane colour, and the text should start where
+     that figure ends on every width. */
+  .card { padding: 12px 12px 12px 16px; }
 
   /*
    * The ticket and the place stay on one line and stay the loudest thing on the
@@ -1093,18 +1220,14 @@
   .card__where { text-align: right; margin-left: auto; }
   .card__ref { white-space: nowrap; }
 
-  /* Item lines are the part a waiter actually reads out, so they get the larger
-     of the two sizes rather than the smaller. */
-  .card__items { font-size: 0.875rem; }
-  .card__items li { padding: 3px 0; }
-
   /*
    * The two foot controls. The advance button carries the next status in the
    * venue's own words, which in Amharic is a long phrase, so its label is allowed
-   * to break rather than be cut off - the button grows to two lines instead.
+   * to break rather than be cut off - the button grows to two lines instead, and
+   * min-height is a floor rather than a height, so it grows past 48px rather than
+   * clipping. Its 44px sibling beside it is already at 44 at every width.
    */
   .card__advance { min-width: 0; padding: 0 10px; white-space: normal; line-height: 1.25; }
-  .card__back { width: 44px; }
 
   /* A served row is a place, a count and two figures; it wraps rather than
      squeezing any of them. */

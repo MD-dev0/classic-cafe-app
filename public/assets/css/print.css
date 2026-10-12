@@ -26,8 +26,8 @@
 .pv__id { display: flex; align-items: center; gap: 11px; }
 .pv__mark { display: flex; }
 .pv__mark .logo { height: 28px; width: auto; }
-.pv__venue { font-family: var(--font-display); font-weight: 700; font-size: 0.9375rem; }
-.pv__sub { font-size: 0.6875rem; color: color-mix(in srgb, var(--on-petrol) 66%, transparent); }
+.pv__venue { font-family: var(--font-display); font-weight: 700; font-size: 1.0625rem; }
+.pv__sub { font-size: 0.75rem; color: color-mix(in srgb, var(--on-petrol) 66%, transparent); }
 
 /* =============================== sign in ============================== */
 
@@ -38,7 +38,7 @@
   text-align: center;
 }
 
-.signin__text { font-size: 0.875rem; color: var(--ink-soft); line-height: 1.5; }
+.signin__text { font-size: 1rem; color: var(--ink-soft); line-height: 1.5; }
 
 /* Username above password above the button, stacked. The sign-in form was one
    input and a button side by side; with two fields that would put a 6-character
@@ -57,7 +57,7 @@
 }
 
 .signin__form input:focus { border-color: var(--petrol); outline: none; }
-.signin__err { margin-top: 12px; font-size: 0.8125rem; color: var(--oxblood); }
+.signin__err { margin-top: 12px; font-size: 0.875rem; color: var(--oxblood); }
 
 /* ================================ sheet =============================== */
 
@@ -73,19 +73,22 @@
   border-bottom: 2px solid var(--brass);
 }
 
-.pv__head h1 { font-size: 1.5rem; color: var(--petrol); }
-.pv__head p { margin-top: 4px; font-size: 0.8125rem; color: var(--ink-soft); }
+/* The sheet header is read before anything is cut, so it is set at the size of a
+   document title rather than a card heading. */
+.pv__head h1 { font-size: 1.875rem; color: var(--petrol); }
+.pv__head p { margin-top: 6px; font-size: 0.9375rem; color: var(--ink-soft); }
 
 /* The address every card on the sheet points at. Set in the display face and
    given the brass rule above it, because it is the line that has to be right
-   before anything is cut. */
+   before anything is cut - so it is set at a size that can be read off a sheet
+   of paper at arm's length rather than one that has to be brought close. */
 .pv__base {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.75rem;
+  font-size: 0.9375rem;
   color: var(--petrol);
   word-break: break-all;
 }
@@ -100,7 +103,7 @@
   border-left: 4px solid var(--oxblood);
   border-radius: var(--radius);
   background: var(--oxblood-tint);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   line-height: 1.5;
   color: var(--ink);
 }
@@ -127,29 +130,41 @@
   page-break-inside: avoid;
 }
 
+/*
+ * The table name is the one thing on a card that is read by a person, by a
+ * waiter carrying plates, and it is the thing that says which table the code
+ * belongs to. So it is the largest thing on the card by a wide margin - 18px,
+ * half again the size it was - and it is the only element here allowed to grow
+ * to two lines rather than shrink to fit.
+ */
 .qcard__name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 0.9375rem;
+  font-size: 1.125rem;
+  line-height: 1.25;
+  overflow-wrap: break-word;
   color: var(--petrol);
 }
 
-.qcard__alt { display: block; font-size: 0.75rem; color: var(--ink-soft); }
+.qcard__alt { display: block; font-size: 0.8125rem; color: var(--ink-soft); }
 
-.qcard__meta { font-size: 0.6875rem; color: var(--ink-faint); margin-top: 1px; }
+.qcard__meta { font-size: 0.75rem; color: var(--ink-soft); margin-top: 2px; }
 
 .qcard__qr {
   width: 148px;
   height: 148px;
-  margin: 12px 0 10px;
+  margin: 14px 0 10px;
   display: block;
 }
 
+/* The URL and the venue line are not read, they are checked: once, against the
+   sheet, to confirm the codes point where they should. Small is correct for a
+   checked line, and it keeps the card from wrapping to a second page. */
 .qcard__url {
-  font-size: 0.5625rem;
-  color: var(--ink-faint);
+  font-size: 0.625rem;
+  color: var(--ink-mute);
   word-break: break-all;
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .qcard__venue {
@@ -157,12 +172,21 @@
   padding-top: 8px;
   border-top: 1px solid var(--line);
   font-family: var(--font-display);
-  font-size: 0.5625rem;
+  font-size: 0.625rem;
   color: var(--ink-soft);
   letter-spacing: 0.01em;
 }
 
 /* =============================== printing ============================= */
+/*
+ * Paper. Paper is white whatever the screen looked like.
+ *
+ * Everything that paints is repainted onto --print-paper here, and nothing in
+ * this block asks the browser to print backgrounds (print-color-adjust is left
+ * at its default of economy), so the sheet comes out as black text on white
+ * with a dashed cut line and no flood of ink behind twenty cards. The screen
+ * rules above it are free to use the brand tints; none of them reach paper.
+ */
 
 @media print {
   @page { margin: 14mm; }
@@ -182,6 +206,20 @@
     border: 1px dashed var(--print-rule);
     padding: 12mm 8mm;
   }
+
+  /* The table name is set larger again on paper than on screen: the screen card
+     is checked at a desk, the printed one is read across a dining room. It still
+     fits - a three-column A4 card is about 38mm of text once the padding is off,
+     which is room for any table name this product generates. */
+  .qcard__name { font-size: 1.375rem; }
+
+  .qcard__alt { font-size: 0.875rem; }
+  .qcard__meta { font-size: 0.8125rem; }
+
+  /* The two checked lines stay checked, not read - but still in ink, because a
+     line that is there to be checked has to be readable to be checked. Only the
+     rule above the venue line drops to the hairline grey. */
+  .qcard__venue { color: var(--ink-soft); border-top-color: var(--print-rule); }
 
   .qcard__qr { width: 40mm; height: 40mm; }
 
