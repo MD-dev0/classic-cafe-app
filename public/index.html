@@ -24,10 +24,27 @@
 
   Reading order is brand, then the sticky tools, then the whole menu in one
   scroll, then the order bar. Everything the guest needs is on this document.
+
+  The look is a curated hospitality menu - a calm branded header, cream dish
+  cards, deep petrol anchors, brass as a rule and a figure rather than as
+  text - and all of it lives in guest.css. The structure below is the one the
+  scripts already drive, so the branding still arrives from
+  data/config.json and nowhere else: renderChrome() fills #brandMark and
+  #brandName, and money() formats every price.
 -->
 <div id="app" class="app">
 
-  <!-- ========================== welcome ========================== -->
+  <!-- ========================== brand header ========================== -->
+  <!--
+    The hero. Three things, and nothing that has to be read to use the menu:
+    the mark and the business name from config, the table or room the guest is
+    sitting at, and the language switch.
+
+    It carries no venue descriptor. config.json has one, in all four languages,
+    but guest.js only writes brand.name into #brandName, and adding a line here
+    would have meant a hard-coded word that no venue could change - which is the
+    one thing this file must not have.
+  -->
   <header class="welcome" id="welcome">
     <div class="welcome__id">
       <span class="welcome__mark" id="brandMark"></span>
