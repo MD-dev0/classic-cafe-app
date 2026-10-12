@@ -7,10 +7,10 @@
  */
 
 const FALLBACK = {
-  chalk: '#eaede4', chalkDeep: '#dde2d6', paper: '#f6f7f2', ink: '#12242a',
-  inkSoft: '#54676b', inkFaint: '#8a9a9c', line: '#cfd6c9', petrol: '#0b4a57',
-  petrolDeep: '#06303a', petrolTint: '#e2edee', brass: '#b0802a', brassLight: '#ddbb6b',
-  brassTint: '#f7efd9', jade: '#2c6b54', jadeTint: '#e3efe8', oxblood: '#7c1e2b',
+  chalk: '#fbf8f2', chalkDeep: '#f2ede3', paper: '#fffdf9', ink: '#1a1a1a',
+  inkSoft: '#5a5750', inkFaint: '#8c887e', line: '#e4ded1', petrol: '#123524',
+  petrolDeep: '#0a1f15', petrolTint: '#e8efe9', brass: '#b8934a', brassLight: '#d9bc7e',
+  brassTint: '#f7f0df', jade: '#2c6b54', jadeTint: '#e3efe8', oxblood: '#7c1e2b',
   oxbloodTint: '#f6e6e7', onPetrol: '#f2f4ef', onBrass: '#241b08',
   /*
    * Two tokens the venue cannot override, on purpose: the legibility floors
@@ -19,7 +19,7 @@ const FALLBACK = {
    * spread below keeps them whatever a venue's palette says - the same rule as
    * the fall-through below them, which is that a contrast floor is not brand.
    */
-  inkMute: '#526568', lineStrong: '#6e8285'
+  inkMute: '#5f5b52', lineStrong: '#8a857a'
 };
 
 const kebab = (s) => s.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
@@ -51,7 +51,35 @@ export function applyTheme(config) {
   }
 
   document.title = config.brand?.name?.en ?? 'Menu';
+  applyThemeColor(root, colours);
   return colours;
+}
+
+/**
+ * Paint the browser chrome to match.
+ *
+ * <meta name="theme-color"> is what colours the address bar on a phone and the
+ * card in the task switcher. It is an HTML attribute, so no CSS custom property
+ * can reach it and a hex written into the markup is a colour that quietly stops
+ * matching the rest of the product the first time the palette changes. It is
+ * therefore filled from the same palette the rest of the document just took.
+ *
+ * Each page chooses its own ground from the class it already carries: the
+ * guest app is a cream page, the staff board and the history page are deep
+ * panels and already say so with class="staff". A page with neither keeps the
+ * light ground.
+ */
+function applyThemeColor(root, colours) {
+  const staff = document.body?.classList.contains('staff') === true;
+  const ground = staff ? colours.petrol : (colours.chalk ?? '#fbf8f2');
+  root.style.setProperty('--theme-color', ground);
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute('content', ground);
 }
 
 /* ------------------------------------------------------------- logomark */

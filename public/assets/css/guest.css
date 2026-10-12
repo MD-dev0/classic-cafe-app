@@ -14,9 +14,43 @@
 
 :root {
   /* Layout */
-  --card-radius: 6px;
-  --card-gap: 16px;
-  --section-gap: 40px;
+
+  /*
+   * --card-gap and --section-gap are the two rhythm values on this screen, and
+   * both are on the 8px scale in theme.css. --card-radius is the guest screen's
+   * corner token and now resolves to --radius-card, so the fifteen
+   * `border-radius: var(--card-radius)` call sites below are unchanged while the
+   * corner itself is set in one place.
+   */
+  --card-radius: var(--radius-card);
+  --card-gap: var(--space-2);
+
+  /*
+   * The guest screen is the one being redesigned, so it is the one taking the
+   * 12px corner. It is done by re-pointing the SHARED --radius token rather than
+   * by editing its call sites: this :root block loads after base.css, so the
+   * override wins here and nowhere else.
+   *
+   * That matters because the shared controls this screen uses - .plate, the
+   * inputs, the stepper - are styled in base.css and read --radius too. Editing
+   * the six `var(--radius)` uses inside guest.css would have left those buttons
+   * on the old 3px corner while the guest's own rows moved, so the screen would
+   * have ended up with two corners in it.
+   *
+   * staff.css, history.css and print.css never load this file, so they keep 3px.
+   */
+  --radius: var(--radius-button);
+  --section-gap: var(--space-5);
+
+  /*
+   * Room kept at the foot of the scrolling menu so the fixed order bar never
+   * covers the last dish. It is a layout constant rather than a spacing step,
+   * which is why it is named here instead of being pushed through the scale:
+   * it is 144px (18 steps) and no step on the scale is a natural fit for it.
+   * Written out, the link to the bar is obvious; written as var(--space-18) it
+   * would not be.
+   */
+  --orderbar-clearance: 144px;
 
   /* Desktop two-column threshold */
   --two-col-min: 720px;
@@ -43,9 +77,9 @@ body {
 .welcome {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  padding: 24px var(--gutter) 16px;
+  padding: var(--space-3) var(--gutter) var(--space-2);
   max-width: var(--shell);
   margin: 0 auto;
 }
@@ -53,7 +87,7 @@ body {
 .welcome__id {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -73,7 +107,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--space-0);
   margin-left: auto;
   order: 3;
   text-align: right;
@@ -115,10 +149,10 @@ body {
 .tools__inner {
   max-width: var(--shell);
   margin: 0 auto;
-  padding: 16px var(--gutter);
+  padding: var(--space-2) var(--gutter);
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 16px;
+  gap: var(--space-2);
   align-items: start;
 }
 
@@ -130,7 +164,7 @@ body {
 .tools__search input {
   width: 100%;
   min-height: 44px;
-  padding: 0 44px 0 16px;
+  padding: 0 44px 0 var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--card-radius);
   background: var(--chalk);
@@ -171,7 +205,7 @@ body {
   grid-column: 1 / -1;
   font-size: 0.6875rem;
   color: var(--ink-mute);
-  padding-top: 4px;
+  padding-top: var(--space-1);
 }
 
 /* --------------------------- section rail --------------------------- */
@@ -179,14 +213,14 @@ body {
 .tools__nav {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-1);
   overflow-x: auto;
   overflow-y: hidden;
   scroll-behavior: smooth;
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
-  padding: 4px 0 2px;
+  padding: var(--space-1) 0 var(--space-0);
 }
 
 .tools__nav::-webkit-scrollbar { display: none; }
@@ -195,14 +229,14 @@ body {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  gap: 8px;
+  gap: var(--space-1);
   overflow-x: auto;
   overflow-y: hidden;
   scroll-behavior: smooth;
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
-  padding: 4px 0 2px;
+  padding: var(--space-1) 0 var(--space-0);
 }
 
 .rail::-webkit-scrollbar { display: none; }
@@ -250,7 +284,7 @@ body {
 /* Rail chips */
 .rail__chip {
   flex: 0 0 auto;
-  padding: 8px 16px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--chalk);
@@ -277,8 +311,8 @@ body {
 .tools__all {
   flex-shrink: 0;
   align-self: center;
-  margin-left: 8px;
-  padding: 8px 14px;
+  margin-left: var(--space-1);
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: transparent;
@@ -303,7 +337,7 @@ body {
 .menu {
   max-width: var(--shell);
   margin: 0 auto;
-  padding: 24px var(--gutter) 140px;
+  padding: var(--space-3) var(--gutter) var(--orderbar-clearance);
 }
 
 .section { scroll-margin-top: var(--tools-h, 120px); }
@@ -313,9 +347,9 @@ body {
 .section__head {
   display: flex;
   align-items: baseline;
-  gap: 16px;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
   border-bottom: 2px solid var(--ink);
 }
 
@@ -344,7 +378,7 @@ body {
 .nothing {
   max-width: var(--shell);
   margin: 0 auto;
-  padding: 80px var(--gutter) 140px;
+  padding: var(--space-10) var(--gutter) var(--orderbar-clearance);
   text-align: center;
   font-size: 0.9375rem;
   color: var(--ink-soft);
@@ -372,9 +406,9 @@ body {
 .dish {
   display: grid;
   grid-template-columns: 1fr 5rem 4.75rem;
-  column-gap: 12px;
+  column-gap: var(--space-2);
   align-items: start;
-  padding: 16px;
+  padding: var(--space-2);
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--card-radius);
@@ -392,7 +426,7 @@ body {
   position: relative;
   width: var(--photo-width-desktop);
   height: var(--photo-height-desktop);
-  margin: -16px -16px 0 -16px;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-2));
   border-radius: var(--card-radius) var(--card-radius) 0 0;
   overflow: hidden;
   background: var(--chalk-deep);
@@ -420,14 +454,14 @@ body {
 
 .dish__alt {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--space-0);
   font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--ink-soft);
 }
 
 .dish__desc {
-  margin-top: 8px;
+  margin-top: var(--space-1);
   max-width: 55ch;
   font-size: 0.8125rem;
   line-height: 1.55;
@@ -438,7 +472,7 @@ body {
 
 .dish__price {
   align-self: start;
-  padding-top: 2px;
+  padding-top: var(--space-0);
   text-align: right;
   font-family: var(--font-display);
   font-weight: 600;
@@ -449,7 +483,7 @@ body {
 }
 
 .tag {
-  padding: 3px 8px;
+  padding: var(--space-0) var(--space-1);
   border: 1px solid var(--line-strong);
   border-radius: 2px;
   font-size: 0.625rem;
@@ -469,14 +503,14 @@ body {
   justify-content: flex-end;
   align-self: start;
   min-width: 68px;
-  padding-top: 2px;
+  padding-top: var(--space-0);
 }
 
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
 
 .add {
   min-height: 40px;
-  padding: 0 16px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   color: var(--petrol);
@@ -527,7 +561,7 @@ body {
 
   .dish__price {
     grid-row: 3;
-    padding: 12px 16px;
+    padding: var(--space-2) var(--space-2);
     background: var(--chalk);
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
@@ -536,7 +570,7 @@ body {
 
   .dish__action {
     grid-row: 4;
-    padding: 12px 16px;
+    padding: var(--space-2) var(--space-2);
     justify-content: flex-end;
     min-width: 0;
   }
@@ -554,8 +588,8 @@ body {
 /* ============================== foot ================================= */
 
 .menufoot {
-  margin-top: 60px;
-  padding-bottom: 24px;
+  margin-top: var(--space-8);
+  padding-bottom: var(--space-3);
   text-align: center;
 }
 
@@ -569,14 +603,14 @@ body {
 }
 
 .menufoot__line {
-  margin-top: 6px;
+  margin-top: var(--space-1);
   font-size: 0.8125rem;
   line-height: 1.6;
   color: var(--ink-soft);
 }
 
 .menufoot__demo {
-  margin-top: 16px;
+  margin-top: var(--space-2);
   font-size: 0.625rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -589,7 +623,7 @@ body {
   position: fixed;
   left: 0; right: 0; bottom: 0;
   z-index: 40;
-  padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
+  padding: var(--space-2) var(--gutter) calc(var(--space-2) + env(safe-area-inset-bottom));
   background: var(--chalk);
   border-top: 1px solid var(--line);
 }
@@ -597,11 +631,11 @@ body {
 .orderbar__inner {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-2);
   width: 100%;
   max-width: var(--shell);
   margin: 0 auto;
-  padding: 16px 20px;
+  padding: var(--space-2) var(--space-3);
   min-height: 60px;
   border-radius: var(--card-radius);
   background: var(--petrol);
@@ -663,8 +697,8 @@ body {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 20px var(--gutter);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--gutter);
   background: var(--paper);
   border-bottom: 2px solid var(--petrol);
 }
@@ -672,12 +706,12 @@ body {
 .sheet__back {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-1);
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 1rem;
   color: var(--ink-soft);
-  padding: 8px 14px 8px 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
   white-space: nowrap;
 }
 
@@ -697,13 +731,13 @@ body {
 .line {
   display: grid;
   grid-template-columns: 1fr auto 5.5rem;
-  column-gap: 16px;
+  column-gap: var(--space-2);
   align-items: center;
-  padding: 16px;
+  padding: var(--space-2);
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--card-radius);
-  margin-bottom: 12px;
+  margin-bottom: var(--space-2);
 }
 
 .line--photo { grid-template-columns: 72px 1fr auto 5.5rem; }
@@ -711,7 +745,7 @@ body {
 .line__figure {
   width: 72px;
   height: 72px;
-  margin: -16px -16px -16px -16px;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
   border-radius: var(--card-radius) 0 0 var(--card-radius);
   overflow: hidden;
   background: var(--chalk-deep);
@@ -745,7 +779,7 @@ body {
 
 .paused {
   grid-column: 1 / -1;
-  padding: 14px 16px;
+  padding: var(--space-2) var(--space-2);
   border-left: 3px solid var(--brass);
   border-radius: 0 var(--card-radius) var(--card-radius) 0;
   background: var(--brass-tint);
@@ -762,12 +796,12 @@ body {
   font-weight: 600;
   font-size: 0.875rem;
   color: var(--ink);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-1);
 }
 
 .field textarea {
   width: 100%;
-  padding: 12px 16px;
+  padding: var(--space-2) var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--chalk);
@@ -784,9 +818,9 @@ body {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 24px;
-  margin: 0 0 28px;
-  padding-top: 24px;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding-top: var(--space-3);
 }
 
 .total::before {
@@ -819,13 +853,13 @@ body {
 
 .sheet__foot {
   flex: 1 0 auto;
-  padding: 24px var(--gutter) calc(32px + env(safe-area-inset-bottom));
+  padding: var(--space-3) var(--gutter) calc(var(--space-4) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--paper);
 }
 
 .sheet__fine {
-  margin-top: 16px;
+  margin-top: var(--space-2);
   font-size: 0.6875rem;
   line-height: 1.5;
   color: var(--ink-mute);
@@ -839,7 +873,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 48px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+  padding: var(--space-6) var(--gutter) calc(var(--space-6) + env(safe-area-inset-bottom));
   background: var(--petrol);
   color: var(--on-petrol);
 }
@@ -849,7 +883,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 48px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+  padding: var(--space-6) var(--gutter) calc(var(--space-6) + env(safe-area-inset-bottom));
   background: var(--petrol);
   color: var(--on-petrol);
 }
@@ -864,7 +898,7 @@ body {
 .done__tick {
   width: 56px;
   height: 56px;
-  margin: 0 auto 24px;
+  margin: 0 auto var(--space-3);
   border: 2px solid var(--brass);
   border-radius: 50%;
   position: relative;
@@ -886,7 +920,7 @@ body {
 
 .done__body { margin-top: 12px; font-size: 1rem; line-height: 1.6; color: var(--ink-soft); }
 
-.done__ref { margin: 32px 0 24px; padding: 18px; border: 1px solid var(--line); border-radius: var(--card-radius); background: rgba(255,255,255,0.04); }
+.done__ref { margin: var(--space-4) 0 var(--space-3); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--card-radius); background: color-mix(in srgb, var(--on-petrol) 4%, transparent); }
 
 .done__reflabel { display: block; font-size: 0.6875rem; color: var(--ink-mute); margin-bottom: 4px; }
 
@@ -907,9 +941,9 @@ body {
 .done__where { margin-top: 18px; font-size: 1rem; color: var(--ink-soft); }
 
 .done__again {
-  margin-top: 28px;
+  margin-top: var(--space-4);
   min-height: 48px;
-  padding: 0 28px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   color: var(--on-petrol);
@@ -941,7 +975,7 @@ body {
   transform: translateX(-50%);
   z-index: 70;
   max-width: min(90vw, 440px);
-  padding: 14px 20px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--card-radius);
   background: var(--ink);
   color: var(--paper);
@@ -949,7 +983,7 @@ body {
   text-align: center;
 }
 
-.toast[data-tone='bad'] { background: var(--oxblood); color: #fff; }
+.toast[data-tone='bad'] { background: var(--oxblood); color: var(--on-oxblood); }
 
 /* ============================= demo picker ========================== */
 

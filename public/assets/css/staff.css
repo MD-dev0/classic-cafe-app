@@ -127,7 +127,7 @@
   background: color-mix(in srgb, var(--oxblood) 26%, transparent);
   border-radius: var(--radius);
   font-size: 0.8125rem;
-  color: #ffe4e6;
+  color: color-mix(in srgb, var(--on-petrol) 88%, var(--oxblood));
   text-align: left;
 }
 
@@ -356,7 +356,7 @@
 }
 
 .tabs button[aria-current='true'] .tally { background: var(--petrol); color: var(--on-petrol); }
-.tabs .tally[data-hot='true'] { background: var(--oxblood); color: #fff; }
+.tabs .tally[data-hot='true'] { background: var(--oxblood); color: var(--on-oxblood); }
 
 /* ============================== paused ============================== */
 /*
@@ -470,7 +470,7 @@
 }
 
 .placebar button[aria-pressed='true'] .tally { background: var(--brass); color: var(--on-brass); }
-.placebar .tally[data-hot='true'] { background: var(--oxblood); color: #fff; }
+.placebar .tally[data-hot='true'] { background: var(--oxblood); color: var(--on-oxblood); }
 
 /* =============================== switches ============================= */
 /*
@@ -718,9 +718,20 @@
   border-radius: var(--radius);
 }
 
-.card--new { --tone: var(--oxblood); }
-.card--preparing { --tone: var(--brass); }
-.card--ready { --tone: var(--jade); background: var(--jade-tint); }
+/*
+ * --tone is the accent a card carries (the left rule, the advance button), and
+ * --tone-on is the text colour that stays readable on top of it.
+ *
+ * They are declared together because a tone and its readable partner are one
+ * decision, not two: brass is light enough that white text on it is 2.7:1 and
+ * unreadable, while jade and oxblood are dark enough that it is fine. Setting
+ * the pair here means a venue that darkens or lightens jade in config.json
+ * gets both halves right through theme.js, with no per-card override to
+ * remember and nothing hard-coded to fall out of date.
+ */
+.card--new { --tone: var(--oxblood); --tone-on: var(--on-oxblood); }
+.card--preparing { --tone: var(--brass); --tone-on: var(--on-brass); }
+.card--ready { --tone: var(--jade); --tone-on: var(--on-jade); background: var(--jade-tint); }
 
 .card__top {
   display: flex;
@@ -818,7 +829,7 @@
   border: 1px solid var(--tone, var(--petrol));
   border-radius: var(--radius);
   background: var(--tone, var(--petrol));
-  color: #fff;
+  color: var(--tone-on, var(--on-petrol));
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 0.8125rem;
@@ -826,9 +837,6 @@
 }
 
 .card__advance:hover { filter: brightness(1.12); }
-.card--new .card__advance { background: var(--oxblood); border-color: var(--oxblood); }
-.card--preparing .card__advance { background: var(--brass); border-color: var(--brass); color: var(--on-brass); }
-.card--ready .card__advance { background: var(--jade); border-color: var(--jade); }
 
 /* The icon is inline SVG, so the box no longer has to reserve a line of text
    for a glyph. inline-flex puts it on the button's centre. */

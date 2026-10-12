@@ -112,19 +112,19 @@ body {
 /* Brand tokens. These defaults are only a safety net so the first paint is not
    unstyled; theme.js replaces every one of them with the venue's real palette. */
 :root {
-  --chalk: #eaede4;
-  --chalk-deep: #dde2d6;
-  --paper: #f6f7f2;
-  --ink: #12242a;
-  --ink-soft: #54676b;
-  --ink-faint: #8a9a9c;
-  --line: #cfd6c9;
-  --petrol: #0b4a57;
-  --petrol-deep: #06303a;
-  --petrol-tint: #e2edee;
-  --brass: #b0802a;
-  --brass-light: #ddbb6b;
-  --brass-tint: #f7efd9;
+  --chalk: #fbf8f2;
+  --chalk-deep: #f2ede3;
+  --paper: #fffdf9;
+  --ink: #1a1a1a;
+  --ink-soft: #5a5750;
+  --ink-faint: #8c887e;
+  --line: #e4ded1;
+  --petrol: #123524;
+  --petrol-deep: #0a1f15;
+  --petrol-tint: #e8efe9;
+  --brass: #b8934a;
+  --brass-light: #d9bc7e;
+  --brass-tint: #f7f0df;
   --jade: #2c6b54;
   --jade-tint: #e3efe8;
   --oxblood: #7c1e2b;
@@ -133,25 +133,34 @@ body {
   --on-brass: #241b08;
 
   /*
+   * The other two on-colours, declared so the first paint is correct before
+   * theme.js computes them. theme.js recalculates --on-jade and --on-oxblood
+   * from the venue's own palette by luminance, exactly as it does for the two
+   * above; these are only the defaults for the built-in palette.
+   */
+  --on-jade: #f2f4ef;
+  --on-oxblood: #f2f4ef;
+
+  /*
    * Two tokens that are ours rather than the venue's, and deliberately so.
    *
    * --ink-mute is the smallest text on either screen: counts, ages, tallies,
-   * fine print. --ink-faint was 2.2:1 on the staff board's own ground, which is
-   * unreadable, and the palette cannot go any lighter and still reach 4.5:1 on
-   * that ground - so this sits a shade under --ink-soft instead of above
-   * --ink-faint. 4.66:1 on the worst ground it is used on.
+   * fine print. --ink-faint is too light to read on this ground, and the
+   * palette cannot go any lighter and still reach 4.5:1 - so this sits a shade
+   * under --ink-soft instead of above --ink-faint. 5.78:1 on the worst ground
+   * it is used on (--petrol-tint).
    *
    * --line-strong is the boundary on things you can press or type in. --line is
    * a printed hairline and only ever had to be a hairline; on a control it came
-   * out at 1.38:1, which is not a visible edge. This is 3.07:1 on the worst
+   * out far too faint to be a visible edge. This is 3.47:1 on the worst
    * ground.
    *
    * Both are absent from data/config.json on purpose. They are accessibility
    * floors, not brand, and a venue swapping its palette should not be able to
    * put them back under the limit.
    */
-  --ink-mute: #526568;
-  --line-strong: #6e8285;
+  --ink-mute: #5f5b52;
+  --line-strong: #8a857a;
 
   /*
    * Self-hosted webfonts, loaded from this server. No CDN: an earlier version
@@ -167,11 +176,42 @@ body {
    * Latin subset only: Amharic is not covered by these files and comes from the
    * system, which is further down the stack.
    */
-  --font-display: 'Archivo', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Nirmala UI', 'Noto Sans Ethiopic', Nyala, system-ui, sans-serif;
-  --font-body: 'Karla', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Nirmala UI', 'Noto Sans Ethiopic', Nyala, system-ui, sans-serif;
+  /*
+   * The two brand faces stay Archivo and Karla, and they stay named by these
+   * two token names, so replacing them later is a one-line change to this pair
+   * and to the matching strings in data/config.json (type.display / type.body),
+   * which is where the runtime values actually come from.
+   *
+   * No face is named here that is not installed. A family with no file and no
+   * match on the device costs a round trip per glyph to discover that, and
+   * 'Playfair Display' / 'Inter' are exactly that until their woff2 files exist
+   * in fonts/ - and fonts/ is allow-listed, so they cannot be added without a
+   * deliberate change to server.js and scripts/lint-data.js. The brand stack is
+   * deliberately not named until then.
+   *
+   * The two Noto families are the system-script fallbacks and are always
+   * present: Ethiopic is not covered by the Latin-subset webfonts above and
+   * must come from the device, and Arabic needs the same treatment. Both sit
+   * after the Latin names so Latin text never pays for them.
+   */
+  --font-display: 'Archivo', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Nirmala UI', 'Noto Sans Ethiopic', 'Noto Sans Arabic', Nyala, system-ui, sans-serif;
+  --font-body: 'Karla', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Nirmala UI', 'Noto Sans Ethiopic', 'Noto Sans Arabic', Nyala, system-ui, sans-serif;
 
   --gutter: 20px;
+
+  /*
+   * --radius is the app's existing corner token, and it is the shared default:
+   * staff.css, history.css, print.css and the shared controls in this file all
+   * read it, and they keep the 3px corner they have always had.
+   *
+   * The 12px / 16px corners in theme.css are applied where they were asked for
+   * - the guest menu - by guest.css overriding this same token name in its own
+   * :root block. Re-pointing it here instead would have quietly resized every
+   * corner on the staff board and the QR sheet, which are not part of that
+   * redesign.
+   */
   --radius: 3px;
+
   --shell: 1180px;
 
   /* Motion. Two durations only, used deliberately. */

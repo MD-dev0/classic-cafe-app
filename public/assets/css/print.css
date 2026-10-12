@@ -169,7 +169,7 @@
 
   .pv__bar { display: none !important; }
 
-  .sheetview { background: #fff; }
+  .sheetview { background: var(--print-paper); }
 
   .pv__sheet { padding: 0; max-width: none; }
 
@@ -178,8 +178,8 @@
   .pv__grid { grid-template-columns: repeat(3, 1fr); gap: 10mm; }
 
   .qcard {
-    background: #fff;
-    border: 1px dashed #bbb;
+    background: var(--print-paper);
+    border: 1px dashed var(--print-rule);
     padding: 12mm 8mm;
   }
 

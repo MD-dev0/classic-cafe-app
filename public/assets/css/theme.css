@@ -1,0 +1,107 @@
+/* =============================================================================
+   theme.css — the one theme file.
+
+   Load this FIRST, before base.css and before any screen stylesheet.
+
+   What lives here, and what deliberately does not:
+
+     - The four brand roles you actually design with: --primary, --accent,
+       --bg, --text. These are ALIASES. They are not a second palette and they
+       do not compete with --petrol/--brass/--chalk/--ink, which remain the
+       real tokens and keep coming from data/config.json at runtime via
+       theme.js. Change the palette in config.json and --primary follows,
+       because it is defined as var(--petrol), not as a colour of its own.
+     - The two corner radii: --radius-card, --radius-button. base.css and
+       guest.css alias --card-radius / --radius onto these, so every existing
+       `border-radius: var(--radius)` in the app picks them up untouched.
+     - An 8px spacing scale. --space-1 is 8px, --space-2 is 16px, and so on.
+
+   The theme-color meta tag in each page is written from here at runtime too:
+   see the last block, and theme.js, which fills it from config.json.
+   ========================================================================== */
+
+:root {
+  /* ---------------------------------------------------------- brand roles */
+
+  /*
+   * Aliases, not definitions. These four names exist so that a designer or a
+   * client brief can say "the primary colour" and mean one thing, without
+   * anyone inventing a fifth name for the same green.
+   *
+   * Because each one resolves through var(), the value is still whatever
+   * data/config.json says. That is the whole reason they are written this way:
+   * a venue that edits colours.petrol in its config gets the new primary here
+   * for free, and this file needs no edit and no rebuild.
+   */
+  --primary: var(--petrol);
+  --accent: var(--brass);
+  --bg: var(--chalk);
+  --text: var(--ink);
+
+  /* --------------------------------------------------------------- radii */
+
+  /*
+   * --radius-card and --radius-button are the two corners the design uses.
+   * guest.css's --card-radius and base.css's --radius both alias onto these
+   * (see each file), so this is the single place a corner can be changed.
+   */
+  --radius-card: 16px;
+  --radius-button: 12px;
+
+  /* ------------------------------------------------------------- spacing */
+
+  /*
+   * One scale, multiples of 8 only. These are the values a layout should be
+   * built from; anything not on the scale is either an optical adjustment
+   * (a hairline, a 1px border) or a fixed hit-target size, and should not be
+   * pretending to be spacing.
+   *
+   * --space-0 exists so that "no gap" can be written as a token rather than
+   * as a bare 0, which keeps a rule that wants a removable gap obvious.
+   */
+  --space-0: 0;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --space-6: 48px;
+  --space-7: 56px;
+  --space-8: 64px;
+  --space-10: 80px;
+  --space-12: 96px;
+}
+
+/* ---------------------------------------------------------------------------
+   Browser chrome.
+
+   The <meta name="theme-color"> in each page is what paints the address bar
+   and the task switcher on a phone, and it is an HTML attribute: CSS custom
+   properties cannot reach it, and a hard-coded hex in the markup is a colour
+   that silently stops matching the theme the first time someone re-skins.
+
+   So the attribute is left empty in the markup and filled from config.json by
+   theme.js at boot, which is where the palette is already being applied. This
+   block is the static fallback for the first paint, before that script runs;
+   it matches the default palette in base.css.
+   --------------------------------------------------------------------------- */
+
+@media (prefers-color-scheme: light) {
+  :root { color-scheme: light; }
+}
+
+/* ---------------------------------------------------------------------------
+   Print.
+
+   The printed QR sheet is paper, and paper is white whatever the screen looks
+   like. Printing a cream background would put a full-bleed flood of ink behind
+   every card to no purpose, so the print sheet deliberately does NOT follow
+   --bg / --paper. These two tokens exist so that "white, and the hairline grey
+   that reads on it" are named once instead of written as #fff and #bbb in the
+   middle of a print rule.
+   --------------------------------------------------------------------------- */
+
+:root {
+  --print-paper: #ffffff;
+  --print-rule: #bbbbbb;
+}

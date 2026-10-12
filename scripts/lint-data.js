@@ -681,7 +681,7 @@ for (const [name, doc] of [['config.json', config], ['menu.json', menu]]) {
 let served = 0;
 for (const rel of [
   'index.html', 'staff.html', 'print.html', 'history.html',
-  'assets/css/base.css', 'assets/css/guest.css', 'assets/css/staff.css', 'assets/css/print.css',
+  'assets/css/theme.css', 'assets/css/base.css', 'assets/css/guest.css', 'assets/css/staff.css', 'assets/css/print.css',
   'assets/css/history.css',
   'assets/js/theme.js', 'assets/js/i18n.js', 'assets/js/guest.js', 'assets/js/staff.js',
   'assets/js/print.js', 'assets/js/history.js'
@@ -754,7 +754,7 @@ if (installed.length === 0) {
 /* Every @font-face src must be one of the allowed local files, or a data: URI.
    Anything with a host in it is a CDN. */
 for (const rel of [
-  'assets/css/base.css', 'assets/css/guest.css', 'assets/css/staff.css',
+  'assets/css/theme.css', 'assets/css/base.css', 'assets/css/guest.css', 'assets/css/staff.css',
   'assets/css/print.css', 'assets/css/history.css'
 ]) {
   let css;
