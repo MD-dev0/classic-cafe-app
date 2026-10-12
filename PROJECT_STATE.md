@@ -207,13 +207,14 @@ $env:STAFF_PASSWORD='<the staff password>'; npm.cmd run test:e2e
 `STAFF_PASSWORD` is required and has **no default**; the script exits non-zero before
 touching anything if it is unset (`scripts/e2e.js:33-45`).
 
-**No current green run can be evidenced.** `[UNVERIFIED]`
+**Baseline: GREEN — 316 passed, exit 0.** Confirmed by the owner on 2026-10-12.
+`e2e-output.txt` in the tree is a stale artefact from 2026-10-02 and is **ignored**.
 
-| Evidence | Says |
+| Source | Says |
 |---|---|
-| `e2e-output.txt` (in the tree) | **RED** — 306 passed / 1 failed, written 2026-10-02, predates the current `e2e.js` |
-| `README.md:571` / `PROJECT_NOTES.md:27` | 316 checks green on 2026-10-06, after commit `34481eb` |
-| Reality | HEAD is `093943d`, **three commits past `34481eb`**, and one of them (`932e995`) added the photography assets. Nobody has run the gate since |
+| Owner, 2026-10-12 | **316 passed, exit 0.** Treated as the baseline |
+| `README.md:571` / `PROJECT_NOTES.md:27` | 316 checks green after commit `34481eb` — consistent |
+| `e2e-output.txt` | **Stale. Red (306/1), written 2026-10-02. Ignored — not evidence** |
 
 The e2e suite also **writes to the real `data/orders.db`** (it places and walks
 several orders, and opens the database read-only to assert `delivered_at` semantics).
@@ -467,82 +468,41 @@ instead of serving 500s.
 
 ---
 
-## 5. Competitors
+## 5. Competitors — deferred
 
-**Browse status:** the `websearch` tool returned *cancelled* on every attempt, and
-most vendor sites returned 404 through the fetch tool. I got through **DuckDuckGo
-HTML** and read vendor snippets only. **I have not read a single vendor pricing page
-or product page in full.** Every cell below is sourced to a snippet I actually saw.
-Anything I could not see is marked `[?]` rather than guessed, and no cell is filled
-from general knowledge.
+**Omitted at the owner's instruction (2026-10-12).** Market research is being done
+separately, so the competitor list and the feature matrix that previously sat here
+were removed rather than left half-done.
 
-**The feature checklist is mine.** The instruction said "otherwise use my checklist"
-but no checklist was attached, so I derived ten decision-relevant features from the
-category. Swap in yours and I will re-mark.
+A draft pass had been produced and was discarded. It is worth recording *why* it was
+discarded, so nobody redoes it the same way:
 
-### 5.1 The five
+- The `websearch` tool returned **cancelled** on every attempt and most vendor sites
+  returned 404 through the fetch tool. I got through DuckDuckGo HTML and read vendor
+  snippets only — **never a vendor page in full**.
+- That left roughly half the feature matrix as `[?]` rather than answerable, including
+  the entire Arabic/RTL row, which is the row that matters most for the Gulf.
+- A matrix whose unknowns sit exactly where the decisions are is worse than no
+  matrix.
 
-| # | Product | Position | Sourced from |
-|---|---|---|---|
-| 1 | **Toast** (US) | QR guest ordering + KDS + POS hardware | `pos.toasttab.com` KDS page, `support.toasttab.com` QR-code article, `doc.toasttab.com` platform guide |
-| 2 | **Square for Restaurants** (Block, US) | QR dine-in ordering + Android KDS | `squareup.com` QR-code-ordering page, Square KDS page, Google Play listing |
-| 3 | **Olo** (US, enterprise) | White-label ordering platform, POS-integrated, API-first | `olo.com`, Olo Help Centre "Ordering Platform Overview", NFA partner page |
-| 4 | **Mews** (global hotel PMS) | Hotel PMS whose F&B module does tableside **and** in-room dining | `mews.com` ePOS and F&B pages, `help.mews.com` "Room orders" and "Kitchen screen for room orders", Mews Community |
-| 5 | **Table-Tap / DigiM class** (India) | Low-cost QR menu + ordering, ₹999/month, delivery-platform aggregation | `table-tap.in`, `digital-menu.in`, `touchqr.in`, `tabology.com` snippets |
+When this section is written properly it should be sourced to each vendor's own
+current material — pricing pages, product pages, help centres — and should read
+against this project's actual differentiators rather than a generic feature grid.
+Those differentiators are already established from the source, independent of any
+competitor, and are listed in §1 and §3:
 
-Verified core features, product by product:
+| Property | Where it is verified |
+|---|---|
+| Zero runtime dependencies, one process, proven by a build gate | §2.1 (`check-deps`, 23 files) |
+| On-premise and self-hosted; no SaaS fee; no per-seat licence | §1.6, §4.2 |
+| No payments taken, therefore **no PCI scope** | §3.3 |
+| Nothing calls out to a third party, enforced across 16 served files | §2.1 |
+| Interface copy complete in 4 languages, enforced by a build gate | §1.6, §3.5 |
+| Real dish photography only, no placeholders, bytes contract enforced | §2.1, §3.5 |
+| Per-dish sold-out and venue-wide pause, server-enforced | §1.3 |
+| Write-once delivery timestamp and a real fulfilment duration | §1.5, §2.3 |
 
-**Toast** — QR code generation for menus and online ordering; Mobile Order & Pay (guest scans, browses, **orders and pays**, Apple Pay); KDS replaces paper tickets; tickets appear in firing order, oldest left / newest right; staff actions to **bump, reroute and resolve** tickets; configurable prep stations; POS edits flow through to the KDS.
-
-**Square for Restaurants** — QR code ordering: diners scan, **order and pay** from their phone; Square KDS is an **Android** app showing digital tickets in place of printers; **multiple KDS screens split by prep station or by order source** (POS, Square Online, delivery partners); ticket time tracking, order status, item prioritisation.
-
-**Olo** — customisable online ordering; **fully branded white-label website/app**; **API access** (Connect API) for end-to-end e-commerce; **integrations with popular POS systems**; plus a wider suite — payments, delivery, catering, loyalty, marketing, revenue management. Positioning is enterprise chains and virtual brands.
-
-**Mews** — cloud PMS used by 15,000+ properties; **ePOS**: mobile hotel-restaurant POS with **tableside ordering, PMS-integrated room charges and real-time menu updates**; **Flexkeeping in-room dining** — create, track and automate guest dining orders from order creation to delivery, with coordination between room service, kitchen and front office; a **dedicated kitchen screen for room orders**; F&B reporting and automated promotions; guests can now **put an F&B charge to their room** from Digital Ordering.
-
-**Table-Tap / DigiM class** — one QR per table, scan → select table → order; digital menu; **real-time orders**; **Swiggy and Zomato integration**; **UPI payments**; sales analytics; live kitchen KOT; **₹999/month** price point; marketed at restaurants, cafés, hotels and dhabas. A very long tail of near-identical products at this price.
-
-### 5.2 Feature matrix
-
-`✔` seen in a source snippet · `✘` snippet contradicts or the product's own page does not list it · `[?]` **could not verify** · `U` unique to this project
-
-| Feature | This project | Toast | Square | Olo | Mews | Table-Tap class |
-|---|:--:|:--:|:--:|:--:|:--:|:--:|
-| QR menu at the table | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| Guest submits to kitchen, no waiter entry | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| **In-room / hotel room ordering** | ✔ | `[?]` | `[?]` | `[?]` | **✔** | `[?]` |
-| **Staff web board with status lanes** | ✔ | ✔ KDS | ✔ KDS | `[?]` | ✔ | ✔ KOT |
-| Per-dish sold-out at runtime | ✔ | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-| Venue-wide pause ordering | ✔ | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-| **Order history with a real delivery timestamp** | ✔ | `[?]` | ticket times `[?]` | `[?]` | `[?]` | `[?]` |
-| Guest-side order status | ✘ | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-| **Payments in-app** | ✘ deliberate | ✔ | ✔ | ✔ | ✔ | ✔ UPI |
-| POS / hardware tie-in | ✘ | ✔ | ✔ | ✔ integrations | ✔ PMS | `[?]` |
-| Delivery-platform aggregation | ✘ | ✔ | ✔ | ✔ | `[?]` | ✔ Swiggy/Zomato |
-| Analytics / COH reporting | ✘ | `[?]` | `[?]` | ✔ marketing/BI | ✔ F&B | ✔ sales |
-| Loyalty / CRM | ✘ | `[?]` | `[?]` | ✔ | `[?]` | `[?]` |
-| **Multi-language menu** | ✔ 2 live / 4 written | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-| **RTL / Arabic** | ✘ not implemented | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-| **Offline / weak-network resilience** | ✘ | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-| **On-premise, self-hosted, no SaaS fee** | **✔ U** | ✘ cloud | ✘ cloud | ✘ cloud | ✘ cloud | ✘ cloud |
-| **Zero runtime dependencies, one process** | **✔ U** | ✘ | ✘ | ✘ | ✘ | ✘ |
-| **Priced in local currency, not per-seat SaaS** | **✔ U** | ✘ | ✘ | ✘ | ✘ | ✘ |
-| **Language completeness enforced by a build gate** | **✔ U** | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-| Real dish photography only, no placeholders | ✔ | `[?]` | `[?]` | `[?]` | `[?]` | `[?]` |
-
-**Where the honest reading lands:** every one of the five is cloud, none is
-self-hostable, and all five take payments. This project's real position is not
-"better KDS" — it is **the only one a venue can run on its own box, on its own
-network, for nothing, with its data never leaving the building, in its own
-languages, with no per-seat fee and no PCI scope.** It is also the weakest of the
-five on everything a Western venue expects: no payments, no reporting, no loyalty,
-no delivery aggregation, no analytics, no second language on the dishes.
-
-**[UNVERIFIED] The single biggest gap in this section** is that I could not read a
-vendor page in full, so the `[?` cells — including the Arabic/RTL row, which is the
-row that matters most for the Gulf — are unverified rather than absent. Before this
-goes in front of anyone, those cells need a real pass.
-
+`[UNVERIFIED]` No competitor in this category has been checked in this session.
 ---
 
 ## 6. Three unique features worth building
@@ -605,8 +565,8 @@ cold-start fallback — no schema change.
 - A section-level "main is 24 minutes behind" view is the artefact a general
   manager negotiates with, and the artefact that justifies the licence.
 - It is also the honest sales story: *"we measure your kitchen, and here is what it
-  did last week."* Nobody else in the shortlist I looked at offers that without an
-  analytics module and an integrator.
+  did last week."* Whether that is differentiated against the incumbent category is
+  for the market research to settle — `[UNVERIFIED]` here.
 - The Gulf specifically: hotels already run on service-level targets. A number they
   did not have to ask for is worth paying for.
 
@@ -632,11 +592,13 @@ library.
 **Effort: M** for the install + monitoring + backup schedule; **L** if a real
 off-site/encrypted snapshot path is included.
 
-**Why Ethiopia and the Gulf pay for it.** This is the differentiator against all
-five competitors in §5, and it is worth money in both markets:
+**Why Ethiopia and the Gulf pay for it.** The differentiator is that the incumbent
+category is cloud-hosted and per-seat licensed (to be confirmed properly against
+vendors in §5), and it is worth money in both markets:
 - **No monthly fee, no per-seat licence.** A three-star hotel in Addis is not going
-  to pay a US SaaS per-cover charge for a QR menu, and the price ceiling in the
-  shortlist I found is around ₹999/month — which is already the *cheap* end.
+  to pay a per-seat SaaS charge for a QR menu — the cheap end of the market I saw
+  while drafting the discarded §5 was around ₹999/month, which is a useful ceiling
+  to reason from but **needs verifying before it is repeated to anyone**.
 - **Data never leaves the country.** Local hosting requirements, and hotel groups
   with their own data-residency rules, are hard blockers for a US cloud vendor and
   are a checkbox for this.
@@ -667,14 +629,13 @@ Each phase has **one** test that proves it. Tests marked **owner-run** require
 `STAFF_PASSWORD` and a live server; everything else is offline and can go into
 `npm test`.
 
-**Rule for the whole plan: `npm test` must stay green, and the existing 316-check
-e2e gate must be re-run and recorded at the end of every phase.** It has not been
-run since commit `34481eb`, three commits ago. **Re-establishing a green baseline is
-P0 step one, before anything else is built.**
+**Baseline is green — 316 e2e checks, exit 0 — so P0 is not blocked on re-establishing
+it.** The standing rule for the whole plan from here: **`npm test` stays green, and
+the 316-check e2e gate is re-run and recorded at the end of every phase.**
 
 | Phase | Scope | Test |
 |---|---|---|
-| **P0 — Clone readiness** *(do this first; the product cannot currently be cloned and run)* | Track `data/config.example.json`; stop gitignoring `config.json`; fail loudly at boot when it is missing instead of serving 500s. `STAFF_USER` env in `e2e.js`. Drive `ALLOWED_FONT_FILES` from `config.json` so a client can change fonts without editing `server.js`. Add `theme.css` and `history.css` to the README layout. Reconcile the stale photography claims in `README.md` / `PROJECT_NOTES.md`. | **`npm run check:clone`** *(new, offline)* — `git archive` HEAD into a temp dir, write `config.json` from the example, run `node server.js`, assert `/api/config` 200 and `/api/menu` returns 161 items. **Also re-run `test:e2e` and record the count.** |
+| **P0 — Clone readiness** *(do this first; the product cannot currently be cloned and run)* | Track `data/config.example.json`; stop gitignoring `config.json`; fail loudly at boot when it is missing instead of serving 500s. `STAFF_USER` env in `e2e.js`. Drive `ALLOWED_FONT_FILES` from `config.json` so a client can change fonts without editing `server.js`. Add `theme.css` and `history.css` to the README layout. Reconcile the stale photography claims in `README.md` / `PROJECT_NOTES.md`. | **`npm run check:clone`** *(new, offline)* — `git archive` HEAD into a temp dir, write `config.json` from the example, run `node server.js`, assert `/api/config` 200 and `/api/menu` returns 161 items. |
 | **P1 — Security baseline** | Login rate limiting with backoff and lockout. `Secure` cookie flag (gated on TLS). Persistent sessions so a restart does not end service. Either wire `signPayload()` as a real CSRF token or delete it. Sanitise 500 bodies. Add CSP and HSTS. Sanitise the staff password (trim). Audit log for sold-out / pause / status changes. Rate limit `POST /api/orders`. | **`npm run test:auth`** *(new, offline)* — assert that N wrong passwords lock the account for M minutes, that the lockout is per-username, that a correct password after expiry succeeds, that the CSRF token round-trips and that a request without it is refused. |
 | **P2 — Time correctness** | Venue timezone in `config.json`. Rewrite the history date filter as a **local** day range in that timezone. Format every clock and date from the venue timezone, not the device's — including the board clock. Fix the wrong comment at `i18n.js:193-196`. Introduce a business day so "Served today" is a date question, not a status one. | **`npm run test:tz`** *(new, offline)* — fixed timestamps around UTC midnight under `Africa/Addis_Ababa`, `Asia/Dubai` and a deliberately wrong device zone; assert an order delivered at 01:00 local files under **today** and that every rendered clock equals the venue's wall clock. |
 | **P3 — Money correctness** | **Snapshot the price onto `ORDER_ITEMS`** so a past order's total can never change. Daily sales and covers on the board and in history. Add tax / service-charge slots. Make the wait estimate read the measured median (U2), with a cold-start fallback. | **`npm run test:totals`** *(new, offline)* — place an order, raise that dish's price, `reseed`, and assert the stored total and line totals are **byte-identical**. Repeat for a retired dish. |
@@ -689,14 +650,14 @@ P0 step one, before anything else is built.**
 
 | Item | Why |
 |---|---|
-| Any current green e2e run | `test:e2e` was not run, by instruction. The only recorded run in the tree is red and stale |
+| The e2e result itself | I did not run `test:e2e`, by instruction. The 316/green baseline is recorded on the owner's confirmation (§2.2), not on my own run |
 | Behaviour in a real browser | No browser was launched. Every UI statement here is read from source |
 | Responsive layout at 360/390/430/740/800/1280 px | Checked by hand at some point per `PROJECT_NOTES.md`; not re-measured |
 | Any accessibility audit | No tooling was run |
 | The photograph **decode** path in a browser | The lint reads 30 header bytes; `dropBrokenPhoto()` runs on a stub DOM. A correctly sized but undecodable WebP is only caught by a real browser |
 | Linux / macOS operation | Only Windows was exercised |
 | Performance under load | No test of any kind exists |
-| Competitive `[?]` cells in §5.2 | `websearch` was cancelled every time and most vendor pages returned 404. I read DuckDuckGo snippets only, never a vendor page in full — **the Arabic/RTL row is entirely unverified** |
+| Any competitor in this category | `websearch` was cancelled on every attempt and most vendor pages returned 404. Market research is being done separately (§5) |
 | Whether `REPO_STATE.md` or `PROJECT_NOTES.md` should be retired | Their content is contradicted in several places; correcting them is a code/doc change and was out of scope |
 | Real photograph provenance | The 8 WebP files exist and pass the byte contract. Whether they are genuine photographs of these dishes in this venue, shot under the art direction in `README.md:198-237`, cannot be checked from the file |
 
