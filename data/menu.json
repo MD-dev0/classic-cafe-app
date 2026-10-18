@@ -1,5 +1,5 @@
 {
-  "_readme": "The menu. Edit this file, then run `npm run reseed`.\n\nname        English and Amharic. A dish name is what a guest asks for and what the\n            kitchen hears, so both are required.\ndescription Optional. Leave it empty and the guest app hides the line rather than\n            printing a blank. Write one only when you have something worth reading.\nprice       Whole birr, no decimals.\navailable   Set false to keep the item on the menu but mark it finished for the day.\nphoto       Optional. Set it only to a photograph this venue owns, shot on its own\n            premises, or holds a licence to use. It must be exactly:\n                /assets/photos/<versioned-filename>.webp\n            for the file to sit at public/assets/photos/<versioned-filename>.webp.\n            Version the filename (doro-wat-v1.webp). Everything under /assets/ is\n            served immutable for a year, so a re-shoot under the same name would\n            never reach a guest who had already loaded the page.\n            ONE file per dish, and no separate small and large versions: the app\n            sends no srcset and builds no derivatives, so a second file is a file\n            nobody ever asks for. Size that one file to the frame it lands in -\n            4:3, and no wider than 256 px. 192x144 is what a phone at 3x needs;\n            256x192 is the ceiling. The frame is only 64x48 CSS px, so anything\n            bigger is the whole photograph downloaded and then cropped away by\n            object-fit: cover.\n            Leave the key off and the dish is a clean text row - that is always\n            valid. Photographs and text-only dishes sit side by side in the same\n            list, and neither looks like a gap.\n            `npm run lint:data` checks all of this before anything is seeded: the\n            local path, that it stays inside /assets/photos/, the .webp extension,\n            a version marker, that the file exists on disk, and - by reading the\n            WebP header, with no image library involved - that it really is a\n            WebP, 4:3, and no wider than 256 px. A header it cannot read is a\n            finding, not a pass. It rejects http://\n            and https:// and // and data: and javascript: and filesystem paths and\n            ../ and every asset directory other than /assets/photos/.\n            No external image URLs - not a CDN, not a shared drive, not a stock\n            library. Every file is self-hosted so a guest on venue wifi never has\n            the menu call out to the internet.\n            The photographs are supplied by the venue and placed in\n            public/assets/photos/ by hand. Never generated, never downloaded and\n            never a stand-in image: a dish with no photograph is a text row.\nphotoNote   Private working note for whoever photographs the menu. Never shown to a\n            guest and never sent to a browser - /api/menu strips it. Your own note:\n            what to shoot. Clear it once the photograph exists; a dish carries a\n            photo or a note about its photo, never both.\ndiet        Not used yet. Reserved for vegan / vegetarian / halal tags.\n\nSection order is the `order` field on categories. \"Extras & Packaging\" is last.",
+  "_readme": "The menu. Edit this file, then run `npm run reseed`.\n\nname        English and Amharic. A dish name is what a guest asks for and what the\n            kitchen hears, so both are required.\ndescription Optional. Leave it empty and the guest app hides the line rather than\n            printing a blank. Write one only when you have something worth reading.\nprice       Whole birr, no decimals.\navailable   Set false to keep the item on the menu but mark it finished for the day.\nphoto       Optional. Set it only to a photograph this venue owns, shot on its own\n            premises, or holds a licence to use. It must be exactly:\n                /assets/photos/<versioned-filename>.webp\n            for the file to sit at public/assets/photos/<versioned-filename>.webp.\n            Version the filename (doro-wat-v1.webp). Everything under /assets/ is\n            served immutable for a year, so a re-shoot under the same name would\n            never reach a guest who had already loaded the page.\n            ONE file per dish, and no separate small and large versions: the app\n            sends no srcset and builds no derivatives, so a second file is a file\n            nobody ever asks for. Size that one file to the frame it lands in -\n            4:3, and no wider than 256 px. 192x144 is what a phone at 3x needs;\n            256x192 is the ceiling. The frame is only 64x48 CSS px, so anything\n            bigger is the whole photograph downloaded and then cropped away by\n            object-fit: cover.\n            Leave the key off and the dish is a clean text row - that is always\n            valid. Photographs and text-only dishes sit side by side in the same\n            list, and neither looks like a gap.\n            `npm run lint:data` checks all of this before anything is seeded: the\n            local path, that it stays inside /assets/photos/, the .webp extension,\n            a version marker, that the file exists on disk, and - by reading the\n            WebP header, with no image library involved - that it really is a\n            WebP, 4:3, and no wider than 256 px. A header it cannot read is a\n            finding, not a pass. It rejects http://\n            and https:// and // and data: and javascript: and filesystem paths and\n            ../ and every asset directory other than /assets/photos/.\n            No external image URLs - not a CDN, not a shared drive, not a stock\n            library. Every file is self-hosted so a guest on venue wifi never has\n            the menu call out to the internet.\n            The photographs are supplied by the venue and placed in\n            public/assets/photos/ by hand. Never generated, never downloaded and\n            never a stand-in image: a dish with no photograph is a text row.\nphotoNote   Private working note for whoever photographs the menu. Never shown to a\n            guest and never sent to a browser - /api/menu strips it. Your own note:\n            what to shoot. Clear it once the photograph exists; a dish carries a\n            photo or a note about its photo, never both.\ndiet        Not used yet. Reserved for vegan / vegetarian / halal tags.\nfeatured    Optional, boolean, false by default. Set it on the ONE dish the\n            kitchen wants promoted above the menu. It is seeded into the\n            database as its own MENU_ITEMS column and served on /api/menu, and\n            the guest app draws it as one full-width card above the grid. A\n            featured dish with no `photo` is skipped, and a menu with no\n            featured dish shows no card at all - so leaving this off every item\n            is a valid menu, not an error.\n\nSection order is the `order` field on categories. \"Extras & Packaging\" is last.",
   "categories": [
     {
       "id": "ethiopian",
@@ -59,7 +59,8 @@
         "am": "የስጋ ጥብ"
       },
       "description": {
-        "en": ""
+        "en": "Sautéed beef with onion, green chili, rosemary",
+        "am": ""
       },
       "price": 650,
       "available": true
@@ -72,7 +73,8 @@
         "am": "ሽሮ"
       },
       "description": {
-        "en": ""
+        "en": "Spiced chickpea stew with onion and garlic",
+        "am": ""
       },
       "price": 200,
       "available": true,
@@ -86,7 +88,8 @@
         "am": "ሱዳን ፍሉ"
       },
       "description": {
-        "en": ""
+        "en": "Fava beans with tomato, chili, oil and bread",
+        "am": ""
       },
       "price": 250,
       "available": true,
@@ -100,7 +103,8 @@
         "am": "ማርጌሪታ ፓዝዛ"
       },
       "description": {
-        "en": ""
+        "en": "Tomato, mozzarella and fresh basil",
+        "am": ""
       },
       "price": 500,
       "available": true
@@ -113,7 +117,8 @@
         "am": "የዶሮ ፓዝዛ"
       },
       "description": {
-        "en": ""
+        "en": "Chicken, mozzarella and tomato sauce",
+        "am": ""
       },
       "price": 750,
       "available": true,
@@ -124,14 +129,16 @@
       "category": "pizza-pasta",
       "name": {
         "en": "Chef Style Pizza",
-        "am": "ᨹፕፍ ስታይል ፓዝዛ"
+        "am": "ስታይል ፓዝዛ"
       },
       "description": {
-        "en": ""
+        "en": "Chef's mix of toppings with mozzarella",
+        "am": ""
       },
       "price": 943,
       "available": true,
-      "photo": "/assets/photos/chef-style-pizza-v1.webp"
+      "photo": "/assets/photos/chef-style-pizza-v1.webp",
+      "featured": true
     },
     {
       "id": 40,
@@ -141,7 +148,8 @@
         "am": "ስፓጌቲ በቦሎክኔዝ"
       },
       "description": {
-        "en": ""
+        "en": "Spaghetti in slow-cooked beef tomato sauce",
+        "am": ""
       },
       "price": 500,
       "available": true
@@ -154,7 +162,8 @@
         "am": "የስጋ በርገር"
       },
       "description": {
-        "en": ""
+        "en": "Grilled beef, lettuce, tomato, sesame bun",
+        "am": ""
       },
       "price": 500,
       "available": true
@@ -167,7 +176,8 @@
         "am": "ድዋል በርገር"
       },
       "description": {
-        "en": ""
+        "en": "Two beef patties, lettuce, tomato, sesame bun",
+        "am": ""
       },
       "price": 900,
       "available": true,
@@ -181,7 +191,8 @@
         "am": "የዶሮ ክላብ ሳንድቪች"
       },
       "description": {
-        "en": ""
+        "en": "Grilled chicken, egg, lettuce, tomato, toast",
+        "am": ""
       },
       "price": 550,
       "available": true
@@ -194,7 +205,8 @@
         "am": "የስጋ ሸዋርማ"
       },
       "description": {
-        "en": ""
+        "en": "Spiced beef, vegetables and garlic sauce",
+        "am": ""
       },
       "price": 500,
       "available": true
@@ -207,7 +219,8 @@
         "am": "የዶሮ ካባብ"
       },
       "description": {
-        "en": ""
+        "en": "Grilled chicken skewers with onion and pepper",
+        "am": ""
       },
       "price": 600,
       "available": true
@@ -220,7 +233,8 @@
         "am": "የስጋ ስታክ"
       },
       "description": {
-        "en": ""
+        "en": "Grilled beef steak with sautéed vegetables",
+        "am": ""
       },
       "price": 550,
       "available": true
@@ -233,7 +247,8 @@
         "am": "ሙሉ የተጠበሰ ዶሮ"
       },
       "description": {
-        "en": ""
+        "en": "Whole chicken roasted golden and juicy",
+        "am": ""
       },
       "price": 2300,
       "available": true,
@@ -247,7 +262,8 @@
         "am": "የማጭሰረት ስጋ"
       },
       "description": {
-        "en": ""
+        "en": "Crispy breaded fish fingers with lemon",
+        "am": ""
       },
       "price": 600,
       "available": true
@@ -260,7 +276,8 @@
         "am": "የብርትና ጁስ"
       },
       "description": {
-        "en": ""
+        "en": "Freshly squeezed orange juice",
+        "am": ""
       },
       "price": 300,
       "available": true,
@@ -274,7 +291,8 @@
         "am": "አቭካዳዶ ጁስ"
       },
       "description": {
-        "en": ""
+        "en": "Thick, creamy avocado juice served cold",
+        "am": ""
       },
       "price": 300,
       "available": true
@@ -287,7 +305,8 @@
         "am": "የማንጎ ጁስ"
       },
       "description": {
-        "en": ""
+        "en": "Ripe mango blended smooth, served cold",
+        "am": ""
       },
       "price": 300,
       "available": true
@@ -300,7 +319,8 @@
         "am": "የስትሮበሪ ጁስ"
       },
       "description": {
-        "en": ""
+        "en": "Fresh strawberries blended smooth, served cold",
+        "am": ""
       },
       "price": 300,
       "available": true
@@ -313,7 +333,8 @@
         "am": "ካፑሲኖ"
       },
       "description": {
-        "en": ""
+        "en": "Espresso with steamed milk and thick foam",
+        "am": ""
       },
       "price": 150,
       "available": true
@@ -326,7 +347,8 @@
         "am": "ሚኒ ቶርታ ኬክ"
       },
       "description": {
-        "en": ""
+        "en": "Small layered cake with cream frosting",
+        "am": ""
       },
       "price": 400,
       "available": true,
@@ -340,7 +362,8 @@
         "am": "ትንሽ አይስ ክሪም"
       },
       "description": {
-        "en": ""
+        "en": "A small cup of creamy vanilla ice cream",
+        "am": ""
       },
       "price": 200,
       "available": true

@@ -92,6 +92,75 @@ for (const cat of menu.categories ?? []) {
   requireLangs(cat.name, `section ${cat.id}`, nameLangs);
 }
 
+/* ------------------------------------------------ what an Amharic name may hold */
+
+/*
+ * One rule about the characters inside a name.am, and it exists because of a
+ * real one.
+ *
+ * Item 46 read "\u1A39\u1355\u134D \u1235\u1273\u12ED\u120D \u1353\u12DD\u12DB" -
+ * a transliteration that had picked up U+1A39, which is in the Ethiopic
+ * Supplement's old Vithkuqi reservation and is in no Ethiopic font on any
+ * device. The line was not missing a translation and it was not missing a
+ * review: it was present, it was plausible, and it rendered as a box or a
+ * question mark beside the dish. Nothing else in this file would ever have
+ * noticed, because every other check here asks whether a string EXISTS.
+ *
+ * So this asks what a string CONTAINS. An Amharic dish or section name is Ethiopic
+ * letters and numerals, digits, spaces and punctuation - nothing else. A Latin
+ * letter, a digit from another script, a stray control character or a zero-width
+ * joiner is a mistake, and it is found here, while the venue is editing the
+ * file, rather than on a guest's phone.
+ *
+ * The ranges are written \u{...} rather than \uXXXX on purpose. In a character
+ * class the four-digit form ends at the fourth hex digit and swallows the first
+ * character of whatever follows it - "\u1E7E0-\u1E7FF0-9" silently means the
+ * range U+1E7F0-U+1E7FF, then a literal "F", then 0-9 - so a bracketed class is
+ * exactly where a rule like this quietly stops covering what it claims to.
+ */
+const ETHIOPIC_G = /[\u{1200}-\u{137F}\u{1380}-\u{139F}\u{2D80}-\u{2DDE}\u{AB00}-\u{AB2F}\u{1E7E0}-\u{1E7FF}]/u;
+
+/*
+ * Whitespace is spelled out as the space characters rather than as \s, because
+ * \s also matches CR and LF and a newline in the middle of a dish name is a
+ * formatting accident, not punctuation: it would push the card's second line
+ * down and make one card in a row taller than its neighbour. Space, no-break
+ * space and thin space are the three that can legitimately appear.
+ */
+const AM_NAME_ALLOWED_G =
+  /[\u{1200}-\u{137F}\u{1380}-\u{139F}\u{2D80}-\u{2DDE}\u{AB00}-\u{AB2F}\u{1E7E0}-\u{1E7FF}0-9\u0020\u00A0\u2009\-–—'’‘“”!?.,:;()\[\]{}&/+*#%@"]/u;
+
+/** The codepoint of a character, the way a font or a hex editor names it. */
+const codePointOf = (ch) =>
+  `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+
+/**
+ * The reason an Amharic name may not be printed as it stands, or null.
+ *
+ * Pure, and it never throws: a name that is not a string at all has already been
+ * reported as missing by requireLangs(), and reporting it twice in two different
+ * words helps nobody. Every offending character is named by codepoint, because
+ * "there is something wrong with this line" is not an instruction a venue can act
+ * on and "U+1A39" is.
+ */
+function amNameProblem(text) {
+  if (typeof text !== 'string' || !text) return null;
+  const bad = [...text].filter((ch) => !AM_NAME_ALLOWED_G.test(ch));
+  if (!bad.length) return null;
+  const named = [...new Set(bad)].map(
+    (ch) => `${codePointOf(ch)}${ETHIOPIC_G.test(ch) ? ' (Ethiopic)' : ''}`
+  );
+  return (
+    `name.am may hold only Ethiopic letters and numerals, digits, spaces and ` +
+    `punctuation - found ${named.join(', ')}`
+  );
+}
+
+for (const cat of menu.categories ?? []) {
+  const why = amNameProblem(cat.name?.am);
+  if (why) problems.push(`bad am name     section ${cat.id}: ${why}`);
+}
+
 /* ------------------------------------------------- the food photo contract */
 
 /*
@@ -436,6 +505,24 @@ for (const item of menu.items ?? []) {
     problems.push(`bad price       item ${item.id}: ${item.price}`);
   }
   if (!item.category) problems.push(`no category     item ${item.id}`);
+
+  /*
+   * What the Amharic name is made of. requireLangs() above has already proved
+   * the string is there and is not empty, so the only thing left to ask is
+   * whether it can be rendered - and the U+1A39 in item 46 is what that means.
+   */
+  const amWhy = amNameProblem(item.name?.am);
+  if (amWhy) problems.push(`bad am name     item ${item.id} (${item.name?.en}): ${amWhy}`);
+
+  /*
+   * `featured` promotes one dish above the menu. A string, a number or a typo
+   * such as "yes" is silently false in JavaScript, so the card would simply
+   * never appear and the venue would have no way of telling that from the app
+   * being broken. Absence is fine - almost every menu has none.
+   */
+  if ('featured' in item && typeof item.featured !== 'boolean') {
+    problems.push(`bad featured    item ${item.id}: featured must be true or false`);
+  }
 
   const cats = (menu.categories ?? []).map((c) => c.id);
   if (item.category && !cats.includes(item.category)) {
@@ -1099,12 +1186,72 @@ const photosOnFile = (() => {
 })();
 const photoRefs = (menu.items ?? []).filter((i) => 'photo' in i && i.photo != null).length;
 
+/*
+ * The Amharic character rule, driven by its own table.
+ *
+ * The whole point of amNameProblem() is that it rejects one specific string that
+ * was really in this repository's data, so the honest way to hold it is to write
+ * that string down here and require it to still be refused. A character class
+ * that quietly widens - a `.*` typed into the allowed set, a `\uXXXX` range that
+ * swallowed its own terminator - fails here rather than in front of a guest.
+ *
+ * The rejected values are the ones a transliteration or a bad conversion actually
+ * produces: a codepoint from a neighbouring script, a Latin letter left in by a
+ * copy-paste, a zero-width joiner, a control character, and a lone replacement
+ * character standing where a lost byte was. The accepted values are the real
+ * inventory of this venue's names: Ethiopic syllables and numerals, digits,
+ * spaces, and the punctuation an Amharic name actually uses.
+ */
+const AM_NAME_CASES = [
+  // [value, should be accepted, why this case is in the table]
+  ['\u1235\u1273\u12ED\u120D \u1353\u12DD\u12DB', true, 'item 46 as it now reads: Ethiopic throughout'],
+  ['\u1353\u12DD\u12DB\u1293 \u135D\u1235\u1274', true, 'the same word for pizza beside another Ethiopic word'],
+  ['\u1361\u1362\u1363\u1364\u1365 \u1219\u1325', true, 'Ethiopic numerals and the Ethiopic question mark'],
+  ['\u1382\u1385\u1395\u1397', true, 'Ethiopic Supplement, a real block a name may use'],
+  ['\u2D80\u2D8E\u2DA0\u2DA1', true, 'Ethiopic Extended, likewise'],
+  ['\uAB01\uAB04\uAB11\uAB13', true, 'Ethiopic Extended-A, likewise'],
+  ['\u1353\u12DD\u12DB 1/2', true, 'digits and a slash, which a name may carry'],
+  ['\u1353\u12DD\u12DB - 500', true, 'a hyphen and digits beside Ethiopic'],
+  ['\u1353\u12DD\u12DB\u00A0\u2009\u1235', true, 'no-break and thin spaces, which a line break is not'],
+  ['\u12A0\u1265\u122D\u122D', true, 'lone Ethiopic, no space needed'],
+
+  ['\u1A39\u1355\u134D \u1235\u1273\u12ED\u120D', false, 'the real one: U+1A39 is not Ethiopic and is in no Ethiopic font'],
+  ['Pizza', false, 'a Latin word left in the Amharic field by a copy-paste'],
+  ['\u1353\u12DD\u12DB\u200B', false, 'a zero-width space, which renders as nothing and breaks nothing'],
+  ['\u1353\u12DD\u12DB\t', false, 'a tab'],
+  ['\u1353\u12DD\u12DB\u200D', false, 'a zero-width joiner with nothing to join'],
+  ['\u1353\u12DD\u12DB\ufffd', false, 'a replacement character standing where a lost byte was'],
+  ['\u1353\u12DD\u12DB\u0007', false, 'a control character'],
+  ['\u1353\u12DD\u12DB\u0416', false, 'a Cyrillic letter: a homoglyph that looks like Ethiopic'],
+  ['\u4E2D\u5348', false, 'a dish name typed in Chinese by an IME in the wrong field'],
+  ['\u1353\u12DD\u12DB\n', false, 'a newline in the middle of a name'],
+
+  [undefined, true, 'no name at all is missing-language territory, not this rule'],
+  [null, true, 'and so is an explicit null'],
+  [42, true, 'and so is a non-string, which requireLangs() reports in its own words']
+];
+
+let amCaseFailures = 0;
+for (const [value, shouldPass, why] of AM_NAME_CASES) {
+  const why2 = amNameProblem(value);
+  if ((why2 === null) === shouldPass) continue;
+  amCaseFailures++;
+  problems.push(
+    `am name rule     ${shouldPass ? 'rejected' : 'accepted'} ${JSON.stringify(value) ?? String(value)} - ${why}`
+  );
+}
+
+const featuredOnes = (menu.items ?? []).filter((i) => i.featured === true);
 console.log(`\n  Languages: ${langs.join(', ')}`);
 console.log(`  Scanned ${served} served files for external hosts`);
 console.log(`  Item names required in: ${nameLangs.join(', ')}`);
 console.log(`  Descriptions required in: ${descLangs.join(', ')} (others fall back)`);
 console.log(`  Menu: ${(menu.items ?? []).length} items, ${(menu.categories ?? []).length} categories`);
 console.log(`  Photograph contract: ${photoRefs} item(s) reference a photo, ${photosOnFile} file(s) in public/assets/photos/`);
+console.log(`  Amharic names: checked against the Ethiopic blocks, digits, spaces and punctuation`);
+console.log(`  Featured dishes: ${featuredOnes.length === 0
+    ? 'none - the menu shows no hero card, which is valid'
+    : featuredOnes.map((i) => `${i.id} (${i.name?.en})${i.photo ? '' : ' - no photo, so it is not drawn'}`).join(', ')}`);
 if (photoRefs === 0 && photosOnFile === 0) {
   console.log('    no photographs yet, so every dish renders as a clean text row - that is');
   console.log('    valid, not a gap. Real photographs are still to come.');
