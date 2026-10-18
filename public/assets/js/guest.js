@@ -42,6 +42,7 @@ const state = {
   items: new Map(),      // menu_item_id -> qty
   catalogue: new Map(),  // menu_item_id -> item
   rows: new Map(),       // menu_item_id -> <li>
+  hero: null,            // the featured item, or null when the menu has none to show
   query: '',
   section: null,         // the section the spy is currently on
   spy: false,            // whether the spy is listening
@@ -263,6 +264,8 @@ function paintChrome() {
   $('railPrev').setAttribute('aria-label', i18n.t('guest.prevSection'));
   $('railNext').setAttribute('aria-label', i18n.t('guest.nextSection'));
   $('railAll').textContent = i18n.t('guest.allSections');
+  $('sectionsTitle').textContent = i18n.t('guest.allSections');
+  $('sectionsBackLabel').textContent = i18n.t('guest.backToMenu');
   $('nothing').textContent = i18n.t('guest.nothingFound');
 
   const showWhere = loc && !loc.isDemo;
@@ -326,7 +329,7 @@ function renderMenu() {
   const { menu, i18n } = state;
   const altLang = i18n.secondaryLanguage;
 
-  $('menu').innerHTML = menu.categories
+  $('menu').innerHTML = renderHeroHtml() + menu.categories
     .map((cat) => {
       const items = menu.items.filter((i) => i.category === cat.id);
       if (!items.length) return '';
@@ -342,10 +345,78 @@ function renderMenu() {
     })
     .join('') + menuFootHtml();
 
+  renderSectionsList();
+
   state.rows.clear();
   for (const li of $('menu').querySelectorAll('li.dish')) {
     state.rows.set(Number(li.dataset.item), li);
   }
+}
+
+/* ---------------------------------------------------------- featured hero */
+
+/*
+ * The one dish the kitchen has marked to be promoted, as a full-width card above
+ * everything else on the page.
+ *
+ * Two conditions, and both have to hold before anything is drawn.
+ *
+ * There has to be a featured dish. A menu that marks none is a perfectly good
+ * menu: `featured` is optional, false by default, and the field being on no item
+ * at all is not a gap in the page, it is the normal case.
+ *
+ * And that dish has to have a photograph. This card IS a photograph - a big one,
+ * with the name and the price under it. There is nothing to promote it with if
+ * the photograph is missing, and drawing it anyway would mean a full-width panel
+ * of the page's tint with a dish name in it. The placeholder panel below is for
+ * the grid, where it is one card among many and all of them are the same size;
+ * it is not a thing to build a hero out of.
+ *
+ * So featuredItem() answers null for either reason and the hero is simply not in
+ * the document. Nothing is reserved, nothing collapses, and a venue that does not
+ * use the field pays for it with zero pixels.
+ */
+function featuredItem() {
+  const items = state.menu?.items ?? [];
+  const hero = items.find((i) => i.featured === true);
+  return hero && hero.image_url ? hero : null;
+}
+
+function renderHeroHtml() {
+  const item = featuredItem();
+  state.hero = item;
+  if (!item) return '';
+
+  const { i18n, money } = state;
+  const altLang = i18n.secondaryLanguage;
+  const alt = i18n.secondaryOf(item.name);
+  const desc = i18n.pick(item.description);
+
+  return `<article class="hero" id="hero" data-item="${item.id}">
+    <div class="hero__frame">
+      ${itemFigure(item)}
+      <div class="hero__action">${heroActionHtml(item)}</div>
+    </div>
+    <div class="hero__body">
+      <h2 class="hero__name">${escapeHtml(i18n.pick(item.name))}</h2>
+      ${alt ? `<span class="hero__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
+      ${desc ? `<p class="hero__desc">${escapeHtml(desc)}</p>` : ''}
+    </div>
+    <span class="price hero__price">${money(item.price)}</span>
+  </article>`;
+}
+
+/**
+ * The hero's control.
+ *
+ * The same control the card grid draws for the same dish, so a guest who taps
+ * "+" on the hero and then finds the dish again in its own section sees the
+ * stepper it just became rather than a second, disagreeing number.
+ */
+function heroActionHtml(item, i18n = state.i18n) {
+  return item.available
+    ? actionHtml(item, i18n)
+    : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
 }
 
 function menuFootHtml() {
@@ -364,10 +435,15 @@ function menuFootHtml() {
 }
 
 /*
- * A dish image is either a real photograph or it is not there. No placeholder,
- * no hatched box: a labelled gap in front of a paying guest advertises that the
- * venue has not finished its own menu. The shoot list in data/menu.json is the
- * owner's working note and is never sent to a browser at all.
+ * A dish image is either a real photograph or it is not there, and the
+ * placeholder panel that stands in for the photograph is NOT one of those
+ * cases - it is a deliberate part of the card's frame, drawn by every dish and
+ * shown only when there is no photograph inside it. See dishFrame() below.
+ *
+ * itemFigure() itself is unchanged and must stay so: dropBrokenPhoto() and this
+ * function are a pair, and scripts/e2e.js lifts both verbatim out of the served
+ * file and runs them against a stub DOM. The photograph either is in the card or
+ * is not; what fills the frame without one is the card's business.
  */
 function itemFigure(item) {
   if (!item.image_url) return '';
@@ -377,28 +453,88 @@ function itemFigure(item) {
 }
 
 /*
+ * A fork and a knife, drawn rather than typed.
+ *
+ * For the same reason the search glass and the rail chevrons are drawn: a
+ * character like U+1F374 renders differently on every device, and this is one
+ * element and no request. Decorative and hidden from assistive tech, because the
+ * dish name is right underneath it.
+ *
+ * It is never a stand-in for a photograph of this venue's food. It is the quiet
+ * mark on an empty frame that says "no photograph here", and it is the same size
+ * on every such card - which is the whole point of the frame being a fixed 4:3
+ * box rather than however much space the text below happened to need.
+ */
+const NO_PHOTO_MARK = `<svg class="dish__nophoto" viewBox="0 0 24 24" width="34" height="34" fill="none"
+     stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"
+     aria-hidden="true" focusable="false">
+  <path d="M4.8 3v6.2"></path>
+  <path d="M7.6 3v6.2"></path>
+  <path d="M10.4 3v6.2"></path>
+  <path d="M4.8 9.2a2.8 2.8 0 0 0 5.6 0"></path>
+  <path d="M7.6 12v9"></path>
+  <path d="M14.4 21v-6.4"></path>
+  <path d="M14.4 14.6c0-5.2 1.6-9.2 5.2-11.6v11.6z"></path>
+</svg>`;
+
+/**
+ * The photograph frame every card has, whether or not this dish has a photograph.
+ *
+ * The frame is unconditional and 4:3 on every card at every width, so a row of
+ * cards is one row of boxes and a guest scrolling down never sees the layout
+ * jump. Inside it there is either the venue's own photograph - itemFigure()'s
+ * job - or the fork-and-knife mark. Those are the only two things that ever go
+ * there.
+ *
+ * The two are kept apart rather than merged on purpose. A photograph that fails
+ * at runtime is handled by dropBrokenPhoto(), which takes the figure out and
+ * takes `dish--photo` off the card with it; .dish--photo is what hides the mark,
+ * so the same event that removes a broken photograph puts the mark back. One
+ * delegated error listener therefore covers all three cases - no photograph, a
+ * photograph that fails, and a card whose photograph loaded - without any of
+ * them being a special case in the markup.
+ */
+function dishFrame(item, action) {
+  return `<div class="dish__frame">
+    ${NO_PHOTO_MARK}
+    ${itemFigure(item)}
+    <div class="dish__action">${action}</div>
+  </div>`;
+}
+
+/*
  * A photograph that will not load, undone rather than papered over.
  *
  * lint-data refuses a photo path with no file behind it, but that is a check on
  * the data at the moment it is linted. Afterwards the file can be deleted, a
- * cache can already hold a year of the wrong bytes, a phone can refuse to
- * decode a webp no desktop ever opened - and then the row that reserved a 64px
- * column has nothing to put in it. That is the one outcome the design rules
- * forbid outright: a gap in front of a paying guest.
+ * cache can already hold a year of the wrong bytes, a phone can refuse to decode
+ * a webp no desktop ever opened - and then a card is carrying a frame with
+ * nothing in it.
  *
- * So the failed figure is removed and the class that reserved its column is
- * removed with it. What is left is not an approximation of the no-photo row, it
- * is that row: same markup, same columns, same text at the left margin, nothing
- * reserved. dishRow() decided the column from the presence of the figure, so
- * the two are taken back down together and cannot be left disagreeing.
+ * So the failed figure is taken out, and the class that said "this card has a
+ * photograph" is taken out with it. That second half is what keeps the two
+ * functions a pair: dropBrokenPhoto() removes `dish--photo`, and `dish--photo`
+ * is what hides the fork-and-knife mark in .dishFrame(). So the same event that
+ * takes out a broken photograph puts the placeholder panel back, and the card
+ * lands on exactly the DOM a dish with no photograph has - same markup, same
+ * frame, same 4:3 box, nothing reserved and nothing shifted.
  *
- * Nothing is put in the figure's place. Not a placeholder, not an icon, not a
- * stock or generated picture, not a different file - a venue's menu shows that
- * venue's own photographs or it shows text.
+ * The frame itself is never touched. It is a property of the card, not of the
+ * photograph, which is what is why a broken file costs one picture and not one
+ * row of the grid.
  *
- * Scoped by closest() to this one row and this one figure, so a single bad file
- * cannot empty the rest of the menu, and the logo - which is an img too - is
- * left alone.
+ * Nothing is put in the figure's place. Not a stock or generated picture, not a
+ * different file - a venue's menu shows that venue's own photographs or it shows
+ * the quiet empty frame.
+ *
+ * Scoped by closest() to this one card and this one figure, so a single bad file
+ * cannot empty the rest of the menu, and the logo - which is an img too - is left
+ * alone.
+ *
+ * The body below is deliberately untouched by the card redesign, because
+ * scripts/e2e.js lifts this function and itemFigure() verbatim out of the served
+ * file and runs them against a stub DOM. Only the description of what "the same
+ * columns" means changed.
  */
 function dropBrokenPhoto(img) {
   if (img?.tagName !== 'IMG') return;
@@ -420,6 +556,16 @@ function haystack(item) {
   return `${names} ${digits} ${money} ${digits.split('').join('')}`.toLowerCase();
 }
 
+/*
+ * One card, in the order the card is read: the frame, then the name, then the
+ * other language under it, then the description, then the price.
+ *
+ * The frame is not conditional. dishFrame() is called for every dish and the
+ * class that says "this card has a photograph" is the only difference between a
+ * card that shows a photograph and a card that shows the fork-and-knife mark -
+ * so `dish--photo` decides that and nothing else does, which is what lets
+ * dropBrokenPhoto() remove it and have the mark come back.
+ */
 function dishRow(item) {
   const { i18n, money } = state;
   const altLang = i18n.secondaryLanguage;
@@ -430,26 +576,35 @@ function dishRow(item) {
   // read as a bug rather than as an absence.
   const descHtml = desc ? `<p class="dish__desc">${escapeHtml(desc)}</p>` : '';
 
-  let action;
-  if (!item.available) {
-    action = `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
-  } else {
-    action = actionHtml(item, i18n);
-  }
+  const action = item.available
+    ? actionHtml(item, i18n)
+    : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
 
   return `<li class="dish ${item.available ? '' : 'dish--out'} ${photo ? 'dish--photo' : ''}"
       data-item="${item.id}" data-hay="${escapeHtml(haystack(item))}">
-    ${photo}
+    ${dishFrame(item, action)}
     <div class="dish__body">
       <h3 class="dish__name">${escapeHtml(i18n.pick(item.name))}</h3>
       ${alt ? `<span class="dish__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
       ${descHtml}
     </div>
     <span class="price dish__price">${money(item.price)}</span>
-    <div class="dish__action">${action}</div>
   </li>`;
 }
 
+/**
+ * The one control a dish has, wherever it is drawn: on its card, or on the hero.
+ *
+ * A single "+" until the dish is in the order, and a "- n +" stepper after that -
+ * the same object in the same place either way, so a guest who taps it once does
+ * not have to find a different shape of control the second time. It carries the
+ * same data-act and data-id the one delegated click handler has always read, so
+ * nothing about how a quantity changes moved.
+ *
+ * The "+" is a glyph and needs a name. It was the word "Add" before, which named
+ * itself; on a photograph corner there is no room for a word, so the label moves
+ * to aria-label - which is where a screen reader was already reading it from.
+ */
 function actionHtml(item, i18n = state.i18n) {
   const qty = state.items.get(item.id) ?? 0;
   if (qty > 0) {
@@ -461,7 +616,8 @@ function actionHtml(item, i18n = state.i18n) {
         aria-label="${escapeHtml(i18n.t('guest.increase'))}">+</button>
     </span>`;
   }
-  return `<button class="add" type="button" data-act="inc" data-id="${item.id}">${escapeHtml(i18n.t('guest.add'))}</button>`;
+  return `<button class="add" type="button" data-act="inc" data-id="${item.id}"
+    aria-label="${escapeHtml(i18n.t('guest.add'))}">+</button>`;
 }
 
 /* ================================================================ search */
@@ -502,6 +658,18 @@ function applySearch() {
 
   $('nothing').hidden = shown !== 0;
   $('menu').hidden = shown === 0;
+
+  /*
+   * The hero goes while a search is running.
+   *
+   * It is above the grid, so it is not one of the rows the search filters, and a
+   * guest who has just typed "mango juice" would otherwise be looking at a
+   * full-width photograph of a pizza they did not ask for, pinned above the four
+   * things they did. The hero comes straight back when the box is cleared,
+   * because it is redrawn by renderHeroHtml() rather than hidden by a rule that
+   * has to remember to undo itself.
+   */
+  if (state.hero) $('hero').hidden = Boolean(q);
 
   // With most of the page hidden, the section being spied is no longer on
   // screen, so the spy has nothing to say until the guest scrolls again.
@@ -586,7 +754,6 @@ function updateRailState() {
 function centreChip(id) {
   if (!id) return;
   const rail = $('rail');
-  if (rail.dataset.all) return; // everything is already visible
   const chip = rail.querySelector(`[data-cat="${CSS.escape(id)}"]`);
   if (!chip) return;
   const target = chip.offsetLeft - (rail.clientWidth / 2) + (chip.offsetWidth / 2);
@@ -613,19 +780,22 @@ const railScroll = () => (calmMotion() ? 'auto' : 'smooth');
  * somewhere to go that way, and the edge fade says the same thing about the
  * names underneath it.
  *
- * Two things take the controls away entirely. "All sections" unwraps the bar,
- * so there is nothing left to scroll. And a coarse pointer swipes: on a phone
- * the buttons cost more width than they earn, and the rule is the pointer
+ * One thing takes the controls away entirely, and it is a coarse pointer: on a
+ * phone the buttons cost more width than they earn, and the rule is the pointer
  * rather than the width, so a touchscreen laptop keeps them and a narrow desktop
  * window keeps them too.
+ *
+ * The bar no longer has a "show everything" state to opt out of. It used to
+ * unwrap into wrapped chips, which made the sticky bar as tall as the whole
+ * section list and then took the chips away from scrolling; every section is
+ * behind the "All sections" sheet now, and the bar is always the bar.
  */
 function updateArrowState() {
   const rail = $('rail');
-  const unwrapped = rail.hasAttribute('data-all');
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const max = rail.scrollWidth - rail.clientWidth;
-  const canLeft = !unwrapped && !coarse && max > 1 && rail.scrollLeft > 1;
-  const canRight = !unwrapped && !coarse && max > 1 && rail.scrollLeft < max - 1;
+  const canLeft = !coarse && max > 1 && rail.scrollLeft > 1;
+  const canRight = !coarse && max > 1 && rail.scrollLeft < max - 1;
 
   $('railPrev').hidden = !canLeft;
   $('railNext').hidden = !canRight;
@@ -718,19 +888,63 @@ function onRailKey(e) {
   else if (e.key === 'End') { e.preventDefault(); rail.scrollTo({ left: rail.scrollWidth, behavior: railScroll() }); }
 }
 
-/* "All sections": unwrap the bar so every section is legible at once. */
-function toggleAllSections() {
-  const rail = $('rail');
-  const btn = $('railAll');
-  const all = rail.toggleAttribute('data-all');
-  btn.setAttribute('aria-expanded', String(all));
-  btn.textContent = all ? state.i18n.t('guest.showOne') : state.i18n.t('guest.allSections');
-  if (all) {
-    rail.scrollLeft = 0;
-    centreChip(state.section);
+/* ------------------------------------------------- all sections, as a sheet */
+
+/**
+ * Every section, one per row, in a sheet over the menu.
+ *
+ * This used to unwrap the category bar into wrapped chips. That was the wrong
+ * shape twice over: seventeen chips wrapping inside a STICKY bar made the bar as
+ * tall as the whole section list, so it stood in front of a screenful of dishes,
+ * and once unwrapped there was nothing left to scroll, so the bar stopped being
+ * a bar. Neither half of that survives a guest closing the thing and scrolling
+ * back up.
+ *
+ * A list in its own sheet is the same information in a form that does not resize
+ * anything behind it, and it is the shape a phone actually wants for seventeen
+ * destinations: one 56px row each, the whole list visible at once, one tap.
+ *
+ * The sheet is built on open rather than kept in the document, for the same
+ * reason the staff board builds its switches on open: a search that hid every
+ * section would otherwise leave the sheet offering taps to headings that are not
+ * there.
+ */
+function renderSectionsList() {
+  const { i18n } = state;
+  const list = $('sectionsList');
+  if (!list) return;
+  list.innerHTML = '';
+  for (const cat of state.menu?.categories ?? []) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'seclist__item';
+    b.dataset.cat = cat.id;
+    b.textContent = i18n.pick(cat.name);
+    b.addEventListener('click', () => {
+      closeSections();
+      scrollToSection(cat.id);
+    });
+    li.append(b);
+    list.append(li);
   }
-  measureTools();
-  updateArrowState();
+}
+
+function openSections() {
+  renderSectionsList();
+  $('sections').hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('sectionsBack').focus({ preventScroll: true });
+}
+
+function closeSections() {
+  const sheet = $('sections');
+  if (sheet.hidden) return;
+  sheet.hidden = true;
+  // Only the review sheet owns the scroll lock after this point. Ordering the
+  // two the other way round would let closing this sheet unlock a review sheet
+  // that is still open.
+  if ($('review').hidden) document.body.style.overflow = '';
 }
 
 /* ============================================================== scroll-spy */
@@ -964,20 +1178,55 @@ function setQty(id, qty) {
   // can make storage and the map disagree, and it is the place that made the map.
   saveCart();
 
-  // One row, not the whole menu. Re-rendering 161 rows on every tap would drop
+  // One card, not the whole menu. Re-rendering 22 cards on every tap would drop
   // the scroll position and make the stepper feel like the page blinked.
   const row = state.rows.get(id);
   const item = state.catalogue.get(id);
   if (row && item) {
     row.querySelector('.dish__action').innerHTML = actionHtml(item);
   }
+  /*
+   * And the hero, when it is the same dish. The featured card is a second place
+   * the same control is drawn, so a tap that changed one and not the other would
+   * show the guest two different quantities for one dish until the page was
+   * reloaded - the one bug a promotion must never have.
+   */
+  const hero = $('hero');
+  if (item && hero && Number(hero.dataset.item) === id) {
+    hero.querySelector('.hero__action').innerHTML = heroActionHtml(item);
+  }
 
   renderOrderBar();
   if (!$('review').hidden) renderReview();
 }
 
+/**
+ * A whole amount, in the currency the venue trades in, spelled with its code.
+ *
+ * money() is the product's money formatter and it is deliberately unchanged:
+ * money(1990) is "Br 1,990", which is what every price on the menu says and
+ * what the review sheet and the confirmation both use. Only the BAR says ETB,
+ * because the bar is the one place a guest looks at a number they have not read
+ * anywhere else and has to be told what it is in - a symbol alone is a guess.
+ *
+ * The code comes from config.currency.code, never from a literal here, because a
+ * hard-coded ETB in this file is exactly the venue-specific string this product
+ * does not have.
+ *
+ * And it is a whole number. currency.decimals is 0 for birr, so money() already
+ * prints no fraction, but a venue that does turn a currency on to two decimals
+ * would otherwise be quoted "1,990.00 ETB" for an amount that is exactly 1,990 -
+ * so the trailing .00 is dropped and a real fraction is not. A figure padded
+ * with zeros a guest does not owe reads as a figure they might owe.
+ */
+function moneyInCode(amount) {
+  const { symbol = '', code } = state.config?.currency ?? {};
+  const whole = state.money(amount).replace(symbol, '').trim().replace(/\.00$/, '');
+  return code ? `${whole} ${code}` : whole;
+}
+
 function renderOrderBar() {
-  const { i18n, money } = state;
+  const { i18n } = state;
   const bar = $('orderbar');
   const count = cartCount();
   if (count === 0) {
@@ -987,7 +1236,7 @@ function renderOrderBar() {
   bar.hidden = false;
   const noun = i18n.t(count === 1 ? 'guest.item' : 'guest.items');
   $('orderbarCount').textContent = `${count} ${noun}`;
-  $('orderbarTotal').textContent = money(cartTotal());
+  $('orderbarTotal').textContent = moneyInCode(cartTotal());
   $('orderbarMore').textContent = i18n.t('guest.viewOrderShort');
 }
 
@@ -1198,7 +1447,8 @@ function wire() {
   $('searchClear').addEventListener('click', clearSearch);
   $('railPrev').addEventListener('click', () => scrollRailBy(-1));
   $('railNext').addEventListener('click', () => scrollRailBy(1));
-  $('railAll').addEventListener('click', toggleAllSections);
+  $('railAll').addEventListener('click', openSections);
+  $('sectionsBack').addEventListener('click', closeSections);
   $('rail').addEventListener('wheel', onRailWheel, { passive: false });
   $('rail').addEventListener('keydown', onRailKey);
   $('rail').addEventListener('scroll', updateArrowState, { passive: true });
@@ -1241,15 +1491,49 @@ function wire() {
    * rather than on a container is what makes it survive every re-render without
    * being rewired. Registered here, beside the click delegation, because wire()
    * is where this page puts the handlers that outlive the markup.
+   *
+   * onBadImage() rather than dropBrokenPhoto() inline, so the second case the
+   * card layout introduces - a hero whose own photograph has just failed - can be
+   * handled without lengthening the listener registration.
    */
-  document.addEventListener('error', (e) => dropBrokenPhoto(e.target), true);
+  document.addEventListener('error', (e) => onBadImage(e.target), true);
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('review').hidden) closeReview();
+      if (!$('sections').hidden) closeSections();
+      else if (!$('review').hidden) closeReview();
       else if (state.query) clearSearch();
     }
   });
+}
+
+/**
+ * An image that would not load, dealt with once.
+ *
+ * Two cards on this page can be left holding nothing by a broken photograph, and
+ * they are fixed in opposite ways.
+ *
+ * A grid card takes the placeholder panel back. dropBrokenPhoto() removes the
+ * figure and the `dish--photo` class, and the class is what hides the mark, so
+ * the card lands on exactly the DOM a dish with no photograph has.
+ *
+ * The hero cannot do that. It is only ever drawn BECAUSE it has a photograph, it
+ * is a full-width photograph, and a full-width panel of the page tint at the top
+ * of the menu is worse than no hero at all - so it goes, and takes its own space
+ * with it rather than leaving a hole where it was.
+ */
+function onBadImage(img) {
+  /*
+   * Asked BEFORE dropBrokenPhoto(), not after, and that ordering is the whole
+   * subtlety here: dropBrokenPhoto() removes the figure, and removing a figure
+   * removes the <img> inside it, so by the time it returns the image is detached
+   * and closest() walks no ancestors at all. Asked afterwards it always answers
+   * "not in a hero" - which is a bug that looks like it works, because the grid
+   * cards genuinely do not need this line.
+   */
+  const wasHero = !!img?.closest?.('.hero__frame');
+  dropBrokenPhoto(img);
+  if (wasHero) $('hero').hidden = true;
 }
 
 boot();

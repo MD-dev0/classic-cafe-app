@@ -2,17 +2,14 @@
    guest.css — the one-page guest menu.
 
    A guest scans a code and is in the menu immediately: no welcome screen, no
-   button to dismiss. Reading order is the brand, the sticky tools, the whole
-   menu in one scroll, and the order bar.
+   button to dismiss. Reading order is the brand, the sticky tools, an optional
+   featured card, the whole menu in one scroll, and the order bar.
 
    The layout, spacing and hierarchy here follow the five reference screens in
    docs/design-target/: a compact header, a search field and category rail in one
-   sticky block of about 104px, a single centred column of list rows, a floating
-   order bar, and the review sheet as one scroll with one total and one Send
-   button. There is no featured or hero card: choosing a dish to feature needs
-   markup and script that this page does not have, and a card that promotes
-   whichever dish happens to be first is a claim about the menu that the menu
-   has not made.
+   sticky block of about 104px, a full-width featured card when the menu names
+   one, two columns of dish cards, a floating order bar, and the review sheet as
+   one scroll with one total and one Send button.
 
    Three rules below are load-bearing and are checked rather than intended:
 
@@ -20,9 +17,11 @@
        in this file is the category rail's edge fade, and it is a mask, not a
        background (scripts/e2e.js asserts both halves of that);
      - every control a guest can press is at least 44px on its short side;
-     - nothing reserves room for a photograph the dish does not have. 153 of
-       this venue's 161 dishes carry no image, so a card that assumed one would
-       be wrong 95% of the time.
+     - a dish with no photograph is a card exactly the size as one that has
+       one. The frame is a fixed 4:3 box on every card at every width, and what
+       fills it when there is no photograph is a quiet fork-and-knife mark in the
+       page's own tint - never a gap, never a differently sized card, and never
+       anything that is not this venue's own photograph.
 
    ========================================================================== */
 
@@ -49,35 +48,69 @@
   --radius: var(--radius-button);
 
   /* The two rhythm values, both on the 8px scale in theme.css. */
-  --card-gap: var(--space-2);
   --section-gap: var(--space-5);
 
   /*
-   * One measure for the whole screen. The menu is a single column of this width
-   * at every viewport - a dish name, its description and its price read as one
-   * line of text beside one figure, and that is a reading width, not a card
-   * grid, so there is nothing to reflow when the window grows.
+   * --card-gap is 12px, and it is deliberately off the 8px scale.
+   *
+   * It is the gutter BETWEEN two dish cards, and the brief is 12px. The scale has
+   * no 12: --space-1 is 8 and --space-2 is 16, and 16 is too loose at this card
+   * width - two columns with a 16px gutter reads as two unrelated lists rather
+   * than as one grid - while 8 is too tight to see the cards apart at all. So this
+   * is the same kind of value as the 44px target: a real measurement that no step
+   * on the scale happens to be. Named, not inlined, so the grid and the card
+   * padding can be read against each other from the top of this file.
+   */
+  --card-gap: 12px;
+
+  /*
+   * One measure for the whole screen, and it is what the two-column grid is
+   * drawn inside.
+   *
+   * Two columns do not want the whole width of a 1366px monitor: at full width
+   * each card is 660px of mostly empty frame with a dish name in the corner of
+   * it, which is a worse card than the same dish at 314px. So the menu still
+   * stops growing, and what changed is what happens inside the measure - it used
+   * to be one wide row and it is now two cards a row.
    *
    * It is a measure rather than a spacing step, the same kind of constant as a
    * 44px target: no step on the 8px scale is a natural fit for a column of text.
-   * --menu-outer is the same column plus the two gutters, which is what a
+   * --menu-outer is the same measure plus the two gutters, which is what a
    * `max-width` on a padded, full-bleed block has to be set to for its CONTENT
-   * to come out at --content-width. Everything that has to line up with the
-   * menu - header, search field, category rail, order bar - is written against
-   * these two names rather than repeating the arithmetic.
+   * to come out at --content-width. Everything that has to line up with the menu
+   * - header, search field, category rail, order bar - is written against these
+   * two names rather than repeating the arithmetic.
    */
   --menu-measure: 640px;
   --menu-outer: calc(var(--menu-measure) + 2 * var(--gutter));
   --content-width: var(--menu-measure);
 
   /*
+   * The page's own padding: 16px at every width.
+   *
+   * Overriding --gutter rather than editing the call sites, for the same reason
+   * --radius is re-pointed above: base.css defines it at 20px, and this file
+   * loads after base.css, so one declaration here moves the header, the search
+   * bar, the category rail, the menu, the empty state, the order bar and both
+   * sheets together and keeps them all on the same x. staff.css, history.css and
+   * print.css never load this file and keep 20px.
+   *
+   * 16px is what leaves two equal columns and the same gutter between them at
+   * 320px - the narrowest phone worth supporting - and it is what the order bar
+   * pads by, so the bar's pill lines up with the cards it floats over.
+   */
+  --gutter: 16px;
+
+  /*
    * Room kept at the foot of the scrolling menu so the fixed order bar never
-   * covers the last dish. A layout constant rather than a spacing step: 144px
-   * is 18 steps and no step on the scale is a natural fit for it. The bar is
-   * 8px of padding above and below a 56px pill, so it is 72px tall before the
-   * home indicator is counted at all, and 144 leaves more than a whole bar's
-   * height of clearance again - the last row, and the menu foot under it, can
-   * be scrolled clear of it.
+   * covers the last dish. A layout constant rather than a spacing step: the bar
+   * is 16px of padding above and below a 56px pill, so it is 88px tall before
+   * the home indicator is counted at all, and 144 leaves more than half a bar's
+   * height of clearance again - the last row, and the menu foot under it, can be
+   * scrolled clear of it. It has to be this generous rather than exactly the
+   * bar's height because a card grid is taller than the row list was, and a
+   * guest has to be able to see that a dish is the last one before they have
+   * scrolled past it.
    *
    * env(safe-area-inset-bottom) is added rather than assumed away: on a phone
    * with a home indicator the bar grows by the inset, and the clearance has to
@@ -86,20 +119,18 @@
   --orderbar-clearance: calc(144px + env(safe-area-inset-bottom));
 
   /*
-   * The dish row's text column has to survive the longest name in four
-   * languages at 390px, so it is minmax(0, 1fr) rather than a fraction and
-   * every text child below carries overflow-wrap. --dish-thumb is an object
-   * frame - a photograph's printed size, the same kind of fixed size as a 44px
-   * hit target - not a spacing step, which is why it is not on the scale.
+   * --dish-thumb is an object frame - a photograph's printed size, the same kind
+   * of fixed size as a 44px hit target - not a spacing step, which is why it is
+   * not on the scale.
    *
-   * 64 x 48, which is the 4:3 frame base.css documents for the menu
-   * thumbnail, and the proportion lint-data.js requires of every photograph
-   * the menu references. It is the same at every width, because the row is the
-   * same at every width.
+   * 64 x 48, which is the 4:3 frame the review sheet's thumbnail uses and the
+   * proportion lint-data.js requires of every photograph the menu references. It
+   * is NOT the menu card's frame any more: a card's frame is a fixed 4:3 box of
+   * its own width (see .dish__frame), because a card's frame cannot be a fixed
+   * pixel size and still be two equal columns.
    */
   --dish-thumb: 4rem;
   --dish-thumb-h: 3rem;
-  --dish-pad: var(--space-2);
 }
 
 /* ============================== page ground ============================== */
@@ -111,10 +142,15 @@ body {
 /* =========================== brand / header ============================== */
 
 /*
- * One compact row: the mark and the business name from config, the language
- * switch, and the table or room the guest is sitting at. Nothing here has to be
- * read before the menu can be used, so it is a header and not a hero — on paper
+ * One compact row: the mark and the business name from config, the table or
+ * room the guest is sitting at, and the language switch. Nothing here has to be
+ * read before the menu can be used, so it is a header and not a hero - on paper
  * it is the two-sentence reference the design was given: brand, then place.
+ *
+ * The switch holds exactly the languages this venue offers, which is read from
+ * config.copy.languages by renderChrome(). A language written but not offered is
+ * not on this bar and costs it nothing, so a venue offering English and Amharic
+ * gets an EN | AAm bar and no other entries, with no change to this file.
  *
  * It is deliberately not the calm full-bleed banner it used to be. At 390px
  * that banner pushed the search field and the first section below the fold, and
@@ -209,6 +245,8 @@ body {
   .welcome .langbar { order: 3; margin-left: auto; }
   .welcome__where { order: 2; }
 }
+
+/* ============================ category bar ========================== */
 
 /* =============================== tools ================================ */
 
@@ -323,6 +361,13 @@ body {
  * No padding of its own. The chips inside are already 44px, so a rail padded
  * by a step above and below would be 60px of sticky bar holding 44px of
  * control - eight pixels of nothing, eight times over, on every screen.
+ *
+ * One horizontal row, always. This used to have a second state in which it
+ * unwrapped into wrapped chips and grew to the height of the whole section
+ * list - inside a STICKY bar, so it stood in front of the dishes behind it.
+ * There is no wrapping state any more and no flex-wrap rule to allow one: every
+ * section is one tap away in the sheet #railAll opens, and the bar is always
+ * exactly one row tall whatever the venue's menu looks like.
  */
 .tools__nav {
   display: flex;
@@ -356,12 +401,6 @@ body {
 .rail[data-fade-r] {
   -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--space-1)), transparent 100%);
   mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--space-1)), transparent 100%);
-}
-.rail[data-all] {
-  flex-wrap: wrap;
-  overflow-x: visible;
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 @media (prefers-reduced-motion: reduce) { .rail { scroll-behavior: auto; } }
@@ -433,7 +472,9 @@ body {
 .rail[data-dragging] { scroll-behavior: auto; cursor: grabbing; }
 .rail[data-dragging] .rail__chip { pointer-events: none; }
 
-/* A pill to match the chips it sits beside, and 44px like them. */
+/* A pill to match the chips it sits beside, and 44px like them. It opens the
+   section sheet rather than changing this bar, so there is no pressed state to
+   style: it is a button that opens something, and it is never "on". */
 .tools__all {
   flex-shrink: 0;
   margin-left: var(--space-1);
@@ -451,7 +492,134 @@ body {
 
 .tools__all:hover { color: var(--ink); border-color: var(--line-strong); }
 .tools__all:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tools__all[aria-expanded='true'] { background: var(--primary); color: var(--on-petrol); border-color: var(--primary); }
+
+/* ============================== hero card =========================== */
+
+/*
+ * The featured dish, as one full-width card above everything else.
+ *
+ * Not a bigger dish card: the whole page width, so it cannot be mistaken for one
+ * of the two-column grid's cards when a guest scrolls and comes back to it. The
+ * parts are the same ones - the same frame, the same "+", the same name / other
+ * language / description / price order - at the size this screen is actually
+ * read at.
+ *
+ * It is inside .menu, so it gets the same measure, the same page padding and the
+ * same 12px gutter to the section heading beneath it as every card. It does NOT
+ * get a shadow or a gradient, because no surface on this page has one.
+ */
+.hero {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--section-gap);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  overflow: hidden;
+}
+
+.hero__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.hero__name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.hero__alt {
+  display: block;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  overflow-wrap: break-word;
+}
+
+.hero__desc {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--ink-mute);
+  overflow-wrap: break-word;
+}
+
+.hero__price {
+  margin-top: auto;
+  padding: var(--space-1) var(--space-3) var(--space-3);
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.125rem;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The hero's control, in the same corner of the same frame as a card's. The same
+ * absolute position and the same 44px disc, so tapping "+" here and tapping "+"
+ * on the same dish further down are the same gesture in two places.
+ */
+.hero__action {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 44px;
+}
+
+/* =========================== all sections ========================== */
+
+/*
+ * Every section, one per row, in the sheet that #railAll opens.
+ *
+ * A list, at 56px a row, rather than a second row of chips inside the sticky
+ * bar. Seventeen chips wrapping inside a sticky bar makes the bar as tall as the
+ * section list it is meant to summarise, and a sticky bar that tall stands in
+ * front of a screenful of dishes - which is the reason this is a sheet over the
+ * page instead of an unwrapped bar.
+ *
+ * 56 rather than 44: a list of destinations is browsed by reading, not by
+ * hunting for a target, and 56 is the same height the order bar's pill and the
+ * Send button already use on this screen.
+ */
+.seclist {
+  list-style: none;
+  padding: var(--space-2) var(--gutter) calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+.seclist__item {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: var(--paper);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: break-word;
+}
+
+.seclist__item + .seclist__item { margin-top: var(--space-1); }
+
+.seclist__item:hover { border-color: var(--line-strong); }
+.seclist__item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ================================ menu ============================== */
 
@@ -514,107 +682,122 @@ body {
   color: var(--ink-soft);
 }
 
-/* ------------------------------ dish list ------------------------------ */
+/* ------------------------------ dish grid ------------------------------ */
 
 /*
- * One column, at every width.
+ * Two columns, at every width, equal, 12px apart.
  *
- * The menu is a list a guest reads down, not a grid of cards they browse, and it
- * stops growing at --menu-measure. A three-column grid at 1366px puts four
- * dishes side by side and forces a guest holding a phone to remember which
- * column a dish was in; one 640px column is the same reading on a phone and on a
- * laptop, and it is the width at which a name, its description and its price sit
- * beside one figure without any of the three being shortened to make room.
+ * Not `repeat(auto-fit, minmax(...))`, and that is the whole argument for this
+ * rule. An auto-fit grid gives a phone one column and a desktop four, which means
+ * a guest who reads this menu on a phone in the restaurant and a guest who reads
+ * it on a laptop at home see different menus - and the phone is the screen this
+ * is for. Two columns on a 320px phone is 146px a card, which is enough for a
+ * name on two lines, a price and a 44px control; two columns on a 1366px desktop
+ * is the same menu, just centred in more space. Equal columns (`minmax(0, 1fr)`,
+ * twice) rather than content-sized ones so one long Amharic name cannot take a
+ * whole row to itself, and the same two tracks at every width so nothing about
+ * the layout is a surprise at a size nobody tested.
+ *
+ * `align-items: stretch` is the default and is left off deliberately: it is what
+ * makes every card in a row the same height as its tallest neighbour, which is
+ * half of why a card never has to reserve room for text it does not have.
  */
 .dishes {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--card-gap);
 }
 
-/* ------------------------------ dish row ------------------------------ */
+/* ------------------------------ dish card ------------------------------ */
 
 /*
- * The row, as the reference screens draw it. The text - name, then the
- * description, then the price - is one column on the left; the photograph, when
- * the dish has one, is the far right; and the one control is the bottom right,
- * under the photograph rather than beside it. Five decisions in here are the
- * layout:
+ * One dish, as a card: the frame, then the words, then the price.
  *
- *   1. `minmax(0, 1fr)` and not `1fr`. A grid track's default minimum is its
- *      content, so one long unbroken Amharic or Arabic name would push the
- *      price out of the row rather than wrap. Zero lets the track shrink and
- *      the text wrap instead.
- *   2. The price is in the TEXT column, under the description, not in a rail of
- *      its own. It is the third line of one block of words, which is what makes
- *      the column read as a list: every price on the page is at the same x, and
- *      it lines up with the description above it rather than floating away from
- *      the name.
- *   3. The photograph track and the control track are SEPARATE tracks. An
- *      earlier version put the control in the photograph's own 64px column,
- *      which is narrower than a stepper (two 44px targets and a count is 124px),
- *      so the control overflowed into the photograph and the two touched. Two
- *      tracks and a 16px column-gap - one step, comfortably over the 12px the
- *      brief asks for - means they cannot touch at any width.
- *   4. Nothing is reserved for a photograph that does not exist. itemFigure()
- *      emits no figure at all and .dish--photo only exists when a figure does,
- *      so 153 of this venue's 161 rows have no third track and no gap beside
- *      one: the text runs to the full measure instead of stopping short of an
- *      empty 64px.
- *   5. The hairline is the card's border, written out again as a bottom rule.
- *      It is the same 1px it already was, and it keeps the row-division
- *      contract this stylesheet has always had with scripts/e2e.js.
+ * A flex column rather than a grid. There is one column here, and the three
+ * children are three bands, and the only thing the layout has to solve is "put
+ * the price at the bottom and keep it there when the card is stretched to match
+ * a taller neighbour" - which is `margin-top: auto` on the price and a flex: 1
+ * body. A grid would be a second way of saying the same thing.
+ *
+ * The frame is the first child and flex: 0, so it never gives up its 4:3 to the
+ * text below. The body takes the slack. The price is last, right-aligned, and
+ * therefore at the same x as every other price in its column on every card -
+ * which is the row-division contract this stylesheet has always had with
+ * scripts/e2e.js, now read down a column rather than across a row.
  */
 .dish {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "body   body"
-    "price  action";
-  column-gap: var(--space-2);
-  row-gap: var(--space-1);
-  align-items: start;
-  padding: var(--dish-pad);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   background: var(--paper);
   border: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
   border-radius: var(--card-radius);
+  /*
+   * The card clips its own corners so the frame's photograph is cut to the
+   * card's radius rather than needing four corner radii of its own, and so a
+   * photograph that is wider than the frame is still bounded by the card.
+   */
+  overflow: hidden;
   transition: border-color var(--quick) var(--ease);
 }
 
 .dish:hover { border-color: var(--line-strong); }
 
 /*
- * A dish with a photograph gets a third track, between the text and the control.
- * Nothing about a dish without one changes: there is no figure and no
- * .dish--photo class, so it never reserves the track or the gap.
+ * A dish the kitchen has finished. It keeps its place in the grid and its price -
+ * a guest scanning a menu still needs to be able to read what is gone - and
+ * steps out of the way. The photograph goes with it, so a finished dish does not
+ * keep advertising itself with a full-colour plate of food.
  */
-.dish--photo {
-  grid-template-columns: minmax(0, 1fr) var(--dish-thumb) auto;
-  grid-template-areas:
-    "body  photo  action"
-    "price photo  action";
-}
+.dish--out { opacity: 0.6; }
+.dish--out .dish__figure { filter: grayscale(1); }
 
-.dish__figure {
-  grid-area: photo;
+/* ---------------------------- the photo frame --------------------------- */
+
+/*
+ * The 4:3 frame, on every card, whether or not this dish has a photograph.
+ *
+ * `aspect-ratio` rather than a height in pixels, because the frame's width is
+ * half the grid and the grid's width is the viewport: a fixed height would make
+ * the frame the wrong shape at every width except one. 4:3 is the proportion
+ * lint-data.js requires of every photograph on disk, so the file is composed for
+ * this crop and object-fit: cover has almost nothing to cut.
+ *
+ * It is unconditional on purpose. A frame that only existed for a dish with a
+ * photograph would mean a card with a photograph is taller than its neighbour
+ * without one, and a row of cards would step up and down as the guest scrolls -
+ * the exact raggedness the two equal grid columns exist to remove.
+ */
+.dish__frame,
+.hero__frame {
   position: relative;
-  align-self: start;
-  width: var(--dish-thumb);
-  height: var(--dish-thumb-h);
-  border-radius: var(--radius);
-  overflow: hidden;
-  /* The neutral block the photograph sits on while it decodes. A lazy image is
-     not a broken image, and it is never replaced by something that is not this
-     venue's own photograph - so the wait is a flat ground, and a dish with no
-     photograph at all has no figure to hold it. */
+  flex: 0 0 auto;
+  aspect-ratio: 4 / 3;
   background: var(--chalk-deep);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
 }
 
-.dish__figure img {
+/*
+ * The photograph, filling the frame.
+ *
+ * The figure is what dropBrokenPhoto() finds and removes, so it has to be the
+ * element wrapping the <img> - but it no longer decides the frame's size. That
+ * was a fixed 64 x 48 track when the photograph sat in a column beside the text;
+ * it is now the whole frame, so `inset: 0` on both axes and the img does the
+ * covering.
+ */
+.dish__figure,
+.hero__figure {
+  position: absolute;
+  inset: 0;
+}
+
+.dish__figure img,
+.hero__figure img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -622,71 +805,144 @@ body {
   object-fit: cover;
 }
 
-.dish__body {
-  grid-area: body;
-  min-width: 0;
+/*
+ * The empty frame: the page's own tint with a fork and a knife in it.
+ *
+ * Not a stand-in for a photograph of this venue's food, and never generated,
+ * downloaded or invented - it is the quiet mark that says "no photograph of this
+ * dish", drawn as one path per stroke for the same reason the search glass is.
+ *
+ * It is in the frame of every card and hidden by `.dish--photo`, which is the one
+ * class that means "this card has a photograph". That is what makes the two
+ * failure modes agree: a card that never had a photograph shows it because it
+ * never got the class, and a card whose photograph fails at runtime shows it
+ * again because dropBrokenPhoto() takes the class off in the same step it takes
+ * the figure out. Neither path has to know about the other.
+ */
+.dish__nophoto {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: block;
+  color: var(--ink-faint);
 }
 
+.dish--photo .dish__nophoto { display: none; }
+
+/* ------------------------------- the words ------------------------------ */
+
+.dish__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2) 0;
+}
+
+/*
+ * The name, on at most two lines.
+ *
+ * A card is 146px wide at the narrowest phone this is built for, and a name like
+ * "1 Whole Chicken Roasted" will not fit on one. Two lines is the whole point of
+ * the card rather than the row: it is the longest the dish name can be before
+ * this card is taller than its neighbour, and the grid cannot equalise heights
+ * across rows, only within one.
+ *
+ * The clamp is -webkit-box rather than a fixed height, so the box is as tall as
+ * the lines it actually has: a one-line name leaves no gap under it, and the
+ * price still lands at the bottom of the card because .dish__price has
+ * margin-top: auto.
+ */
 .dish__name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 1rem;
-  line-height: 1.35;
+  font-size: 0.9375rem;
+  line-height: 1.3;
   letter-spacing: -0.005em;
   color: var(--ink);
   overflow-wrap: break-word;
   min-width: 0;
 }
 
+/*
+ * The other language, on one line.
+ *
+ * One line and not two, unlike the name: this is the same dish in the guest's
+ * other language, so it is a caption rather than a heading, and an Amharic name
+ * is long enough that a second line here would push the description off a card
+ * whose price still has to sit at the bottom. It ellipsises rather than being
+ * clamped, because a clipped second line of a translation is worse than a
+ * shortened first one - and the name in the guest's OWN language is the line
+ * above it, in full.
+ */
 .dish__alt {
   display: block;
   font-size: 0.8125rem;
-  line-height: 1.5;
+  line-height: 1.4;
   color: var(--ink-soft);
-  overflow-wrap: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 /*
- * The description, whole. The reference rows draw it short and end it with an
- * ellipsis, but an ellipsis needs somewhere to read the rest, and the dish
- * sheet that would be that place is not something this page can open - so a
- * clamp here would hide a dish's description from the guest with no way back to
- * it. What the venue wrote is what the guest reads; the row keeps its own
- * 55ch measure so it stays a comfortable line length instead of running the
- * full width of a desktop card.
+ * The description, on at most two lines.
+ *
+ * This reverses a decision this stylesheet made deliberately and documented at
+ * length: the description used to run whole, on the grounds that a clamp hides
+ * text with nowhere to read the rest of it. That was true while a dish was a full
+ * width row. It is not true of a card, where the alternative is not "the whole
+ * description" but "this card is twice as tall as its neighbour and the grid
+ * breaks", and there is still no dish sheet to open - so the two lines are the
+ * beginning of the sentence, and the brief asked for two.
+ *
+ * The card grid is the reason, not the width: at 146px a full description runs
+ * to five or six lines on a dish like Beef Steak.
+ *
+ * 13px rather than 12px, so it is the same size as the Amharic line above it and
+ * one step down from the name - a card has room for three sizes and no more, and
+ * a description that is a third size smaller than everything else on the card is
+ * not a description a guest will read before choosing.
  */
 .dish__desc {
-  margin-top: 4px;
-  max-width: 55ch;
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--ink-soft);
+  line-height: 1.4;
+  color: var(--ink-mute);
   overflow-wrap: break-word;
+  min-width: 0;
 }
 
 /*
- * The price is a figure, and it is the last line of the left-hand column - under
- * the name and its description, at the same x on every row, so the eye runs
- * down one column of them. It is petrol, not brass: brass on this cream is
- * roughly 2.5:1, which is a rule colour and not a text colour; a price a guest
- * cannot read in daylight is a price that has failed, whatever it looks like on
- * a monitor.
+ * The price, at the bottom of the card.
  *
- * width: fit-content with justify-self: start keeps the box on its text, so the
- * right alignment is a no-op rather than a way of pushing the figure into the
- * middle of the row, and it stays declared for the row-division contract in
+ * `margin-top: auto` inside the flex column is what puts it on the last line of
+ * every card in a row rather than at whatever height its own text finished -
+ * so the prices are at one x AND one y within a row, which is a stronger version
+ * of the alignment this stylesheet has always claimed and is asserted in
  * scripts/e2e.js.
+ *
+ * It is petrol, not brass: brass on this cream is roughly 2.5:1, which is a rule
+ * colour and not a text colour; a price a guest cannot read in daylight is a
+ * price that has failed, whatever it looks like on a monitor.
  */
 .dish__price {
-  grid-area: price;
-  align-self: end;
-  justify-self: start;
-  width: fit-content;
-  max-width: 100%;
+  margin-top: auto;
+  align-self: stretch;
+  padding: var(--space-1) var(--space-2) var(--space-2);
   text-align: right;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 1rem;
+  font-size: 0.9375rem;
   color: var(--primary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -709,32 +965,44 @@ body {
   color: var(--oxblood);
 }
 
+/* ---------------------------- the one control --------------------------- */
+
 /*
- * The one control on the row, at the right, under the photograph. It sits in a
- * track of its own that is sized by what is in it - `auto`, not the
- * photograph's fixed width - so a stepper is 124px wide and can never run into
- * the figure beside it, and it is at least 44px on both sides whatever is in it,
- * so a finished dish's tag and a dish's "Add" occupy the same space on every
- * row.
+ * The "+", on the photograph's bottom-right corner.
  *
- * align-self: end puts it on the price's line. In the no-photo variant it is on
- * its own row already; in the photo variant its cell spans both rows, so this is
- * what keeps it aligned with the price instead of floating at the top.
+ * Out of the text and off the side of the card entirely. A control beside the
+ * name had to be 124px wide once it became a stepper - two 44px targets and a
+ * count - and on a 146px card that left the name about twenty pixels, so the
+ * stepper was competing with the dish for the same column and the dish lost. The
+ * corner of the photograph is the one place on a card that is large enough to
+ * hold a 44px target and is not text.
+ *
+ * It sits on the photograph rather than under it because the frame is already
+ * there: a control beside or below the frame would add a band of control to
+ * every card and make the cards taller for the sake of one number.
+ *
+ * `z-index: 1` because the photograph is absolutely positioned and would
+ * otherwise stack above it.
  */
 .dish__action {
-  grid-area: action;
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  align-self: end;
   min-height: 44px;
 }
 
-.stepper { display: inline-flex; align-items: center; gap: 4px; }
-
 /*
- * The "Add" that stands in for the stepper before a dish is in the order.
- * Filled, because it is the one thing on the row a guest came here to press.
+ * The "Add" control, wherever it is drawn.
+ *
+ * The card's own rule below makes it a 44px circle on the photograph corner;
+ * this is the shared base it inherits from, so the demo picker's buttons and any
+ * future surface keep the one control rather than each inventing one. It is the
+ * same rule base.css draws, kept here because the guest screen re-points --radius
+ * and sets its own sizes on top.
  */
 .add {
   min-height: 44px;
@@ -757,13 +1025,67 @@ body {
 .add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /*
- * A dish the kitchen has finished. It keeps its place in the list and its
- * price - a guest scanning a menu still needs to be able to read what is gone -
- * and steps out of the way. The photograph goes with it, so a finished dish does
- * not keep advertising itself with a full-colour plate of food.
+ * The "+" itself: a filled 44px circle.
+ *
+ * Filled, because it is the one thing on the card a guest came here to press, and
+ * because a petrol disc is the one mark that reads against any photograph of any
+ * dish. It is the same control as the stepper's "+" and the same size - the
+ * first tap and the second tap are on the same pixels.
  */
-.dish--out { opacity: 0.6; }
-.dish--out .dish__figure { filter: grayscale(1); }
+.dish__frame .add,
+.hero__frame .add {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-petrol);
+  font-size: 1.25rem;
+}
+
+/* The stepper, in the same corner, and the same two 44px targets. */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.stepper .step {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.stepper .count {
+  min-width: 24px;
+  font-size: 0.875rem;
+  color: var(--ink);
+}
+
+/*
+ * Inside the pill both buttons are quiet, because the pill is already the object.
+ * Filling the "+" green inside it would make the stepper read as two controls
+ * with a number between them rather than as one control with a value.
+ */
+.stepper .step[data-act='inc'],
+.stepper .step[data-act='inc']:hover:not([disabled]) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--primary);
+}
+
+.stepper .step:hover:not([disabled]) {
+  background: var(--petrol-tint);
+  color: var(--primary);
+}
 
 /* ============================== foot ================================= */
 
@@ -809,14 +1131,18 @@ body {
 
 /*
  * Full-bleed ground, one pill on it. The pill is capped at --content-width so
- * its edges line up with the menu and the header above it at every width, and
- * --orderbar-clearance at the foot of the menu is what guarantees the last dish
- * can be scrolled out from under it - clearance included, so that a phone with
- * a home indicator still has room to scroll the last row above it.
+ * its edges line up with the menu and the header above it at every width, and it
+ * is padded by the page's own 16px so the pill's left edge is the left edge of
+ * the cards it floats over. --orderbar-clearance at the foot of the menu is what
+ * guarantees the last card can be scrolled out from under it - clearance
+ * included, so that a phone with a home indicator still has room to scroll the
+ * last row above it.
  *
- * Both halves of the bar are real figures and both stay: the count guest.js
- * writes from the cart, and the total it formats with money(). Neither is
- * replaced by a summary.
+ * One sentence in three parts: what the tap does, what is in it, what it costs.
+ * All three are always present, in the order they are read, and none of them is
+ * dropped at a narrow width - an earlier version hid "View order" below 480px,
+ * which is exactly the phone this is for, and left a guest with a number and no
+ * statement of what tapping it would do.
  */
 .orderbar {
   position: fixed;
@@ -830,57 +1156,89 @@ body {
 .orderbar__inner {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 5px;
   width: 100%;
   max-width: var(--content-width);
   margin: 0 auto;
-  padding: var(--space-1) var(--space-3);
+  padding: 0 clamp(8px, 2.5vw, var(--space-2));
   min-height: 56px;
   border-radius: var(--card-radius);
   background: var(--primary);
   color: var(--on-petrol);
+  /*
+   * One clamp on the pill's own font-size, and the three parts are sized in em
+   * from it, so the whole sentence scales together and keeps its proportions.
+   *
+   * It has to scale rather than sit at one size, because the sentence is a
+   * translation and this venue's Amharic for "View order" is fourteen glyphs
+   * where the English is ten: at a fixed 13px the three parts together are about
+   * 275px, and a 320px phone has 256px of pill to put them in. Scaling the
+   * sentence down as the window narrows keeps all three parts whole at every
+   * width instead of dropping one - which is what the rule below used to do, on
+   * the one screen this is built for.
+   */
+  font-size: clamp(0.75rem, 3.2vw, 0.9375rem);
 }
 
 .orderbar__inner:hover { background: var(--petrol-deep); }
 .orderbar__inner:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/*
+ * "View order" first, and in the quietest of the three weights, because it is
+ * the instruction rather than the news: it says what tapping the bar does, and a
+ * guest has to read past it to find what they have ordered and what it costs.
+ *
+ * It is the only part that is allowed to give ground. min-width: 0 with an
+ * ellipsis means that a venue whose translation is longer than the bar can hold
+ * loses the tail of the instruction and keeps both numbers - which is the right
+ * way round, because "3 items / 1,990 ETB" is still actionable while a total
+ * that has been pushed off the edge of the screen is not.
+ */
+.orderbar__more {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 0.875em;
+  color: color-mix(in srgb, var(--on-petrol) 78%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The two separators. Decorative in the markup, and quiet here: this is one
+   sentence in three parts, not three items in a list. */
+.orderbar__sep {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--on-petrol) 45%, transparent);
+  font-size: 0.875em;
+  line-height: 1;
+}
+
 .orderbar__count {
+  flex: 0 0 auto;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 1rem;
+  font-size: 1em;
   white-space: nowrap;
 }
 
 /*
  * The total is a figure, and this is the one place a figure is set in brass:
- * on petrol, at 18px, where it is the brightest thing in the bar. It is ordered
- * last and pushed to the right edge, so the bar reads as one sentence - what is
- * in it, what it costs - with the control beside it rather than between them.
+ * on petrol, and the brightest thing in the bar. Last in the row, so the eye
+ * finishes on the number the guest came for, and it carries the currency code
+ * because this is the only number on the page a guest has not already read
+ * somewhere else.
  */
 .orderbar__total {
-  order: 3;
+  flex: 0 0 auto;
   margin-left: auto;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 1.125rem;
+  font-size: 1.2em;
+  line-height: 1.15;
   color: var(--brass-light);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.orderbar__more {
-  order: 2;
-  font-size: 0.8125rem;
-  color: color-mix(in srgb, var(--on-petrol) 75%, transparent);
-  white-space: nowrap;
-}
-
-/*
- * "View order" is the last word in a bar that already carries a count and a
- * total in two languages. Amharic is the longest of the four, so the cut is
- * set where the bar is genuinely full rather than at a round number.
- */
-@media (max-width: 479px) { .orderbar__more { display: none; } }
 
 /* ============================== review ============================== */
 
@@ -997,9 +1355,15 @@ body {
 }
 
 /*
- * The same 64 x 48 frame the menu row uses, from the same two tokens, so a dish
- * looks the same on both screens and neither has a size of its own. The
- * column-gap of a full step above is what keeps the stepper on the row below
+ * The review sheet's thumbnail, at the same 64 x 48 as before.
+ *
+ * This one screen has NOT been turned into cards. A review line is name and
+ * quantity and line total, checked once before the guest commits to it, and it is
+ * the full width of the sheet - so a card grid here would buy nothing and cost
+ * the width that the line total and the stepper need. It keeps its own fixed
+ * frame from the same two tokens, which is why those tokens still exist.
+ *
+ * The column-gap of a full step above is what keeps the stepper on the row below
  * from touching the figure beside the name.
  */
 .line__figure {

@@ -575,7 +575,28 @@ group('5. One-page menu contract');
   check('the wheel only scrolls the bar while the bar has somewhere to go',
     guestJs.text.includes('onRailWheel') && guestJs.text.includes('atEnd'));
   check('the bar can be dragged with a pointer', guestJs.text.includes('wireRailDrag'));
-  check('"all sections" unwraps the bar', guestJs.text.includes('toggleAllSections'));
+  /*
+   * "All sections" used to unwrap this bar into wrapped chips. It opens a list
+   * sheet instead, and the reason is in the stylesheet: unwrapping made a STICKY
+   * bar as tall as the whole section list and then took the chips away from
+   * scrolling. So this no longer asserts the old behaviour - it asserts the new
+   * one, and specifically that the bar cannot grow, because "one horizontal row"
+   * is only true while nothing is allowed to wrap it.
+   */
+  check('"all sections" opens a sheet of sections rather than unwrapping the bar',
+    guestJs.text.includes('openSections') &&
+      guestJs.text.includes('closeSections') &&
+      guestJs.text.includes('renderSectionsList') &&
+      !guestJs.text.includes('toggleAllSections'),
+    'a list in its own sheet; the unwrapping state is gone');
+  check('  ...and the bar still cannot wrap, so it stays one row whatever the menu',
+    /\.rail\s*\{[^}]*}/.test(guestCss.text) &&
+      !/flex-wrap:\s*wrap/.test(guestCss.text.split('.rail')[1]?.split('}')[0] ?? '') &&
+      !guestCss.text.includes('[data-all]'),
+    'no flex-wrap: wrap and no data-all rule anywhere in guest.css');
+  check('  ...and the sheet is a real dialog with one row per section',
+    page.text.includes('id="sections"') && page.text.includes('role="dialog"') &&
+      page.text.includes('id="sectionsList"') && guestCss.text.includes('.seclist__item'));
   check('a drag over a chip does not also press it', guestJs.text.includes('moved > 6'));
 
   /* Look: no emoji, and none of the things a template ships with. */
@@ -597,13 +618,69 @@ group('5. One-page menu contract');
     (withoutMasks.match(/[^;{}]*linear-gradient[^;]*/) ?? [''])[0].trim().slice(0, 60));
   check('  ...and the edge fade is a mask on the bar, not a painted background',
     /mask-image\s*:\s*linear-gradient/.test(guestCss.text) && !/background[^;]*linear-gradient/.test(guestCss.text));
-  check('the price column is a fixed width, so prices line up',
-    /\.dish\s*\{[^}]*grid-template-columns:[^;]*\d/.test(guestCss.text) &&
-    /\.dish__price\s*\{[^}]*text-align:\s*right/.test(guestCss.text));
-  check('rows are divided by a hairline, not by cards',
-    /\.dish\s*\{[^}]*border-bottom:\s*1px solid var\(--line\)/.test(guestCss.text));
-  check('a dish with no photograph has no box reserved for one',
-    /\.dish--photo/.test(guestCss.text) && guestJs.text.includes('item.image_url'));
+  /*
+   * The grid and the card. Both halves of this used to be about ONE column of
+   * list rows and neither survives: the grid is two equal columns, and a card is
+   * a card rather than a hairline row. What is asserted here is the new shape,
+   * not a weaker version of the old one - the claims below are the ones the
+   * brief actually makes, and each of them would fail if the layout went back to
+   * a single column.
+   */
+  check('the dishes are a two-column grid of equal columns at every width',
+    /\.dishes\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(guestCss.text),
+    'exactly two tracks, and no media query anywhere changes them');
+  check('  ...with no breakpoint that would give a phone a different number of columns',
+    !/@media[^{]*\{[^}]*\.dishes\s*\{[^}]*grid-template-columns/.test(guestCss.text),
+    'two columns at 320px and at 1366px, so the phone and the laptop see one menu');
+  check('  ...and the gutter between them is 12px, from a named token',
+    /--card-gap:\s*12px/.test(guestCss.text) && /\.dishes\s*\{[^}]*gap:\s*var\(--card-gap\)/.test(guestCss.text));
+  check('  ...on a page padded by one value, used by the menu and the order bar alike',
+    /--gutter:\s*16px/.test(guestCss.text) &&
+      /\.menu\s*\{[^}]*padding:[^;]*var\(--gutter\)/.test(guestCss.text) &&
+      /\.orderbar\s*\{[^}]*padding:[^;]*var\(--gutter\)/.test(guestCss.text),
+    'so the order bar pill lines up with the cards it floats over');
+  check('every card has the same 4:3 frame, so cards in a row never differ in height',
+    /\.dish__frame,\s*\.hero__frame\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3/.test(guestCss.text));
+  check('  ...and the frame is unconditional - not a class only a photographed dish gets',
+    /function dishFrame\(/.test(guestJs.text) &&
+      /function dishRow\([\s\S]{0,900}dishFrame\(item, action\)/.test(guestJs.text),
+    'dishFrame() is called for every dish, so a card with no photograph is not shorter');
+  check('the price lines up in every card, bottom right',
+    /\.dish__price\s*\{[^}]*text-align:\s*right/.test(guestCss.text) &&
+      /\.dish__price\s*\{[^}]*margin-top:\s*auto/.test(guestCss.text),
+    'right-aligned, and pushed to the bottom so prices in a row share one y');
+  check('the name clamps at two lines, the Amharic line at one, the description at two',
+    /\.dish__name\s*\{[^}]*-webkit-line-clamp:\s*2/.test(guestCss.text) &&
+      /\.dish__alt\s*\{[^}]*white-space:\s*nowrap/.test(guestCss.text) &&
+      /\.dish__desc\s*\{[^}]*-webkit-line-clamp:\s*2/.test(guestCss.text));
+  check('the card is divided by its own hairline on every side, not by a shared row rule',
+    /\.dish\s*\{[^}]*border:\s*1px solid var\(--line\)/.test(guestCss.text) &&
+      /\.dish\s*\{[^}]*border-radius:\s*var\(--card-radius\)/.test(guestCss.text));
+  check('the control sits on the photograph corner at 44px, and nothing sits beside the name',
+    /\.dish__action\s*\{[^}]*position:\s*absolute/.test(guestCss.text) &&
+      /\.hero__action\s*\{[^}]*position:\s*absolute/.test(guestCss.text) &&
+      /\.dish__frame \.add,\s*\.hero__frame \.add\s*\{[^}]*width:\s*44px[^}]*height:\s*44px/.test(guestCss.text) &&
+      /\.stepper \.step\s*\{[^}]*width:\s*44px[^}]*height:\s*44px/.test(guestCss.text));
+  /*
+   * The photograph placeholder. This is the one that reversed: it used to assert
+   * that a dish with no photograph had NO box reserved for one, which is exactly
+   * right for a list row and exactly wrong for a card grid, where the box is what
+   * keeps a row of cards one height. The new claim is that the placeholder is the
+   * SAME SIZE as a photograph and is drawn by every card - so a card never
+   * reserves nothing, and a failed photograph lands on the same card as one that
+   * never had a photograph.
+   */
+  check('a dish with no photograph gets a same-size placeholder panel, not a gap',
+    /\.dish--photo \.dish__nophoto\s*\{\s*display:\s*none/.test(guestCss.text) &&
+      /function dishFrame\(/.test(guestJs.text) &&
+      /NO_PHOTO_MARK/.test(guestJs.text),
+    'the mark is in every frame and .dish--photo - the only class that means "has a photograph" - hides it');
+  check('  ...and it is the page tint, so it reads as part of the menu rather than as a fault',
+    /\.dish__frame,\s*\.hero__frame\s*\{[^}]*background:\s*var\(--chalk-deep\)/.test(guestCss.text) &&
+      /\.dish__nophoto\s*\{[^}]*color:\s*var\(--ink-faint\)/.test(guestCss.text));
+  check('  ...and it is drawn, not typed, so it is the same shape on every device',
+    guestJs.text.includes('<svg class="dish__nophoto"') && guestJs.text.includes('aria-hidden="true"'),
+    'one inline svg, the same way the search glass and the rail chevrons are drawn');
 
   /*
    * A photograph that fails at runtime.

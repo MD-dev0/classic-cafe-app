@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS MENU_ITEMS (
   available   INTEGER NOT NULL DEFAULT 1,
   photo_note  TEXT    NOT NULL DEFAULT '',
   retired     INTEGER NOT NULL DEFAULT 0,
-  sold_out    INTEGER NOT NULL DEFAULT 0
+  sold_out    INTEGER NOT NULL DEFAULT 0,
+  featured    INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS MENU_ITEM_I18N (
@@ -131,6 +132,27 @@ if (!columnsOf('MENU_ITEMS').has('retired')) {
 if (!columnsOf('MENU_ITEMS').has('sold_out')) {
   db.exec('ALTER TABLE MENU_ITEMS ADD COLUMN sold_out INTEGER NOT NULL DEFAULT 0');
   console.log('  migrated MENU_ITEMS: added sold_out');
+}
+
+/*
+ * featured: the one dish the kitchen wants promoted above the menu.
+ *
+ * A column of its own, and NOT a column folded into `available` or `sold_out`.
+ * Both of those answer a different question - is the dish on the menu, is it
+ * finished today - and a menu that could not be described without also
+ * describing its promotions is a menu whose promotions will be wrong. It is also
+ * additive in the strict sense: NOT NULL DEFAULT 0, which SQLite can add to a
+ * populated table by ALTER TABLE without rebuilding it, so an existing orders.db
+ * gains the column at boot and every existing row reads back 0 - that is, no
+ * dish is featured, which is what a database written before this feature existed
+ * must honestly say. Nothing is backfilled and nothing is invented.
+ *
+ * It is venue data, like `available` and `price`: seeded from data/menu.json on
+ * every boot. Nothing on the floor writes it, and no order touches it.
+ */
+if (!columnsOf('MENU_ITEMS').has('featured')) {
+  db.exec('ALTER TABLE MENU_ITEMS ADD COLUMN featured INTEGER NOT NULL DEFAULT 0');
+  console.log('  migrated MENU_ITEMS: added featured');
 }
 
 /*
@@ -252,13 +274,14 @@ export function seed({ quiet = false } = {}) {
 
   const lang = defaultLang();
   const upsertItem = db.prepare(`
-    INSERT INTO MENU_ITEMS (id, category, name, description, price, image_url, available, photo_note, retired)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+    INSERT INTO MENU_ITEMS (id, category, name, description, price, image_url, available, photo_note, retired, featured)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     ON CONFLICT(id) DO UPDATE SET
       category = excluded.category, name = excluded.name,
       description = excluded.description, price = excluded.price,
       image_url = excluded.image_url, available = excluded.available,
       photo_note = excluded.photo_note,
+      featured = excluded.featured,
       retired = 0
   `);
   const clearI18n = db.prepare('DELETE FROM MENU_ITEM_I18N WHERE menu_item_id = ?');
@@ -290,7 +313,8 @@ export function seed({ quiet = false } = {}) {
         it.price,
         it.photo ?? it.image_url ?? null,
         it.available === false ? 0 : 1,
-        it.photoNote ?? ''
+        it.photoNote ?? '',
+        it.featured === true ? 1 : 0
       );
       clearI18n.run(it.id);
       for (const [l, name] of Object.entries(it.name ?? {})) {
@@ -386,6 +410,13 @@ export function readMenu() {
        */
       available: !!r.available && !r.sold_out,
       image_url: r.image_url ?? null,
+      /*
+       * Whether the kitchen has marked this dish to be promoted. Sent as a
+       * boolean rather than the stored 0/1 so no screen has to know that SQLite
+       * has no boolean type, and deliberately not folded into `available`: the
+       * guest app draws a hero card from it and nothing else reads it.
+       */
+      featured: !!r.featured,
       photoNote: r.photo_note ?? ''
     }));
 

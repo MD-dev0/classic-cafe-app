@@ -22,8 +22,9 @@
   screen to dismiss, because a screen that says "open the menu" before showing
   the menu is a screen that can be lost.
 
-  Reading order is brand, then the sticky tools, then the whole menu in one
-  scroll, then the order bar. Everything the guest needs is on this document.
+  Reading order is brand, then the sticky tools, then the optional featured
+  hero, then the whole menu in one scroll, then the order bar. Everything the
+  guest needs is on this document.
 
   The look is a curated hospitality menu - a calm branded header, cream dish
   cards, deep petrol anchors, brass as a rule and a figure rather than as
@@ -36,14 +37,21 @@
 
   <!-- ========================== brand header ========================== -->
   <!--
-    The hero. Three things, and nothing that has to be read to use the menu:
-    the mark and the business name from config, the table or room the guest is
-    sitting at, and the language switch.
+    One compact row, and nothing that has to be read before the menu can be
+    used: the mark and the business name from config, the table or room the
+    guest is sitting at, and the language switch.
 
-    It carries no venue descriptor. config.json has one, in all four languages,
-    but guest.js only writes brand.name into #brandName, and adding a line here
-    would have meant a hard-coded word that no venue could change - which is the
-    one thing this file must not have.
+    The switch is built by renderChrome() from config.copy.languages and holds
+    only the languages that venue offers - `visible: false` is honoured, so the
+    two written-but-unoffered languages cost nothing here and adding one is a
+    change to data/config.json rather than to this file. It carries no account
+    control, because a guest has no account: there is nothing on this screen that
+    a guest could sign in to.
+
+    It carries no venue descriptor either. config.json has one, in all four
+    languages, but guest.js only writes brand.name into #brandName, and adding a
+    line here would have meant a hard-coded word that no venue could change -
+    which is the one thing this file must not have.
   -->
   <header class="welcome" id="welcome">
     <div class="welcome__id">
@@ -109,22 +117,69 @@
         </svg>
       </button>
 
-      <button class="tools__all" type="button" id="railAll" aria-expanded="false"></button>
+      <!--
+        Opens the sheet listing every section. It used to unwrap this bar into
+        wrapped chips instead, which made a STICKY bar as tall as the whole
+        section list and then took the chips away from scrolling. One list, in
+        its own sheet, resizes nothing behind it.
+      -->
+      <button class="tools__all" type="button" id="railAll" aria-haspopup="dialog"></button>
     </div>
   </div>
 
   <!-- =========================== menu =========================== -->
+  <!--
+    The featured hero card is written into the top of this element by
+    renderHeroHtml(), and only when data/menu.json marks a dish featured AND that
+    dish has a photograph. A menu with neither draws nothing here.
+  -->
   <main class="menu" id="menu"></main>
 
   <p class="nothing" id="nothing" hidden></p>
 
   <!-- ========================= order bar ======================== -->
+  <!--
+    One sentence in three parts, and all three are always there: what the tap
+    does, what is in it, and what it costs in the currency the venue trades in.
+    The two separators are decorative, so what a screen reader reads is "View
+    order, 3 items, 1,990 ETB" rather than three fragments joined by punctuation.
+  -->
   <div class="orderbar" id="orderbar" hidden>
     <button class="orderbar__inner" type="button" id="orderbarBtn">
-      <span class="orderbar__count" id="orderbarCount"></span>
-      <span class="orderbar__total" id="orderbarTotal"></span>
       <span class="orderbar__more" id="orderbarMore"></span>
+      <span class="orderbar__sep" aria-hidden="true">&bull;</span>
+      <span class="orderbar__count" id="orderbarCount"></span>
+      <span class="orderbar__sep" aria-hidden="true">&bull;</span>
+      <span class="orderbar__total" id="orderbarTotal"></span>
     </button>
+  </div>
+</div>
+
+<!-- ========================= all sections ========================== -->
+<!--
+  Every section of the menu, one per row, over the menu. The category bar beside
+  the search field is the shortcut; this is the list behind it, and it is a sheet
+  rather than a second row of chips because seventeen chips wrapping inside a
+  sticky bar would stand in front of a screenful of dishes.
+
+  Built by renderSectionsList() on open and never kept in the document: a search
+  that hid every section would otherwise leave it offering taps to headings that
+  are not on screen.
+-->
+<div class="sheet" id="sections" hidden aria-modal="true" role="dialog" aria-labelledby="sectionsTitle">
+  <div class="sheet__inner">
+    <header class="sheet__head">
+      <button class="sheet__back" type="button" id="sectionsBack">
+        <svg class="sheet__backmark" viewBox="0 0 24 24" width="15" height="15" fill="none"
+             stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false">
+          <path d="M14.5 5 8 12l6.5 7"></path>
+        </svg>
+        <span class="visually-hidden" id="sectionsBackLabel"></span>
+      </button>
+      <h2 id="sectionsTitle"></h2>
+    </header>
+    <ul class="seclist" id="sectionsList"></ul>
   </div>
 </div>
 
