@@ -182,8 +182,6 @@ group('2. Branding and menu come from data');
   const expectedSections = data.categories.length;
   const langs = data.categories.flatMap((c) => Object.keys(c.name));
   const offered = cfg_offer();
-  const sample = data.items[0];
-  const second = data.items[1];
 
   const cfg = await call('/api/config');
   check('GET /api/config', cfg.status === 200);
@@ -246,15 +244,33 @@ group('2. Branding and menu come from data');
     check('  ...nothing is marked unavailable today (none in the file)', items.every((i) => i.available));
   }
 
-  /* Items for the ordering test, taken from the file so they cannot go stale. */
-  const pick = (pred) => data.items.find(pred);
-  orderFixture.first = pick((i) => i.available !== false && i.price === 250) ?? sample;
-  orderFixture.second = pick((i) => i.available !== false && i.id !== orderFixture.first.id && i.price === 150) ?? second;
+  /*
+   * Items for the ordering test, taken from the file so they cannot go stale.
+   *
+   * This used to ask for a 250-birr dish and a 150-birr dish. It reads like
+   * "any two dishes" but it is a second, hidden copy of the menu: on a menu that
+   * happens not to contain those two prices, the `??` fallbacks it carried
+   * quietly substituted data.items[0] and data.items[1] and the run went on,
+   * green, against a fixture the check never described. A menu is edited
+   * constantly - this one just went from 161 dishes to 22 - and a test that
+   * silently changes what it is testing is worse than one that fails.
+   *
+   * So it now asks for exactly what the ordering group needs: two distinct
+   * dishes the venue is actually selling today. The two prices must differ for
+   * the total arithmetic downstream to mean anything, which is asserted rather
+   * than assumed.
+   */
+  const orderable = data.items.filter((i) => i.available !== false);
+  orderFixture.first = orderable[0] ?? null;
+  orderFixture.second = orderable.find((i) => i.id !== orderFixture.first?.id) ?? null;
   orderFixture.soldOut = soldOut[0] ?? null;
 
   check('  ...the ordering fixture was found in the file',
     !!orderFixture.first && !!orderFixture.second,
     `${orderFixture.first?.name?.en} + ${orderFixture.second?.name?.en}`);
+  check('  ...and its two dishes are priced differently, so the totals below can catch a mix-up',
+    orderFixture.first?.price !== orderFixture.second?.price,
+    `${orderFixture.first?.price} and ${orderFixture.second?.price}`);
   void offered;
 
   // The menu footer is drawn from the brand file, so these fields have to exist

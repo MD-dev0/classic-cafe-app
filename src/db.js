@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS ORDER_ITEMS (
   order_id     TEXT    NOT NULL REFERENCES ORDERS(id) ON DELETE CASCADE,
   menu_item_id INTEGER NOT NULL REFERENCES MENU_ITEMS(id),
   quantity     INTEGER NOT NULL CHECK (quantity > 0),
+  /*
+   * unit_price is the price actually charged for this line, copied off
+   * MENU_ITEMS.price at the moment the order is placed and never read from
+   * there again. See the migration below for why.
+   */
+  unit_price   INTEGER,
   PRIMARY KEY (order_id, menu_item_id)
 );
 
@@ -150,6 +156,45 @@ if (!columnsOf('MENU_ITEMS').has('sold_out')) {
 if (!columnsOf('ORDERS').has('delivered_at')) {
   db.exec('ALTER TABLE ORDERS ADD COLUMN delivered_at TEXT');
   console.log('  migrated ORDERS: added delivered_at');
+}
+
+/*
+ * unit_price: what this line was actually charged, kept on the line itself.
+ *
+ * The brief's ORDER_ITEMS was (order_id, menu_item_id, quantity) and every total
+ * in the product was computed at READ time by joining back to MENU_ITEMS.price.
+ * That makes an order's money a function of the menu file, which is editable while
+ * the venue is trading: raise Beef Tibs from 650 to 900 tomorrow and every order
+ * that ever contained one silently becomes a bigger order. History, the staff
+ * board and the guest confirmation all inherited that, because they all read the
+ * same computed total. A receipt that changes after the food is eaten is not a
+ * receipt.
+ *
+ * So the price is copied onto the line at order time and that copy is the truth
+ * from then on. Raising a price affects future orders only, which is the only
+ * thing a price change is allowed to affect.
+ *
+ * Nullable in the schema and in the migration, deliberately, and for the same
+ * reason delivered_at is: a line written before this column existed cannot be
+ * given a price that was actually charged, because nobody recorded it. The
+ * backfill below fills what it honestly can - today's menu price - and leaves
+ * NULL only where MENU_ITEMS has no row to read, which the reader below then
+ * treats as 0 rather than inventing a figure.
+ *
+ * The backfill reads CURRENT prices on purpose. That is the only price this
+ * database has ever held, so it is the closest true answer available, and it is
+ * taken before any reseed can change the file underneath it.
+ */
+if (!columnsOf('ORDER_ITEMS').has('unit_price')) {
+  db.exec('ALTER TABLE ORDER_ITEMS ADD COLUMN unit_price INTEGER');
+  const backfilled = db
+    .prepare(
+      `UPDATE ORDER_ITEMS
+          SET unit_price = (SELECT m.price FROM MENU_ITEMS m WHERE m.id = ORDER_ITEMS.menu_item_id)
+        WHERE unit_price IS NULL`
+    )
+    .run().changes;
+  console.log(`  migrated ORDER_ITEMS: added unit_price, backfilled ${backfilled} existing line(s)`);
 }
 
 /*
@@ -429,12 +474,24 @@ function orderWithLines(o) {
     const m = getMenu.get(li.menu_item_id);
     const tr = {};
     for (const r of m ? names.all(li.menu_item_id) : []) tr[r.lang] = r.name;
+    /*
+     * The money on a line comes from the line, not from the menu. MENU_ITEMS
+     * still holds today's price for this dish and is consulted only as a fallback
+     * for a line whose unit_price is NULL - which after the migration is only a
+     * line whose dish row no longer exists at all, and a dish that cannot be
+     * named cannot be priced either.
+     *
+     * Every screen that shows money - the guest confirmation, the staff board and
+     * the history page - goes through this function, so the saved price reaches
+     * all three at once and none of them can disagree with another.
+     */
+    const unit = li.unit_price ?? m?.price ?? 0;
     return {
       menu_item_id: li.menu_item_id,
       quantity: li.quantity,
       name: m ? { [defaultLang()]: m.name, ...tr } : { en: 'Removed from menu' },
-      price: m ? m.price : 0,
-      line_total: (m ? m.price : 0) * li.quantity
+      price: unit,
+      line_total: unit * li.quantity
     };
   });
 
@@ -502,7 +559,7 @@ export function readSettings() {
   /*
    * The sold-out count rides along with the switches rather than getting an
    * endpoint of its own. It is not a switch - it is the one fact a waiter wants
-   * without opening the 161-row panel - and the board already re-reads this
+   * without opening the stock panel - and the board already re-reads this
    * object on a timer, so folding the number in costs one aggregate and saves
    * a second request per poll. Retired rows are excluded: a dish taken off the
    * menu is not sold out, it is gone, and counting it would put a number on the

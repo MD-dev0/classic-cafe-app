@@ -153,9 +153,15 @@ const routes = [
         if (!item.available || item.sold_out) {
           return json(res, 409, { error: `${item.name} is finished today`, code: 'SOLD_OUT', menu_item_id: id });
         }
+        /*
+         * The price is read once, here, and carried onto the line. It is the
+         * price this order is being placed at, so it is what the line is charged
+         * and what every total is later computed from - a later edit to the menu
+         * file must not be able to restate an order that has already been sent.
+         */
         const existing = cleaned.find((c) => c.menu_item_id === id);
         if (existing) existing.quantity = Math.min(50, existing.quantity + qty);
-        else cleaned.push({ menu_item_id: id, quantity: qty });
+        else cleaned.push({ menu_item_id: id, quantity: qty, unit_price: item.price });
       }
       if (!cleaned.length) {
         return json(res, 400, { error: 'empty order', code: 'EMPTY' });
@@ -177,12 +183,16 @@ const routes = [
       const insertOrder = db.prepare(
         'INSERT INTO ORDERS (id, table_or_room, status, created_at, updated_at, note, guest_language, wait_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       );
-      const insertLine = db.prepare('INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity) VALUES (?, ?, ?)');
+      const insertLine = db.prepare(
+        'INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity, unit_price) VALUES (?, ?, ?, ?)'
+      );
 
       db.exec('BEGIN');
       try {
         insertOrder.run(id, location.id, 'new', stamp, stamp, note, lang, wait);
-        for (const line of cleaned) insertLine.run(id, line.menu_item_id, line.quantity);
+        for (const line of cleaned) {
+          insertLine.run(id, line.menu_item_id, line.quantity, line.unit_price);
+        }
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');

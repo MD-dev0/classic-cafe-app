@@ -60,7 +60,7 @@ const state = {
    *
    * None of this is touched by the four-second poll. That is the whole design
    * constraint of this part of the board: render() redraws the lanes, and a poll
-   * that rebuilt a list of 161 switches would pull a half-pressed one out from
+   * that rebuilt a list of every dish switch would pull a half-pressed one out from
    * under a thumb. So the panel is built when it is opened, and afterwards only
    * by the thing the member of staff actually did.
    */
@@ -603,8 +603,8 @@ function paintPauseBar() {
  *
  * The number comes from the settings poll rather than from the panel, so it is
  * there with the panel shut - which is the whole point: a waiter who did not
- * know a dish went off needs to be able to find that out without opening 161
- * rows. At zero the badge is removed rather than shown as a zero, because a
+ * know a dish went off needs to be able to find that out without opening the
+ * panel at all. At zero the badge is removed rather than shown as a zero, because a
  * badge reading zero is a badge that has to be looked at every single service.
  */
 function paintSoldOutBadge() {
@@ -735,8 +735,8 @@ function renderStock() {
 function stockRow(item) {
   const { i18n } = state;
   const alt = i18n.secondaryOf(item.name);
-  // The row names the dish and the switch names its action, so with 161 rows on
-  // screen the accessible name has to say which dish it belongs to.
+  // The row names the dish and the switch names its action, so with a full panel
+  // on screen the accessible name has to say which dish it belongs to.
   const label = i18n.t('staff.soldOutItem').replace('{name}', i18n.pick(item.name));
   return `<li class="stock__row" data-item="${item.id}" data-sold="${item.soldOut}">
     <span class="stock__rowname">
@@ -950,8 +950,8 @@ function wire() {
   });
 
   /*
-   * One delegated handler for the whole stock panel, so the 161 dish switches are
-   * wired once rather than 161 times, and a row that is rebuilt by the search
+   * One delegated handler for the whole stock panel, so the dish switches are
+   * wired once rather than once per dish, and a row that is rebuilt by the search
    * box needs no re-binding.
    */
   document.addEventListener('click', (e) => {
