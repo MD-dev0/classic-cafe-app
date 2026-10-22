@@ -22,8 +22,8 @@
     "set-password": "node scripts/set-password.js"
   },
   "comment": "No runtime dependencies at all. The server, the database and the QR encoder all use Node built-ins, so `node server.js` works on a fresh clone with nothing installed. The one dev dependency exists only to prove the hand-rolled QR encoder correct, and every command that needs it degrades gracefully when it is absent.",
-  "dependencies": {},
   "devDependencies": {
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.5"
   }
 }

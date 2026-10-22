@@ -14,7 +14,19 @@ import { builtinModules } from 'node:module';
 import { ROOT } from '../src/config.js';
 
 const BUILTIN = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]));
-const ALLOWED = new Set(['qrcode']); // devDependency, used only by verify-qr.js
+/*
+ * Dev-only dependencies, and the claim this file exists to keep honest.
+ *
+ * Neither of these is in the serving path. server.js imports neither, so a fresh
+ * clone still runs `node server.js` on built-ins alone, and a venue who deploys
+ * the app without ever photographing a dish never installs them.
+ *
+ *   qrcode  cross-checks the hand-rolled QR encoder in verify-qr.js
+ *   sharp   the JPEG/WebP codec behind scripts/import-photos.js, which is a
+ *           venue-side tool: it is run by whoever drops a folder of photographs
+ *           in, never by the server answering a guest. The runtime stays at zero.
+ */
+const ALLOWED = new Set(['qrcode', 'sharp']);
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'data']);
 const offenders = [];

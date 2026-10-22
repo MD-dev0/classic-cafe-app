@@ -280,6 +280,57 @@ function photoFileMissing(value) {
   }
 }
 
+/**
+ * The weight rule, on a byte count it has been handed. Pure.
+ *
+ * Split out from the file-reading below for the same reason webpDimensions() is
+ * split out from photoBytesProblem(): so the rule can be driven by a number in a
+ * table without a real photograph having to exist. This repository holds no meal
+ * photograph and is not going to grow one, and a 130 KB fixture in
+ * public/assets/photos/ would be a fake asset in the one directory whose contents
+ * must be rights-cleared - and would trip the unreferenced check below besides.
+ *
+ * `label` is only what the reason is worded against; it changes no decision.
+ */
+function photoWeightProblem(bytes, label) {
+  if (!Number.isFinite(bytes) || bytes < 0) {
+    return `the file reported an impossible size (${bytes} bytes)`;
+  }
+  if (bytes <= PHOTO_MAX_BYTES) return null;
+  return (
+    `it is ${(bytes / 1024).toFixed(1)} KB, and the ceiling is ${PHOTO_MAX_BYTES / 1024} KB - a 256x192 ` +
+    'WebP is normally well under that, so this is usually a file that was renamed to .webp rather than ' +
+    're-encoded, or one with an alpha channel where the dish needs none. Re-export it, or drop the key so ' +
+    'the dish renders as a text row'
+  );
+}
+
+/**
+ * Is the named file heavier than a 64px frame has any business being?
+ *
+ * A separate function from photoFileMissing() rather than a second question
+ * asked of it, because the two answer different things and are wanted at
+ * different times: this one is only reached once photoProblem() has accepted the
+ * value AND the file is known to exist, so it can assume a real path and read a
+ * real size. It returns a reason string or null, never throws, and re-derives
+ * the join and the containment check from the same constants the rest of the file
+ * uses - so a path that somehow reached here unvetted is rejected rather than
+ * measured.
+ */
+function photoTooHeavy(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !value.startsWith(PHOTO_PREFIX)) return 'photo must be a path string';
+  const full = join(PHOTO_DIR, value.slice(PHOTO_PREFIX.length));
+  if (!normalize(full).startsWith(normalize(PHOTO_DIR) + sep)) {
+    return 'photo must not walk out of /assets/photos/ with ..';
+  }
+  try {
+    return photoWeightProblem(statSync(full).size, value);
+  } catch (err) {
+    return `it could not be read (${err?.code ?? 'unknown error'}) - it must be a readable file on disk`;
+  }
+}
+
 /*
  * The third layer: is the file the shape the frame needs?
  *
@@ -330,6 +381,25 @@ const PHOTO_DIR = join(PUBLIC_DIR, 'assets', 'photos');
 const PHOTO_MAX_WIDTH = 256;
 const PHOTO_ASPECT = 4 / 3;
 const PHOTO_ASPECT_SLACK = 0.02;
+
+/*
+ * The size ceiling in BYTES, which is the other half of "no wider than 256 px".
+ *
+ * The rule above catches a photograph exported at camera resolution; this one
+ * catches the photograph that is correctly shaped but expensive - and it exists
+ * because a shape check cannot see it. 256x192 is tiny, and a real 256x192 WebP
+ * is normally 5-20 KB, so the ceiling sits an order of magnitude above anything
+ * the frame can legitimately cost. That headroom is deliberate: the number is
+ * not trying to tune the encoder, it is a cliff. A file sitting under 120 KB is
+ * one a venue's own camera, phone or export tool produced; a file over it is
+ * usually a JPEG that was renamed to .webp without being re-encoded, or a
+ * photograph with an alpha channel where none was needed, and both of those are
+ * a guest's data allowance spent on a 64px box.
+ *
+ * 120 * 1024 rather than the round 120000, so the message and the arithmetic
+ * agree on what "120 KB" means.
+ */
+const PHOTO_MAX_BYTES = 120 * 1024;
 
 /*
  * The longest header any of the three forms needs: VP8X keeps the canvas in
@@ -567,6 +637,24 @@ for (const item of menu.items ?? []) {
           'One file per dish, exported at 4:3 and no wider than 256 px - 192x144 or 256x192.'
       );
     }
+
+    /*
+     * The bytes, which is a different mistake from the shape and is reported
+     * independently of it: a file can be perfectly 4:3 and 256 px wide and still
+     * be far too heavy, and that is the one that costs a guest real data.
+     *
+     * Not an `else if`, deliberately. Every earlier branch here has already
+     * established that this path is a local /assets/photos/ string with a real
+     * file behind it, so photoTooHeavy() is safe to call on any file that gets
+     * this far - and a photograph that is both misshapen and oversized should be
+     * described as both, because fixing one of them will not fix the other.
+     */
+    const heavyWhy = photoTooHeavy(item.photo);
+    if (heavyWhy) {
+      problems.push(
+        `photo weight    item ${item.id} (${item.name?.en}): ${item.photo}: ${heavyWhy}`
+      );
+    }
   }
   if (item.photoNote != null && typeof item.photoNote !== 'string') {
     problems.push(`bad photoNote   item ${item.id}: photoNote must be a string`);
@@ -586,6 +674,55 @@ const ids = new Set();
 for (const item of menu.items ?? []) {
   if (ids.has(item.id)) problems.push(`duplicate id    ${item.id}`);
   ids.add(item.id);
+}
+
+/*
+ * The other direction: every file in the photo directory must be named by a dish.
+ *
+ * Every check above runs from the menu downwards - it asks whether the path in
+ * menu.json resolves to a file. This one runs from the directory upwards, and it
+ * is not the same question. A file nothing references is invisible to a
+ * reference-first lint: the dish that used to point at it has been renamed, or a
+ * photo was hand-dropped into the folder and the `photo` key was never added, and
+ * in both cases the menu is complete, valid, and quietly carrying a photograph
+ * the venue believes is on their menu.
+ *
+ * That matters here more than it would in a static site, because these files are
+ * served `immutable` for a year and shipped in the deploy. An orphaned 20 KB
+ * WebP is small; a venue that photographs a season of dishes and never notices
+ * the ones that did not make it onto the menu is a photo library with no index,
+ * and the next person to open this folder cannot tell an orphan from a file that
+ * is merely waiting for its dish to be added.
+ *
+ * So it is reported, and the message says which way round the mistake is, since
+ * the fix is "reference it" or "delete it" and the venue has to know which one it
+ * is. Every file is checked, not just .webp: a .jpg or a .png sitting here is
+ * both unreferenced and outside the one-file-per-dish contract, and saying only
+ * the first thing would send the person to add a `photo` key that lint will then
+ * refuse.
+ */
+const referencedPhotos = new Set(
+  (menu.items ?? [])
+    .map((i) => i.photo)
+    .filter((p) => typeof p === 'string' && p.startsWith(PHOTO_PREFIX))
+    .map((p) => p.slice(PHOTO_PREFIX.length))
+);
+
+let photoFilesOnDisk = [];
+try {
+  photoFilesOnDisk = readdirSync(PHOTO_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name);
+} catch {
+  problems.push('no photo dir    public/assets/photos/ does not exist - no dish can carry a photograph');
+}
+
+const orphaned = photoFilesOnDisk.filter((f) => !referencedPhotos.has(f)).sort();
+for (const file of orphaned) {
+  problems.push(
+    `unreferenced    public/assets/photos/${file} - no dish names this file. ` +
+      'Either add "photo": "/assets/photos/' + file + '" to the dish it belongs to, or delete it.'
+  );
 }
 
 for (const [key, value] of Object.entries(config.colours ?? {})) {
@@ -1118,6 +1255,80 @@ for (const [label, bytes, shouldPass, mustMention] of SIZE_CASES) {
 }
 
 /*
+ * The weight rule, driven by byte counts.
+ *
+ * Same argument as the table above, and the reason it is even possible: a 130 KB
+ * file in public/assets/photos/ would be both a rights-cleared-asset problem and
+ * an unreferenced-file problem, so a fixture there would break the very check
+ * this batch adds. Numbers it is.
+ *
+ * The boundary cases carry the weight here. PHOTO_MAX_BYTES is compared with
+ * `<=`, so 120 KB exactly is inside the rule and 120 KB plus one byte is not -
+ * and a ceiling written as `<` would let a file that is exactly the limit fail
+ * for no reason anyone could act on, which is how a linter teaches people to
+ * ignore it.
+ */
+const WEIGHT_CASES = [
+  // [bytes, should pass, a phrase the reason must contain]
+  [0, true],
+  [8 * 1024, true, null],
+  [60000, true, null],
+  [PHOTO_MAX_BYTES - 1, true, null],
+  [PHOTO_MAX_BYTES, true, 'must pass - exactly at the ceiling'],
+
+  [PHOTO_MAX_BYTES + 1, false, 'KB'],
+  [130 * 1024, false, 'KB'],
+  [5 * 1024 * 1024, false, 'KB'],
+
+  [NaN, false, 'impossible size'],
+  [-1, false, 'impossible size'],
+  [Infinity, false, 'impossible size']
+];
+
+for (const [bytes, shouldPass, why] of WEIGHT_CASES) {
+  let verdict;
+  try {
+    verdict = photoWeightProblem(bytes, 'sample');
+  } catch (err) {
+    photoCaseFailures++;
+    problems.push(`photo weight     ${why ?? bytes}: the check threw (${err?.message ?? 'unknown error'}) - it must never throw`);
+    continue;
+  }
+  if (shouldPass) {
+    if (verdict === null) continue;
+    photoCaseFailures++;
+    problems.push(`photo weight     rejected ${bytes} bytes: ${verdict}`);
+    continue;
+  }
+  if (typeof verdict !== 'string' || !verdict.trim()) {
+    photoCaseFailures++;
+    problems.push(`photo weight     accepted ${bytes} bytes - a file this rule cannot weigh is a finding, not a pass`);
+    continue;
+  }
+  if (why && !verdict.includes(why.split(' - ')[0])) {
+    photoCaseFailures++;
+    problems.push(`photo weight     ${why}: rejected, but not for the right reason: ${verdict}`);
+  }
+}
+
+/*
+ * The file-reading half, on the two paths that can reach it without a photograph
+ * being on disk. Both are rejected before any stat, which is what proves the
+ * containment check is load-bearing and not decorative: the weight rule must not
+ * become a way to read a file outside public/assets/photos/.
+ */
+for (const [label, value, mustMention] of [
+  ['a path that walks out of the photo directory', '/assets/photos/../css/base.css', 'walk out'],
+  ['a value that is not a path', 42, 'path string'],
+  ['a path outside the photo directory entirely', '/assets/css/base.css', 'path string']
+]) {
+  const verdict = photoTooHeavy(value);
+  if (typeof verdict === 'string' && verdict.includes(mustMention)) continue;
+  photoCaseFailures++;
+  problems.push(`photo weight     ${label} was not refused: ${verdict ?? 'accepted'}`);
+}
+
+/*
  * The cases that are about the reference rather than the pixels: absence, a file
  * that is not there, and a path that leaves the photo directory. All three go
  * through photoDimensionsProblem() itself, because that is the only function a
@@ -1166,6 +1377,24 @@ if (!/const why = photoBytesProblem\(buf\);/.test(lintSource)) {
   photoCaseFailures++;
   problems.push(
     'photo size       photoDimensionsProblem() no longer reads the header bytes it validates - the size rule is not wired to the menu'
+  );
+}
+
+/*
+ * The same trick for the two rules this batch added, because a rule that sits in
+ * the file and is never called is the quietest way to ship one: it reads as
+ * coverage in review and checks nothing at all. One line of the source is the
+ * honest way to hold it, and the reference has to be a call the item loop makes,
+ * not merely a definition.
+ */
+for (const [label, needle] of [
+  ['the byte ceiling', /const heavyWhy = photoTooHeavy\(item\.photo\);/],
+  ['the unreferenced-file sweep', /const orphaned = photoFilesOnDisk\.filter\(\(f\) => !referencedPhotos\.has\(f\)\)/]
+]) {
+  if (lintSource.includes(needle.source)) continue;
+  photoCaseFailures++;
+  problems.push(
+    `photo lint       ${label} is defined but nothing in the menu path calls it - the rule is not wired to the data`
   );
 }
 
@@ -1247,7 +1476,13 @@ console.log(`  Scanned ${served} served files for external hosts`);
 console.log(`  Item names required in: ${nameLangs.join(', ')}`);
 console.log(`  Descriptions required in: ${descLangs.join(', ')} (others fall back)`);
 console.log(`  Menu: ${(menu.items ?? []).length} items, ${(menu.categories ?? []).length} categories`);
-console.log(`  Photograph contract: ${photoRefs} item(s) reference a photo, ${photosOnFile} file(s) in public/assets/photos/`);
+console.log(
+  `  Photograph contract: ${photoRefs} item(s) reference a photo, ${photosOnFile} file(s) in public/assets/photos/`
+);
+console.log(
+  `    every referenced photograph is measured: 4:3, at most ${PHOTO_MAX_WIDTH} px wide, at most ${PHOTO_MAX_BYTES / 1024} KB; ` +
+    `every file in the directory is checked against the ${orphaned.length === 0 ? 'menu' : `${orphaned.length} unreferenced file(s) found in`}`
+);
 console.log(`  Amharic names: checked against the Ethiopic blocks, digits, spaces and punctuation`);
 console.log(`  Featured dishes: ${featuredOnes.length === 0
     ? 'none - the menu shows no hero card, which is valid'
@@ -1256,15 +1491,25 @@ if (photoRefs === 0 && photosOnFile === 0) {
   console.log('    no photographs yet, so every dish renders as a clean text row - that is');
   console.log('    valid, not a gap. Real photographs are still to come.');
 } else if (photoRefs > 0) {
+  /*
+   * Only claim what was actually established. This line sits above the problem
+   * list, so a run that has already found orphans would otherwise print
+   * "nothing in the directory is unreferenced" directly above the complaint that
+   * says otherwise - and a summary that contradicts the findings under it is worse
+   * than no summary, because it is the line a person skims.
+   */
   console.log(
-    `    each referenced photograph is measured: 4:3, at most ${PHOTO_MAX_WIDTH} px wide, one file per dish.`
+    orphaned.length === 0
+      ? `    one file per dish, and nothing in the directory is unreferenced.`
+      : `    ${orphaned.length} file(s) in the directory are referenced by no dish - listed below.`
   );
 }
 
 if (missing.length === 0 && problems.length === 0) {
   console.log('\n  data/ is clean: every string present in all four languages, no repeated\n');
   console.log('  words, no stray separators, every item priced and categorised, and every\n');
-  console.log('  photograph that is referenced is a real local file on disk.\n');
+  console.log('  photograph that is referenced is a real local WebP file on disk, shaped for\n');
+  console.log('  its frame, within the byte ceiling, with nothing unreferenced alongside.\n');
   process.exit(0);
 }
 

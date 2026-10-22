@@ -59,11 +59,12 @@
         "am": "የስጋ ጥብ"
       },
       "description": {
-        "en": "Sautéed beef with onion, green chili, rosemary",
+        "en": "Sautéed beef, onion and green chili",
         "am": ""
       },
       "price": 650,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/beef-tibs-v1.webp"
     },
     {
       "id": 21,
@@ -73,12 +74,12 @@
         "am": "ሽሮ"
       },
       "description": {
-        "en": "Spiced chickpea stew with onion and garlic",
+        "en": "Spiced chickpea stew served with injera",
         "am": ""
       },
       "price": 200,
       "available": true,
-      "photo": "/assets/photos/shiro-v1.webp"
+      "photo": "/assets/photos/shiro-v2.webp"
     },
     {
       "id": 6,
@@ -88,12 +89,12 @@
         "am": "ሱዳን ፍሉ"
       },
       "description": {
-        "en": "Fava beans with tomato, chili, oil and bread",
+        "en": "Fava beans, tomato, onion and chili",
         "am": ""
       },
       "price": 250,
       "available": true,
-      "photo": "/assets/photos/sudan-full-v1.webp"
+      "photo": "/assets/photos/sudan-full-v2.webp"
     },
     {
       "id": 48,
@@ -107,7 +108,8 @@
         "am": ""
       },
       "price": 500,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/margherita-pizza-v1.webp"
     },
     {
       "id": 49,
@@ -122,7 +124,7 @@
       },
       "price": 750,
       "available": true,
-      "photo": "/assets/photos/chicken-pizza-v1.webp"
+      "photo": "/assets/photos/chicken-pizza-v2.webp"
     },
     {
       "id": 46,
@@ -132,12 +134,12 @@
         "am": "ስታይል ፓዝዛ"
       },
       "description": {
-        "en": "Chef's mix of toppings with mozzarella",
+        "en": "Beef, green pepper, onion, mozzarella",
         "am": ""
       },
       "price": 943,
       "available": true,
-      "photo": "/assets/photos/chef-style-pizza-v1.webp",
+      "photo": "/assets/photos/chef-style-pizza-v2.webp",
       "featured": true
     },
     {
@@ -148,11 +150,12 @@
         "am": "ስፓጌቲ በቦሎክኔዝ"
       },
       "description": {
-        "en": "Spaghetti in slow-cooked beef tomato sauce",
+        "en": "Spaghetti with slow-cooked beef sauce",
         "am": ""
       },
       "price": 500,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/spaghetti-with-bolognese-v1.webp"
     },
     {
       "id": 66,
@@ -162,11 +165,12 @@
         "am": "የስጋ በርገር"
       },
       "description": {
-        "en": "Grilled beef, lettuce, tomato, sesame bun",
+        "en": "Beef patty, lettuce, tomato, onion",
         "am": ""
       },
       "price": 500,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/beef-burger-v1.webp"
     },
     {
       "id": 71,
@@ -176,12 +180,12 @@
         "am": "ድዋል በርገር"
       },
       "description": {
-        "en": "Two beef patties, lettuce, tomato, sesame bun",
+        "en": "Two beef patties, lettuce and tomato",
         "am": ""
       },
       "price": 900,
       "available": true,
-      "photo": "/assets/photos/double-burger-v1.webp"
+      "photo": "/assets/photos/double-burger-v2.webp"
     },
     {
       "id": 60,
@@ -195,7 +199,8 @@
         "am": ""
       },
       "price": 550,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/chicken-club-sandwich-v1.webp"
     },
     {
       "id": 89,
@@ -205,11 +210,12 @@
         "am": "የስጋ ሸዋርማ"
       },
       "description": {
-        "en": "Spiced beef, vegetables and garlic sauce",
+        "en": "Beef, vegetables and garlic sauce",
         "am": ""
       },
       "price": 500,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/beef-shawarma-v1.webp"
     },
     {
       "id": 74,
@@ -219,11 +225,12 @@
         "am": "የዶሮ ካባብ"
       },
       "description": {
-        "en": "Grilled chicken skewers with onion and pepper",
+        "en": "Grilled chicken skewers with pepper",
         "am": ""
       },
       "price": 600,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/chicken-kabab-v1.webp"
     },
     {
       "id": 77,
@@ -237,7 +244,8 @@
         "am": ""
       },
       "price": 550,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/beef-steak-v1.webp"
     },
     {
       "id": 79,
@@ -252,7 +260,7 @@
       },
       "price": 2300,
       "available": true,
-      "photo": "/assets/photos/whole-chicken-roasted-v1.webp"
+      "photo": "/assets/photos/whole-chicken-roasted-v2.webp"
     },
     {
       "id": 86,
@@ -262,11 +270,12 @@
         "am": "የማጭሰረት ስጋ"
       },
       "description": {
-        "en": "Crispy breaded fish fingers with lemon",
+        "en": "Crispy breaded fish with lemon",
         "am": ""
       },
       "price": 600,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/finger-fish-v1.webp"
     },
     {
       "id": 109,
@@ -291,11 +300,12 @@
         "am": "አቭካዳዶ ጁስ"
       },
       "description": {
-        "en": "Thick, creamy avocado juice served cold",
+        "en": "Fresh avocado juice served cold",
         "am": ""
       },
       "price": 300,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/avocado-juice-v1.webp"
     },
     {
       "id": 111,
@@ -309,7 +319,8 @@
         "am": ""
       },
       "price": 300,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/mango-juice-v1.webp"
     },
     {
       "id": 110,
@@ -319,11 +330,12 @@
         "am": "የስትሮበሪ ጁስ"
       },
       "description": {
-        "en": "Fresh strawberries blended smooth, served cold",
+        "en": "Fresh strawberries, blended and cold",
         "am": ""
       },
       "price": 300,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/strawberry-juice-v1.webp"
     },
     {
       "id": 138,
@@ -333,11 +345,12 @@
         "am": "ካፑሲኖ"
       },
       "description": {
-        "en": "Espresso with steamed milk and thick foam",
+        "en": "Espresso, steamed milk and foam",
         "am": ""
       },
       "price": 150,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/cappuccino-v1.webp"
     },
     {
       "id": 152,
@@ -366,7 +379,8 @@
         "am": ""
       },
       "price": 200,
-      "available": true
+      "available": true,
+      "photo": "/assets/photos/small-ice-cream-v1.webp"
     }
   ]
 }
