@@ -763,6 +763,70 @@ group('5. One-page menu contract');
     const names = Object.keys(closure);
     return new Function(...names, `return (${body})`)(...names.map((n) => closure[n]));
   };
+
+  /*
+   * The footer rule, run against the geometry that produced the Android report:
+   * the visitor had scrolled to the bottom, with Desserts and the footer plainly
+   * on screen, and the lit chip still said Drinks.
+   *
+   * pickSpySection() is lifted verbatim and driven with rectangle stubs, so this
+   * asserts the decision the browser makes rather than the presence of a selector.
+   * The footer is tested at both edges: 24px of slack means a footer 23px past an
+   * edge is visible, 25px is not. The heading test pins the +8px line as inclusive.
+   */
+  const spyHeadingGap = Number(guestJs.text.match(/const SPY_HEADING_GAP = (\d+)/)?.[1]);
+  const spyFooterSlack = Number(guestJs.text.match(/const SPY_FOOTER_SLACK = (\d+)/)?.[1]);
+  const pickSpySection = lift('pickSpySection', {
+    SPY_HEADING_GAP: spyHeadingGap,
+    SPY_FOOTER_SLACK: spyFooterSlack
+  });
+  const spySection = (id, top) => ({
+    dataset: { section: id },
+    getBoundingClientRect: () => ({ top })
+  });
+  const pickSpy = (tops, footerBox, barBottom = 100, viewportHeight = 800) => {
+    if (!pickSpySection) return null;
+    const sections = tops.map((top, i) => spySection(`s${i}`, top));
+    return pickSpySection(sections, footerBox, viewportHeight, barBottom)?.dataset.section ?? null;
+  };
+  check('a footer in view lights the last section, whatever the headings say',
+    spyHeadingGap === 8 && spyFooterSlack === 24 &&
+      pickSpy([50, 80, 900], { top: 760, bottom: 900 }) === 's2' &&
+      pickSpy([50, 80, 900], { top: 820, bottom: 960 }) === 's2',
+    'the 8px heading gap and 24px footer slack are the values under test');
+  check('the footer rule uses its rectangle with 24px of tolerance',
+    pickSpy([50, 80, 900], { top: 825, bottom: 965 }) === 's1' &&
+      pickSpy([50, 80, 900], { top: 700, bottom: -23 }) === 's2' &&
+      pickSpy([50, 80, 900], { top: 700, bottom: -25 }) === 's1',
+    'visible at 23px outside, not at 25px');
+  check('without the footer, the last heading at or above the bar bottom + 8px wins',
+    pickSpy([50, 108, 109], null) === 's1' &&
+      pickSpy([50, 108.5, 109], null) === 's0',
+    '108px is on the line; 108.5px is not');
+  const spyBody = stripComments(guestJs.text.match(/function spyUpdate\(\)\s*\{[\s\S]*?\n}/)?.[0] ?? '');
+  const pickSpyBody = stripComments(
+    guestJs.text.match(/function pickSpySection\([^)]*\)\s*\{[\s\S]*?\n}/)?.[0] ?? ''
+  );
+  check('the spy compares the footer rectangle, never scrollHeight or innerHeight',
+    !!pickSpyBody &&
+      /\.menufoot/.test(spyBody) &&
+      /getBoundingClientRect\(\)/.test(spyBody) &&
+      !/scrollHeight/.test(spyBody) &&
+      !/innerHeight/.test(spyBody) &&
+      !/scrollHeight/.test(pickSpyBody) &&
+      !/innerHeight/.test(pickSpyBody),
+    pickSpyBody ? 'footer rect and heading rects only' : 'pickSpySection() not found');
+  const applySearchBody = stripComments(
+    guestJs.text.match(/function applySearch\(\)\s*\{[\s\S]*?\n}/)?.[0] ?? ''
+  );
+  const codeOnly = stripComments(guestJs.text);
+  check('the spy is recomputed after search, fonts, images and resize',
+    /measureTools\(\);[\s\S]{0,160}spyUpdate\(\);/.test(applySearchBody) &&
+      /document\.fonts\?\.ready[\s\S]{0,160}refreshSpy/.test(codeOnly) &&
+      /addEventListener\('load', refreshSpy\)/.test(codeOnly) &&
+      /addEventListener\('load', \(e\)[\s\S]{0,160}IMG[\s\S]{0,100}spyUpdate\(\)/.test(codeOnly) &&
+      /addEventListener\('resize'[\s\S]{0,800}startSpy\(\)/.test(codeOnly),
+    'search, font, image and resize paths all reach the spy');
   /* escapeHtml is an import in the browser; these two functions close over it. */
   const itemFigure = lift('itemFigure', { escapeHtml: (v) => String(v) });
   const dropBrokenPhoto = lift('dropBrokenPhoto');

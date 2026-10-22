@@ -788,6 +788,16 @@ function applySearch() {
   // screen, so the spy has nothing to say until the guest scrolls again.
   if (q) stopSpy();
   else startSpy();
+
+  /*
+   * ...but the rebuild itself moves every heading, and can put the footer on
+   * screen by shortening the menu. Re-measure the bar (the result count changes
+   * its height) and recompute the chip after every search, whether it narrowed
+   * the menu or cleared it. Without this, a search that ends at the footer leaves
+   * the chip on whatever section was lit before the guest typed.
+   */
+  measureTools();
+  spyUpdate();
 }
 
 function onSearchInput(e) {
@@ -1314,59 +1324,85 @@ function stopSpy() {
   state.spy = false;
 }
 
-/**
- * The section whose heading has reached the bottom of the sticky bar.
- *
- * One rule, and it is a rule about a LINE rather than about a fraction of the
- * screen: the current section is the last one whose heading has come to or
- * passed the bottom edge of #tools. Everything above that edge is behind the bar
- * and unreadable; everything below it is the section the guest is reading. There
- * is no proportion of the viewport to tune and no half-and-half middle state to
- * argue about.
- *
- * The line is the bar's own bottom edge, measured, not its height. Those are the
- * same number once the bar is stuck, and they are not the same before it is: at
- * the top of the page the bar is still under the header, so its bottom edge is
- * lower on the screen than its height, and a spy that measured the height lit
- * sections while the bar was not yet where the guest could see it.
- *
- * It is also the number measureTools() publishes as --tools-h, which is what a
- * tapped heading is scrolled to. Same measurement, so tapping a chip and
- * scrolling to it can never leave the bar highlighting the section the guest was
- * in a moment ago.
- *
- * Reading .top and comparing with <= is what makes "at or above" true at the
- * boundary: a heading resting exactly under the bar belongs to the section the
- * guest is looking at, not to the one they have just left.
- *
- * The loop stops at the first heading that has NOT reached the line. Section
- * headings are in document order, so their tops can only increase, and every
- * section after a missed one is further away still.
+/*
+ * How far past the bar's bottom edge a heading may sit and still be the section
+ * the guest has arrived at. Small on purpose: the heading is the signal, and the
+ * gap only absorbs sub-pixel layout while a scroll settles.
  */
-function spyUpdate() {
-  if (state.query.trim()) return; // a search is showing a filtered menu, not a position
-  const sections = [...$('menu').querySelectorAll('.section')].filter((s) => !s.hidden);
-  if (!sections.length) return;
+const SPY_HEADING_GAP = 8;
 
-  const line = $('tools').getBoundingClientRect().bottom;
+/*
+ * How close the footer has to be before the last section is treated as reached.
+ *
+ * This is not a scroll threshold; it is slack around the footer's own rectangle.
+ * On Android the visible viewport and window.innerHeight disagree while the URL
+ * bar is moving, and a footer that is plainly on screen can miss a strict
+ * comparison by a few pixels. 24px absorbs that without turning the rule into
+ * "the last section lights before the footer arrives".
+ */
+const SPY_FOOTER_SLACK = 24;
 
+/**
+ * Which section the guest has reached, from the geometry at this moment.
+ *
+ * Two rules, in this order:
+ *
+ * 1. If any part of the menu footer is in the viewport, the guest is at the end
+ *    of the menu and the last section is current. The footer is the end of the
+ *    document, so this is true at the bottom even when the last heading is still
+ *    well below the bar - which is exactly the case a heading-only rule gets
+ *    wrong.
+ * 2. Otherwise the current section is the last one whose heading is at or above
+ *    the sticky bar's bottom edge plus 8px. Everything above that line is behind
+ *    the bar and unreadable; everything below it is the section being read.
+ *
+ * The footer test uses its bounding rectangle rather than comparing scrollTop
+ * with scrollHeight. Those two are equal only at one instant, and on a phone the
+ * scroller's height changes under the guest while the URL bar moves; a rectangle
+ * does not have to guess where the bottom is.
+ *
+ * `footerBox` may be null when the footer is not in the document, in which case
+ * the heading rule answers alone.
+ */
+function pickSpySection(sections, footerBox, viewportHeight, barBottom) {
+  if (!sections.length) return null;
+
+  const footerInView = Boolean(footerBox) &&
+    footerBox.bottom >= -SPY_FOOTER_SLACK &&
+    footerBox.top <= viewportHeight + SPY_FOOTER_SLACK;
+  if (footerInView) return sections[sections.length - 1];
+
+  const line = barBottom + SPY_HEADING_GAP;
   let current = sections[0];
   for (const section of sections) {
     if (section.getBoundingClientRect().top <= line) current = section;
     else break;
   }
+  return current;
+}
 
-  // At the very bottom, the last section is the one on screen even if its
-  // heading has not yet passed the bar. It is compared against the scroller
-  // rather than the window: on a phone the URL bar changes window.innerHeight
-  // while a scroll is still settling, and a window measured mid-momentum can
-  // claim the bottom has been reached a screenful early.
+/**
+ * Measure the page and light the chip for the section the guest has reached.
+ *
+ * Call this whenever something other than a scroll can move a heading: after a
+ * search rebuilds the list, when the fonts arrive and change the bar's height,
+ * when images finish loading above or inside the menu, and on resize. A scroll
+ * listener cannot see any of those, and the footer bug was a page that had
+ * reached the bottom while the chip still named Drinks.
+ */
+function spyUpdate() {
+  const sections = [...$('menu').querySelectorAll('.section')].filter((s) => !s.hidden);
+  if (!sections.length) return;
+
+  const footer = $('menu').querySelector('.menufoot');
   const scroller = document.scrollingElement ?? document.documentElement;
-  if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
-    current = sections[sections.length - 1];
-  }
-
-  setCurrent(current.dataset.section);
+  const current = pickSpySection(
+    sections,
+    footer ? footer.getBoundingClientRect() : null,
+    scroller.clientHeight,
+    $('tools').getBoundingClientRect().bottom
+  );
+  if (current) setCurrent(current.dataset.section);
 }
 
 
@@ -1852,6 +1888,27 @@ function wire() {
     // than trusted from the last scroll, which may have been at another size.
     updateArrowState();
   });
+
+  /*
+   * A heading can move without a scroll: a late font changes the bar's height,
+   * an image finishes above the menu, or the page's last lazy image arrives while
+   * the guest is already at the footer. Each of those has to recompute the chip,
+   * or the page can be at the bottom with an earlier section still lit.
+   *
+   * Fonts also change the sticky bar itself, so they re-measure it as well as
+   * updating the spy. Images inside the menu sit in fixed 4:3 frames and move
+   * nothing, but the hero is above the menu and the delegated load listener
+   * covers it without knowing which image it was.
+   */
+  const refreshSpy = () => {
+    measureTools();
+    spyUpdate();
+  };
+  if (document.fonts?.ready) document.fonts.ready.then(refreshSpy).catch(() => {});
+  window.addEventListener('load', refreshSpy);
+  document.addEventListener('load', (e) => {
+    if (e.target?.tagName === 'IMG') spyUpdate();
+  }, true);
 
   $('orderbarBtn').addEventListener('click', openReview);
   $('reviewBack').addEventListener('click', closeReview);
