@@ -21,6 +21,21 @@ import { makeI18n, makeMoney } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
+/*
+ * How long the back-to-top control stays after the last upward scroll. Long
+ * enough to reach for after the thumb stops, short enough that it is gone before
+ * it can cover a dish the guest has stopped to read.
+ */
+const TO_TOP_IDLE_MS = 2000;
+
+/*
+ * The last scroll direction. The control is shown only while the guest is moving
+ * up, then withdrawn on the first downward movement or after the idle window.
+ * Kept at module scope because renderOrderBar() and resize both need to re-check
+ * it against a layout that has just changed.
+ */
+let topUp = false;
+
 const api = async (path, options) => {
   const res = await fetch(path, {
     credentials: 'same-origin',
@@ -251,6 +266,13 @@ function renderChrome() {
     renderMenu();
     applySearch();
     if (!$('review').hidden) renderReview();
+    // And an open dish sheet, which is holding one dish's words in the language
+    // the guest has just changed away from. Rebuilding the menu underneath it is
+    // harmless: the sheet is drawn from the catalogue, which a language change
+    // does not touch.
+    const open = dishSheetItem();
+    if (open) renderDishSheet(open);
+    updateToTop();
   });
 }
 
@@ -266,6 +288,10 @@ function paintChrome() {
   $('railAll').textContent = i18n.t('guest.allSections');
   $('sectionsTitle').textContent = i18n.t('guest.allSections');
   $('sectionsBackLabel').textContent = i18n.t('guest.backToMenu');
+  // The dish sheet's X closes onto the menu, which is the same place the other
+  // two sheets' back controls go, so it takes the same name rather than
+  // inventing a fourth string for a control that already has one.
+  $('dishCloseLabel').textContent = i18n.t('guest.backToMenu');
   $('nothing').textContent = i18n.t('guest.nothingFound');
 
   const showWhere = loc && !loc.isDemo;
@@ -340,7 +366,7 @@ function renderMenu() {
           ${alt ? `<span class="section__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
           <span class="section__tally" data-tally></span>
         </div>
-        <ul class="dishes">${items.map((item) => dishRow(item)).join('')}</ul>
+        <ul class="dishes">${items.map((item, n) => dishRow(item, items.length % 2 === 1 && n === items.length - 1)).join('')}</ul>
       </section>`;
     })
     .join('') + menuFootHtml();
@@ -351,6 +377,34 @@ function renderMenu() {
   for (const li of $('menu').querySelectorAll('li.dish')) {
     state.rows.set(Number(li.dataset.item), li);
   }
+
+  // Once, here, so the whole menu is laid out before it is ever seen. After a
+  // search it is layoutSection() that does it again, one section at a time.
+  for (const section of $('menu').querySelectorAll('.section')) layoutSection(section);
+}
+
+/**
+ * Make the last card of a section span both columns whenever the section would
+ * otherwise end in a hole.
+ *
+ * The grid is two columns at every width - that is the one layout rule this page
+ * does not bend - so an odd number of dishes leaves the second cell of the last
+ * row empty. An empty cell is not a neutral thing at the end of a list: it reads
+ * as a dish that failed to arrive. So the last card takes both columns and turns
+ * sideways, photograph left and words right, which is also the shape a card wants
+ * when its name is long enough to need the room.
+ *
+ * It is decided from the cards that are VISIBLE, not from the cards that exist,
+ * and that is why this is a function and not a class written once at build time.
+ * A search that turns five dishes into three has just moved the odd one out, and
+ * a card that was laid out at boot has no way of knowing that - so applySearch()
+ * calls this again for every section it touches. A section with no results is
+ * hidden outright and is never left with a wide card standing alone.
+ */
+function layoutSection(section) {
+  const shown = [...section.querySelectorAll('li.dish')].filter((li) => !li.hidden);
+  const last = shown[shown.length - 1];
+  for (const li of shown) li.classList.toggle('dish--wide', li === last && shown.length % 2 === 1);
 }
 
 /* ---------------------------------------------------------- featured hero */
@@ -387,7 +441,7 @@ function renderHeroHtml() {
   state.hero = item;
   if (!item) return '';
 
-  const { i18n, money } = state;
+  const { i18n } = state;
   const altLang = i18n.secondaryLanguage;
   const alt = i18n.secondaryOf(item.name);
   const desc = i18n.pick(item.description);
@@ -398,11 +452,11 @@ function renderHeroHtml() {
       <div class="hero__action">${heroActionHtml(item)}</div>
     </div>
     <div class="hero__body">
-      <h2 class="hero__name">${escapeHtml(i18n.pick(item.name))}</h2>
+      <h2 class="hero__name">${openableName(item)}</h2>
       ${alt ? `<span class="hero__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
       ${desc ? `<p class="hero__desc">${escapeHtml(desc)}</p>` : ''}
     </div>
-    <span class="price hero__price">${money(item.price)}</span>
+    <span class="price hero__price">${priceLabel(item.price)}</span>
   </article>`;
 }
 
@@ -419,17 +473,46 @@ function heroActionHtml(item, i18n = state.i18n) {
     : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
 }
 
+/**
+ * The phone number to print in the footer, or '' when there is not one.
+ *
+ * Two ways there is not one, and the second is the one that mattered.
+ *
+ * An empty brand.phone is obvious: a venue with no number has no number. The
+ * placeholder is not. data/config.json ships "+251 000 000 000" so the field is
+ * filled and a linter can check its shape, and the footer printed it - so a guest
+ * scanning a code at a real venue was invited to ring a number made of zeroes.
+ *
+ * Printing a placeholder is worse than printing nothing. A missing number is an
+ * absence a guest reads as "they did not publish one"; a made-up one is a claim,
+ * and it is the claim a guest acts on when they want to check an order.
+ *
+ * The value is compared, not pattern-matched, so this cannot quietly start
+ * swallowing a real number: only that exact placeholder is dropped, and a venue
+ * that has replaced it prints its own.
+ *
+ * The DEMO note is NOT affected by any of this. It is the line that says this is
+ * not a live venue, it comes from copy, and it stays whatever the phone says.
+ */
+const PHONE_PLACEHOLDERS = new Set(['+251 000 000 000']);
+
+function printablePhone(phone) {
+  const value = String(phone ?? '').trim();
+  return !value || PHONE_PLACEHOLDERS.has(value) ? '' : value;
+}
+
 function menuFootHtml() {
   const { i18n, config } = state;
   const address = i18n.pick(config.brand.address);
   const hours = i18n.pick(config.brand.hours);
+  const phone = printablePhone(config.brand.phone);
   const demo = i18n.t('guest.demoNote');
   return `<footer class="menufoot">
     <hr class="rule--marked">
     <p class="menufoot__name">${escapeHtml(config.brand.name.en)}</p>
     ${address ? `<p class="menufoot__line">${escapeHtml(address)}</p>` : ''}
     ${hours ? `<p class="menufoot__line">${escapeHtml(hours)}</p>` : ''}
-    ${config.brand.phone ? `<p class="menufoot__line">${escapeHtml(config.brand.phone)}</p>` : ''}
+    ${phone ? `<p class="menufoot__line">${escapeHtml(phone)}</p>` : ''}
     ${demo ? `<p class="menufoot__demo">${escapeHtml(demo)}</p>` : ''}
   </footer>`;
 }
@@ -527,9 +610,11 @@ function dishFrame(item, action) {
  * different file - a venue's menu shows that venue's own photographs or it shows
  * the quiet empty frame.
  *
- * Scoped by closest() to this one card and this one figure, so a single bad file
+ * Scoped by closest() to this one figure and this one photo, so a single bad file
  * cannot empty the rest of the menu, and the logo - which is an img too - is left
- * alone.
+ * alone. The dish sheet's photograph is named here too, so a broken file in the
+ * sheet is dealt with by this one function rather than by a second handler that
+ * would have to remember to stay in step with this one.
  *
  * The body below is deliberately untouched by the card redesign, because
  * scripts/e2e.js lifts this function and itemFigure() verbatim out of the served
@@ -538,7 +623,7 @@ function dishFrame(item, action) {
  */
 function dropBrokenPhoto(img) {
   if (img?.tagName !== 'IMG') return;
-  const figure = img.closest('.dish__figure, .line__figure');
+  const figure = img.closest('.dish__figure, .line__figure, .bsheet__figure');
   if (!figure) return;
   figure.closest('.dish, .line')?.classList.remove('dish--photo', 'line--photo');
   figure.remove();
@@ -550,10 +635,27 @@ function dropBrokenPhoto(img) {
  * "ቡና" should all find something.
  */
 function haystack(item) {
-  const names = Object.values(item.name ?? {}).join('   ');
+  const names = Object.values(item.name ?? {}).join('  ');
   const digits = String(item.price);
-  const money = state.money(item.price);
+  const money = `${state.money(item.price)} ${priceLabel(item.price)}`;
   return `${names} ${digits} ${money} ${digits.split('').join('')}`.toLowerCase();
+}
+
+/*
+ * The dish name, as the control that opens the dish sheet.
+ *
+ * The name itself is the control, not a hidden one somewhere else on the card:
+ * a guest aiming at a card aims at its name, and a card that can only be opened
+ * by tapping has no name for a screen reader to read and no way in for a
+ * keyboard. So the visible text is inside the button and the button's ::after is
+ * the hit area, stretched over the card by CSS - which is why the visible
+ * markup of a card is unchanged and only where the name sits in it.
+ *
+ * The + is a sibling of this, absolutely positioned over the photograph corner
+ * with a higher z-index, so "tap the card" and "tap the +" never collide.
+ */
+function openableName(item) {
+  return `<button type="button" class="dish__open" data-open="${item.id}">${escapeHtml(state.i18n.pick(item.name))}</button>`;
 }
 
 /*
@@ -565,9 +667,14 @@ function haystack(item) {
  * card that shows a photograph and a card that shows the fork-and-knife mark -
  * so `dish--photo` decides that and nothing else does, which is what lets
  * dropBrokenPhoto() remove it and have the mark come back.
+ *
+ * `wide` is the odd-one-out card. Two columns want an even number of cards, and
+ * a section with three or five dishes would otherwise end in a hole; see
+ * layoutSection() for where that decision is made and why it is made again after
+ * a search rather than only at build time.
  */
-function dishRow(item) {
-  const { i18n, money } = state;
+function dishRow(item, wide = false) {
+  const { i18n } = state;
   const altLang = i18n.secondaryLanguage;
   const alt = i18n.secondaryOf(item.name);
   const desc = i18n.pick(item.description);
@@ -580,15 +687,15 @@ function dishRow(item) {
     ? actionHtml(item, i18n)
     : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
 
-  return `<li class="dish ${item.available ? '' : 'dish--out'} ${photo ? 'dish--photo' : ''}"
+  return `<li class="dish ${item.available ? '' : 'dish--out'} ${photo ? 'dish--photo' : ''} ${wide ? 'dish--wide' : ''}"
       data-item="${item.id}" data-hay="${escapeHtml(haystack(item))}">
     ${dishFrame(item, action)}
     <div class="dish__body">
-      <h3 class="dish__name">${escapeHtml(i18n.pick(item.name))}</h3>
+      <h3 class="dish__name">${openableName(item)}</h3>
       ${alt ? `<span class="dish__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
       ${descHtml}
     </div>
-    <span class="price dish__price">${money(item.price)}</span>
+    <span class="price dish__price">${priceLabel(item.price)}</span>
   </li>`;
 }
 
@@ -643,6 +750,12 @@ function applySearch() {
       if (hit) inSection++;
     }
     section.hidden = inSection === 0;
+    /*
+     * After the hiding, never before it: which card is the last visible one is a
+     * fact about what is on screen, and the wide card that avoids an empty cell
+     * has to be whichever card that turned out to be. See layoutSection().
+     */
+    layoutSection(section);
     const tally = section.querySelector('[data-tally]');
     if (tally) tally.textContent = '';
     if (inSection) shown += inSection;
@@ -751,13 +864,56 @@ function updateRailState() {
  * would fight the scroll-spy that just fired. The rail's own scrollLeft is moved
  * instead, so only the bar scrolls.
  */
+/**
+ * Keep the active chip on screen.
+ *
+ * scrollIntoView is deliberately not used: it can also move the page, which
+ * would fight the scroll-spy that just fired. The rail's own scrollLeft is moved
+ * instead, so only the bar scrolls.
+ *
+ * The two boxes are measured, not subtracted. This used to be
+ * `chip.offsetLeft - rail.clientWidth / 2 + chip.offsetWidth / 2`, which is wrong
+ * in a way that only shows up sideways: offsetLeft is measured from the nearest
+ * POSITIONED ancestor, and the rail is not one - the sticky .tools bar is. So the
+ * figure it returned included everything to the left of the rail (the page
+ * gutter, and the chevron on a pointer device) and the bar was scrolled that much
+ * too far, which pushed the lit chip off the visible end of its own row. A guest
+ * then saw a chip that was not the marked one and concluded the spy was a section
+ * out, which is exactly what it looked like from the table.
+ *
+ * Comparing the two rectangles instead cannot be off by the page's own furniture,
+ * because the page's furniture is in both numbers.
+ *
+ * And it is the minimum move, not always the centre: a chip that is already
+ * comfortably inside the row is left exactly where it is. Re-centring on every
+ * scroll tick slid the bar around under a thumb that was trying to read it.
+ */
 function centreChip(id) {
   if (!id) return;
   const rail = $('rail');
   const chip = rail.querySelector(`[data-cat="${CSS.escape(id)}"]`);
   if (!chip) return;
-  const target = chip.offsetLeft - (rail.clientWidth / 2) + (chip.offsetWidth / 2);
-  rail.scrollTo({ left: Math.max(0, target), behavior: railScroll() });
+
+  const railBox = rail.getBoundingClientRect();
+  const chipBox = chip.getBoundingClientRect();
+  const max = Math.max(0, rail.scrollWidth - rail.clientWidth);
+  /*
+   * The fade is 20px of mask at each edge, so the edge of the rail box is not
+   * the edge of the readable area. Measure it rather than writing 20 here: the
+   * token is the same one the mask uses, and a chip at 2px from the edge is a
+   * chip the guest sees through a fade.
+   */
+  const fade = Number.parseFloat(getComputedStyle(rail).getPropertyValue('--rail-fade')) || 0;
+  const safeLeft = railBox.left + fade;
+  const safeRight = railBox.right - fade;
+
+  let left = rail.scrollLeft;
+  if (chipBox.left < safeLeft) left -= safeLeft - chipBox.left;
+  else if (chipBox.right > safeRight) left += chipBox.right - safeRight;
+
+  const target = Math.min(max, Math.max(0, left));
+  if (Math.abs(target - rail.scrollLeft) < 1) return;
+  rail.scrollTo({ left: target, behavior: railScroll() });
 }
 
 /**
@@ -785,6 +941,18 @@ const railScroll = () => (calmMotion() ? 'auto' : 'smooth');
  * rather than the width, so a touchscreen laptop keeps them and a narrow desktop
  * window keeps them too.
  *
+ * The FADE is not part of that. It used to be, which meant the one thing that
+ * told a phone guest there were more sections past the end of the row - the chip
+ * under the right edge going soft instead of being sliced off - was switched off
+ * at exactly the width where the row is most likely to be overflowing and there
+ * is no chevron to say so. A clipped chip is not a neutral crop: half a word is
+ * read as the whole word, and the guest never learns the section exists.
+ *
+ * So the chevrons still follow the pointer and the fades follow the scroll: on a
+ * phone the row fades at whichever edge has more behind it and nothing else
+ * changes, and the two answers can never disagree because both are computed from
+ * the same scrollWidth every time.
+ *
  * The bar no longer has a "show everything" state to opt out of. It used to
  * unwrap into wrapped chips, which made the sticky bar as tall as the whole
  * section list and then took the chips away from scrolling; every section is
@@ -794,11 +962,11 @@ function updateArrowState() {
   const rail = $('rail');
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const max = rail.scrollWidth - rail.clientWidth;
-  const canLeft = !coarse && max > 1 && rail.scrollLeft > 1;
-  const canRight = !coarse && max > 1 && rail.scrollLeft < max - 1;
+  const canLeft = max > 1 && rail.scrollLeft > 1;
+  const canRight = max > 1 && rail.scrollLeft < max - 1;
 
-  $('railPrev').hidden = !canLeft;
-  $('railNext').hidden = !canRight;
+  $('railPrev').hidden = !canLeft || coarse;
+  $('railNext').hidden = !canRight || coarse;
   rail.toggleAttribute('data-fade-l', canLeft);
   rail.toggleAttribute('data-fade-r', canRight);
 }
@@ -941,10 +1109,159 @@ function closeSections() {
   const sheet = $('sections');
   if (sheet.hidden) return;
   sheet.hidden = true;
-  // Only the review sheet owns the scroll lock after this point. Ordering the
+  // Only another open sheet owns the scroll lock after this point. Ordering the
   // two the other way round would let closing this sheet unlock a review sheet
   // that is still open.
-  if ($('review').hidden) document.body.style.overflow = '';
+  if ($('review').hidden && $('dish').hidden) document.body.style.overflow = '';
+}
+
+/* ============================================================== dish sheet */
+
+/*
+ * One dish, opened from its card or from the hero.
+ *
+ * A card is a summary: the name is clamped to two lines and the description to
+ * two more, because a grid of equal cards cannot grow for the one with a long
+ * name in it. Nothing on that card is a lie, but nothing on it is the whole dish
+ * either, and a guest deciding between two pizzas is deciding on four lines.
+ * This is the whole dish, at the size it is read at.
+ *
+ * Nothing new is fetched and nothing new is stored. The dish comes out of the
+ * catalogue that is already in memory, and the two controls carry the same
+ * data-act and data-id the cards already carry, so they are handled by the same
+ * delegated click handler and write through the same setQty(). A second path to
+ * the cart would be a second place for a quantity to disagree.
+ *
+ * Built on open rather than kept in the document, for the reason the sections
+ * list is: a search that has hidden the dish must not leave the sheet offering a
+ * photograph and a description for something that is no longer on the menu.
+ */
+function dishSheetItem() {
+  const sheet = $('dish');
+  if (!sheet || sheet.hidden) return null;
+  return state.catalogue.get(Number(sheet.dataset.item)) ?? null;
+}
+
+function openDishSheet(id) {
+  const item = state.catalogue.get(Number(id));
+  if (!item) return;
+  const sheet = $('dish');
+  sheet.dataset.item = String(item.id);
+  renderDishSheet(item);
+  sheet.hidden = false;
+  document.body.style.overflow = 'hidden';
+  // The close control, not the Add button. A sheet that grabs focus for the
+  // thing it is offering puts a guest with a screen reader one keystroke from
+  // ordering something they have not read yet.
+  $('dishClose').focus({ preventScroll: true });
+}
+
+function closeDishSheet() {
+  const sheet = $('dish');
+  if (!sheet || sheet.hidden) return;
+  sheet.hidden = true;
+  delete sheet.dataset.item;
+  if ($('review').hidden && $('sections').hidden) document.body.style.overflow = '';
+}
+
+/**
+ * Fill the sheet from one dish, every time it is opened and every time its
+ * quantity changes.
+ *
+ * The photograph is written through the same delegated error handler as every
+ * other photograph on the page, by giving its figure the same class the cards
+ * and the review rows use - dropBrokenPhoto() finds it, and onBadImage() then
+ * takes the wrapper away rather than leaving a 4:3 hole of page tint where the
+ * dish's plate should be.
+ */
+function renderDishSheet(item) {
+  const { i18n } = state;
+  const altLang = i18n.secondaryLanguage;
+
+  const photo = $('dishPhoto');
+  photo.innerHTML = item.image_url
+    ? `<figure class="bsheet__figure"><img src="${escapeHtml(item.image_url)}" alt="" decoding="async"></figure>`
+    : '';
+  photo.hidden = !item.image_url;
+
+  $('dishTitle').textContent = i18n.pick(item.name);
+
+  const alt = $('dishAlt');
+  alt.textContent = i18n.secondaryOf(item.name);
+  alt.hidden = !alt.textContent;
+  if (alt.textContent) alt.lang = altLang;
+
+  const desc = $('dishDesc');
+  desc.textContent = i18n.pick(item.description);
+  desc.hidden = !desc.textContent;
+
+  $('dishPrice').textContent = priceLabel(item.price);
+
+  const out = $('dishOut');
+  out.hidden = item.available;
+  if (!item.available) out.textContent = i18n.t('guest.soldOut');
+  $('dishBuy').hidden = !item.available;
+
+  const qty = state.items.get(item.id) ?? 0;
+  $('dishQty').innerHTML = `
+    <button class="step" type="button" data-act="dec" data-id="${item.id}" ${qty ? '' : 'disabled'}
+      aria-label="${escapeHtml(i18n.t('guest.decrease'))}">&minus;</button>
+    <span class="count">${qty}</span>
+    <button class="step" type="button" data-act="inc" data-id="${item.id}"
+      aria-label="${escapeHtml(i18n.t('guest.increase'))}">+</button>`;
+
+  const add = $('dishAdd');
+  add.dataset.act = 'inc';
+  add.dataset.id = String(item.id);
+  add.textContent = `${i18n.t('guest.add')} • ${priceLabel(item.price)}`;
+}
+
+/**
+ * Put the keyboard back where the guest left it.
+ *
+ * A quantity change in the sheet redraws the sheet, so the button that was just
+ * pressed is a new element and focus would fall to the body - which on a modal
+ * sheet is nowhere, and on a phone means the keyboard state of whatever is behind
+ * it comes back. The same button is found again by what it does, not by a
+ * reference to the old node, and it is not focused when it is disabled: at zero
+ * there is no "minus" left to press, and focusing a disabled control is worse
+ * than not focusing anything.
+ */
+function refocusDishAct(act) {
+  const sheet = $('dish');
+  if (!sheet || sheet.hidden || !act) return;
+  const next = sheet.querySelector(`.step[data-act="${act}"]`);
+  if (next && !next.disabled) next.focus({ preventScroll: true });
+}
+
+/**
+ * Tab stays inside an open sheet.
+ *
+ * There is nothing behind a modal sheet a guest can usefully reach, and there is
+ * a great deal of it: the whole menu, the order bar, the search field. Without
+ * this, tabbing out of the sheet lands the guest somewhere they did not choose
+ * with no way back to the thing they were doing, and on a phone it can pull the
+ * keyboard up over the sheet.
+ *
+ * A cycle rather than a wall: Shift+Tab off the first control goes to the last
+ * and Tab off the last goes to the first, which is what a keyboard user expects
+ * of a dialog and is the only arrangement that does not strand somebody on a
+ * control that does nothing.
+ */
+function trapSheetFocus(sheet, e) {
+  if (e.key !== 'Tab') return;
+  const focusable = [...sheet.querySelectorAll('button, [href], input, textarea, select')]
+    .filter((el) => el.getClientRects().length);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
 /* ============================================================== scroll-spy */
@@ -997,13 +1314,41 @@ function stopSpy() {
   state.spy = false;
 }
 
+/**
+ * The section whose heading has reached the bottom of the sticky bar.
+ *
+ * One rule, and it is a rule about a LINE rather than about a fraction of the
+ * screen: the current section is the last one whose heading has come to or
+ * passed the bottom edge of #tools. Everything above that edge is behind the bar
+ * and unreadable; everything below it is the section the guest is reading. There
+ * is no proportion of the viewport to tune and no half-and-half middle state to
+ * argue about.
+ *
+ * The line is the bar's own bottom edge, measured, not its height. Those are the
+ * same number once the bar is stuck, and they are not the same before it is: at
+ * the top of the page the bar is still under the header, so its bottom edge is
+ * lower on the screen than its height, and a spy that measured the height lit
+ * sections while the bar was not yet where the guest could see it.
+ *
+ * It is also the number measureTools() publishes as --tools-h, which is what a
+ * tapped heading is scrolled to. Same measurement, so tapping a chip and
+ * scrolling to it can never leave the bar highlighting the section the guest was
+ * in a moment ago.
+ *
+ * Reading .top and comparing with <= is what makes "at or above" true at the
+ * boundary: a heading resting exactly under the bar belongs to the section the
+ * guest is looking at, not to the one they have just left.
+ *
+ * The loop stops at the first heading that has NOT reached the line. Section
+ * headings are in document order, so their tops can only increase, and every
+ * section after a missed one is further away still.
+ */
 function spyUpdate() {
   if (state.query.trim()) return; // a search is showing a filtered menu, not a position
   const sections = [...$('menu').querySelectorAll('.section')].filter((s) => !s.hidden);
   if (!sections.length) return;
 
-  // The line the guest reads at: just under the sticky tools.
-  const line = $('tools').getBoundingClientRect().height + 2;
+  const line = $('tools').getBoundingClientRect().bottom;
 
   let current = sections[0];
   for (const section of sections) {
@@ -1012,9 +1357,12 @@ function spyUpdate() {
   }
 
   // At the very bottom, the last section is the one on screen even if its
-  // heading has not yet passed the bar.
+  // heading has not yet passed the bar. It is compared against the scroller
+  // rather than the window: on a phone the URL bar changes window.innerHeight
+  // while a scroll is still settling, and a window measured mid-momentum can
+  // claim the bottom has been reached a screenful early.
   const scroller = document.scrollingElement ?? document.documentElement;
-  if (scroller.scrollTop + window.innerHeight >= scroller.scrollHeight - 2) {
+  if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
     current = sections[sections.length - 1];
   }
 
@@ -1196,33 +1544,60 @@ function setQty(id, qty) {
     hero.querySelector('.hero__action').innerHTML = heroActionHtml(item);
   }
 
+  /*
+   * And the dish sheet, when it is open on this dish. Same rule as the two
+   * above and the same reason: one dish has one quantity, and three places that
+   * draw it is two places too many to keep in step.
+   */
+  if (item && ! $('dish').hidden) renderDishSheet(item);
+
   renderOrderBar();
   if (!$('review').hidden) renderReview();
 }
 
 /**
- * A whole amount, in the currency the venue trades in, spelled with its code.
+ * One amount, in the currency the venue trades in, spelled the way a printed
+ * menu spells it: the figure first and the unit after it - "650 Br", "1,990 Br".
  *
- * money() is the product's money formatter and it is deliberately unchanged:
- * money(1990) is "Br 1,990", which is what every price on the menu says and
- * what the review sheet and the confirmation both use. Only the BAR says ETB,
- * because the bar is the one place a guest looks at a number they have not read
- * anywhere else and has to be told what it is in - a symbol alone is a guess.
+ * This is the ONLY way a guest-facing figure is written on this page. Cards, the
+ * hero, the dish sheet, the order bar, the review lines, the total and the
+ * confirmation all call it, so a guest can never be quoted "650" on a card and
+ * "650 Br" in the basket: one function, one shape, one answer.
  *
- * The code comes from config.currency.code, never from a literal here, because a
- * hard-coded ETB in this file is exactly the venue-specific string this product
- * does not have.
+ * The number itself still comes from money(), the product's formatter, so the
+ * grouping and the decimals stay its business and not this file's. The symbol is
+ * only taken off the front and put on the back, which is the whole difference:
+ * "Br 650" is a currency sign in front of a number, "650 Br" is a price.
+ *
+ * The code comes from config.currency, never from a literal here, because a
+ * hard-coded ETB or Br in this file is exactly the venue-specific string this
+ * product does not have.
  *
  * And it is a whole number. currency.decimals is 0 for birr, so money() already
  * prints no fraction, but a venue that does turn a currency on to two decimals
- * would otherwise be quoted "1,990.00 ETB" for an amount that is exactly 1,990 -
+ * would otherwise be quoted "1,990.00 Br" for an amount that is exactly 1,990 -
  * so the trailing .00 is dropped and a real fraction is not. A figure padded
  * with zeros a guest does not owe reads as a figure they might owe.
  */
-function moneyInCode(amount) {
-  const { symbol = '', code } = state.config?.currency ?? {};
+function priceLabel(amount) {
+  const { symbol = '' } = state.config?.currency ?? {};
   const whole = state.money(amount).replace(symbol, '').trim().replace(/\.00$/, '');
-  return code ? `${whole} ${code}` : whole;
+  return symbol ? `${whole} ${symbol}` : whole;
+}
+
+/**
+ * The order bar's own height, published so anything that floats over the page can
+ * sit clear of it - today that is the back-to-top control, which must never cover
+ * the one thing that opens the order.
+ *
+ * Measured rather than guessed, for the same reason measureTools() measures the
+ * sticky bar: the bar's height is its padding plus a 56px pill plus whatever the
+ * browser adds for a home indicator, and a constant written here would be right
+ * on exactly one device.
+ */
+function measureOrderBar() {
+  const h = Math.ceil($('orderbar').getBoundingClientRect().height);
+  if (h > 0) document.documentElement.style.setProperty('--orderbar-h', `${h}px`);
 }
 
 function renderOrderBar() {
@@ -1231,13 +1606,21 @@ function renderOrderBar() {
   const count = cartCount();
   if (count === 0) {
     bar.hidden = true;
+    // The control's bottom edge changes with the bar, so it has to be re-checked
+    // against the dish prices underneath it as well as moved by the stylesheet.
+    updateToTop();
     return;
   }
   bar.hidden = false;
   const noun = i18n.t(count === 1 ? 'guest.item' : 'guest.items');
   $('orderbarCount').textContent = `${count} ${noun}`;
-  $('orderbarTotal').textContent = moneyInCode(cartTotal());
+  $('orderbarTotal').textContent = priceLabel(cartTotal());
   $('orderbarMore').textContent = i18n.t('guest.viewOrderShort');
+  // After the text is in it, not before: the bar is one line whatever the
+  // translation says, but measuring an empty one would publish a height for a
+  // layout the guest is not looking at.
+  measureOrderBar();
+  updateToTop();
 }
 
 function openReview() {
@@ -1270,11 +1653,12 @@ async function refreshService() {
 
 function closeReview() {
   $('review').hidden = true;
-  document.body.style.overflow = '';
+  // Any other sheet still open owns the scroll lock from here.
+  if ($('dish').hidden && $('sections').hidden) document.body.style.overflow = '';
 }
 
 function renderReview() {
-  const { i18n, money } = state;
+  const { i18n } = state;
   const altLang = i18n.secondaryLanguage;
   $('reviewTitle').textContent = i18n.t('guest.viewOrder');
   // The label goes in its own span: the button also carries the chevron, and a
@@ -1284,7 +1668,7 @@ function renderReview() {
   $('note').placeholder = i18n.t('guest.notePlaceholder');
   $('note').maxLength = state.config.service?.noteCharacterLimit ?? 180;
   $('totalLabel').textContent = i18n.t('guest.total');
-  $('totalValue').textContent = money(cartTotal());
+  $('totalValue').textContent = priceLabel(cartTotal());
   $('sendBtn').textContent = i18n.t('guest.sendOrder');
   $('reviewFine').textContent = i18n.t('guest.landingHint');
 
@@ -1317,7 +1701,7 @@ function renderReview() {
           <span class="count">${qty}</span>
           <button class="step" type="button" data-act="inc" data-id="${item.id}" aria-label="${escapeHtml(i18n.t('guest.increase'))}">+</button>
         </div>
-        <span class="line__total">${money(qty * item.price)}</span>
+        <span class="line__total">${priceLabel(qty * item.price)}</span>
       </div>`;
       }).join('')
     : `<p style="padding:26px 0;color:var(--ink-faint);font-size:.875rem">${escapeHtml(i18n.t('guest.emptyOrder'))}</p>`;
@@ -1398,7 +1782,7 @@ async function submitOrder() {
 }
 
 function showDone(order, waitMinutes) {
-  const { i18n, money } = state;
+  const { i18n } = state;
   $('app').hidden = true;
   $('done').hidden = false;
   document.body.style.overflow = '';
@@ -1423,7 +1807,7 @@ function showDone(order, waitMinutes) {
     : i18n.t('guest.willBring').replace('{location}', locationLabel(state.location));
 
   $('doneLines').innerHTML = order.items
-    .map((l) => `<li><span><span class="qty">${l.quantity}</span>&nbsp; ${escapeHtml(i18n.pick(l.name))}</span><span>${money(l.line_total)}</span></li>`)
+    .map((l) => `<li><span><span class="qty">${l.quantity}</span>&nbsp; ${escapeHtml(i18n.pick(l.name))}</span><span>${priceLabel(l.line_total)}</span></li>`)
     .join('');
 
   $('orderbar').hidden = true;
@@ -1456,6 +1840,12 @@ function wire() {
 
   window.addEventListener('resize', () => {
     measureTools();
+    measureOrderBar();
+    // A resize is not an upward scroll, and the order bar's height has changed
+    // under the control, so it is re-measured and withdrawn rather than left at
+    // a position that belonged to the old width.
+    topUp = false;
+    updateToTop();
     startSpy();
     // How much of the bar is showing is a fact about the width, so a narrower
     // window can bring a chevron back or take it away. Recomputed here rather
@@ -1474,14 +1864,85 @@ function wire() {
     startSpy();
   });
 
-  // One delegated handler for every quantity control, in the menu and the sheet.
+  /*
+   * One delegated handler for every quantity control, in the menu, in the dish
+   * sheet and in the review rows. The sheet's controls carry the same data-act
+   * and data-id the cards carry, so they are not a second mechanism: one handler,
+   * one setQty, one place a quantity can be wrong.
+   *
+   * The sheet is the one place a re-render can take the button out from under
+   * the guest's finger, so the act is remembered here and the replacement
+   * control is given the focus back afterwards. See refocusDishAct().
+   */
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     const id = Number(btn.dataset.id);
     const current = state.items.get(id) ?? 0;
-    setQty(id, btn.dataset.act === 'inc' ? current + 1 : current - 1);
+    const act = btn.dataset.act === 'inc' ? 'inc' : 'dec';
+    const inSheet = $('dish').contains(btn);
+    setQty(id, act === 'inc' ? current + 1 : current - 1);
+    if (inSheet) refocusDishAct(act);
   });
+
+  /*
+   * Opening a dish. Delegated on the menu so it survives every rebuild of it,
+   * and keyed on the name's own control rather than on the card: the control is
+   * a button whose ::after covers the whole card, so a tap anywhere on the card
+   * is a tap on it, and the "+" - which is a sibling, above it in the stacking
+   * order - can never reach this handler. That is the whole of "tapping the card
+   * but not the +": there is no coordinate arithmetic anywhere.
+   */
+  $('menu').addEventListener('click', (e) => {
+    const open = e.target.closest('[data-open]');
+    if (open) openDishSheet(open.dataset.open);
+  });
+
+  /*
+   * The sheet: three ways out, because a guest holding a phone will try all
+   * three. The X, the backdrop, and Escape. The backdrop is the element itself
+   * and not the panel inside it, so a tap that started on the panel and ended on
+   * the page tint - the usual outcome of a short drag - is not read as a dismiss.
+   */
+  $('dishClose').addEventListener('click', closeDishSheet);
+  $('dish').addEventListener('click', (e) => {
+    if (e.target === $('dish')) closeDishSheet();
+  });
+  $('dish').addEventListener('keydown', (e) => trapSheetFocus($('dish'), e));
+
+  // Back to the top: its own listener, its own frame budget, and deliberately
+  // not part of the spy. The spy is switched off while a search is running,
+  // because a filtered menu has no position - but a guest scrolling through
+  // results is exactly the guest who has most scrolled and most wants this.
+  $('toTop').addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: calmMotion() ? 'auto' : 'smooth' });
+  });
+  let topQueued = false;
+  let lastTopY = window.scrollY;
+  let topIdle = 0;
+  window.addEventListener('scroll', () => {
+    if (topQueued) return;
+    topQueued = true;
+    requestAnimationFrame(() => {
+      topQueued = false;
+      const y = window.scrollY;
+      topUp = y < lastTopY;
+      lastTopY = y;
+      updateToTop();
+      clearTimeout(topIdle);
+      /*
+       * Only an upward scroll arms the idle window. Scrolling down has already
+       * taken the control away, so re-arming there would leave a hidden timer
+       * running for the whole of a downward read.
+       */
+      if (topUp) {
+        topIdle = setTimeout(() => {
+          topUp = false;
+          updateToTop();
+        }, TO_TOP_IDLE_MS);
+      }
+    });
+  }, { passive: true });
 
   /*
    * The same trick for a photograph that fails: one capture-phase listener on
@@ -1500,18 +1961,84 @@ function wire() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('sections').hidden) closeSections();
+      // Topmost sheet first. The dish sheet is the one most likely to be open,
+      // because it is the one a guest opens from the middle of scrolling.
+      if (!$('dish').hidden) closeDishSheet();
+      else if (!$('sections').hidden) closeSections();
       else if (!$('review').hidden) closeReview();
       else if (state.query) clearSearch();
     }
   });
+
+  updateToTop();
+}
+
+/**
+ * Does the control's own footprint sit over a dish price?
+ *
+ * The control floats over the menu, so there is always a card under it; the one
+ * thing it must never do is cover the figure a guest is comparing. CSS cannot
+ * know what the menu is doing under a fixed control, so this asks the document
+ * for the elements at five points across the button - four corners and the
+ * centre - and treats any `.dish__price` among them as a collision. The caller
+ * hides rather than moving the control: a moved control is a second position
+ * nobody designed, and a hidden one costs the guest only a scroll.
+ *
+ * Points rather than a full rectangle sweep because `elementsFromPoint` already
+ * does the hit-testing, and because a price is a line of text in a box: one of
+ * five points inside the button lands on it whenever the two really overlap.
+ */
+function toTopCoversPrice(rect) {
+  const points = [
+    [rect.left + 2, rect.top + 2],
+    [rect.right - 2, rect.top + 2],
+    [rect.left + 2, rect.bottom - 2],
+    [rect.right - 2, rect.bottom - 2],
+    [rect.left + rect.width / 2, rect.top + rect.height / 2]
+  ];
+  return points.some(([x, y]) =>
+    document.elementsFromPoint(x, y).some((el) => el.closest?.('.dish__price'))
+  );
+}
+
+/**
+ * Show the back-to-top control while the guest is scrolling up, past the hero.
+ *
+ * Three conditions, and all three must hold:
+ *
+ *   past the hero, so there is something above to go back to;
+ *   moving up, so the control follows an intention rather than sitting on screen
+ *   through a downward read;
+ *   not over a price, so it never hides the one figure a guest is deciding with.
+ *
+ * The direction and the idle clock live in the scroll listener. It is a separate
+ * frame budget from the spy on purpose: the spy measures sections and is
+ * switched off while a search is running, while "is the guest moving up" is
+ * answerable at every moment, including through search results.
+ */
+function updateToTop() {
+  const btn = $('toTop');
+  if (!btn) return;
+  const anchor = $('hero') && !$('hero').hidden ? $('hero') : $('tools');
+  const past = anchor.getBoundingClientRect().bottom <= 0;
+  if (!past || !topUp) {
+    btn.hidden = true;
+    return;
+  }
+  /*
+   * Unhide before measuring: display:none has no rect, and the button's final
+   * bottom depends on whether the order bar is showing. The write and the read
+   * happen in one frame, so the guest never sees the intermediate position.
+   */
+  btn.hidden = false;
+  btn.hidden = toTopCoversPrice(btn.getBoundingClientRect());
 }
 
 /**
  * An image that would not load, dealt with once.
  *
- * Two cards on this page can be left holding nothing by a broken photograph, and
- * they are fixed in opposite ways.
+ * Three cards on this page can be left holding nothing by a broken photograph,
+ * and they are fixed in three different ways.
  *
  * A grid card takes the placeholder panel back. dropBrokenPhoto() removes the
  * figure and the `dish--photo` class, and the class is what hides the mark, so
@@ -1521,6 +2048,9 @@ function wire() {
  * is a full-width photograph, and a full-width panel of the page tint at the top
  * of the menu is worse than no hero at all - so it goes, and takes its own space
  * with it rather than leaving a hole where it was.
+ *
+ * The dish sheet is a sheet over a menu that is still there, so neither applies:
+ * only the photograph goes, and the sheet closes over it.
  */
 function onBadImage(img) {
   /*
@@ -1532,8 +2062,12 @@ function onBadImage(img) {
    * cards genuinely do not need this line.
    */
   const wasHero = !!img?.closest?.('.hero__frame');
+  const inSheet = !!img?.closest?.('.bsheet__photo');
   dropBrokenPhoto(img);
   if (wasHero) $('hero').hidden = true;
+  // The wrapper goes rather than just the figure, so the sheet is not left
+  // holding a 4:3 block of page tint where the plate was.
+  if (inSheet) $('dishPhoto').hidden = true;
 }
 
 boot();

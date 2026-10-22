@@ -131,6 +131,17 @@
    */
   --dish-thumb: 4rem;
   --dish-thumb-h: 3rem;
+
+  /*
+   * How far the category row's edge fade reaches in.
+   *
+   * A layout constant rather than a spacing step, like the 44px target and the
+   * card gutter: no step on the 8px scale is the width over which a chip stops
+   * reading as cut off. 20px is about a third of a chip's own width, which is
+   * where the eye reads "softened" rather than "cropped". Named so the four fade
+   * rules below cannot drift apart from each other.
+   */
+  --rail-fade: 20px;
 }
 
 /* ============================== page ground ============================== */
@@ -386,21 +397,49 @@ body {
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
-  padding: 0;
+  /*
+   * The fade is a mask over the first and last 20px, so the chips must never
+   * come to rest inside it. Padding the row puts the first and last chip one
+   * fade-width in from the edges at either end of the scroll; centreChip()
+   * keeps the same clearance in the middle. Without this, a centred chip could
+   * still sit under the fade and read as half-cut.
+   */
+  padding-block: 0;
+  padding-inline: var(--rail-fade);
 }
 
 .rail::-webkit-scrollbar { display: none; }
 .rail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Edge fades, drawn with a mask rather than a painted fill. See the note in
-   e2e.js - the reason is a rule, not a preference. */
-.rail[data-fade-l] {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--space-1), #000 100%);
-  mask-image: linear-gradient(to right, transparent 0, #000 var(--space-1), #000 100%);
+/*
+ * Edge fades, drawn with a mask rather than a painted fill. See the note in
+ * e2e.js - the reason is a rule, not a preference.
+ *
+ * Four states, not two, and that is the fix. Two rules - one for the left edge and
+ * one for the right - cannot both be true on one element: they set the same
+ * property, so the one written second wins and the other edge is hard-clipped
+ * again. updateArrowState() sets both attributes at once whenever the row
+ * overflows at both ends, which is the normal state of a six-section row on a
+ * 390px phone, so the pair below is the case that actually happens.
+ *
+ * 20px rather than the 8px it was, for the same reason: at 8px a chip reads as
+ * sliced rather than as faded, and on a phone - where the chevrons are hidden and
+ * the fade is the only thing left saying there is more of this row - that
+ * difference is the whole message.
+ */
+.rail[data-fade-l][data-fade-r] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 calc(100% - var(--rail-fade)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 calc(100% - var(--rail-fade)), transparent 100%);
 }
-.rail[data-fade-r] {
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--space-1)), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--space-1)), transparent 100%);
+
+.rail[data-fade-l]:not([data-fade-r]) {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 100%);
+}
+
+.rail[data-fade-r]:not([data-fade-l]) {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
 }
 
 @media (prefers-reduced-motion: reduce) { .rail { scroll-behavior: auto; } }
@@ -516,6 +555,62 @@ body {
   border: 1px solid var(--line);
   border-radius: var(--card-radius);
   overflow: hidden;
+  /* The box the hero's dish-name ::after is stretched across; see .dish__open. */
+  position: relative;
+}
+
+/*
+ * The name is the control that opens the dish sheet.
+ *
+ * Nothing about how it looks is new: the button takes its type, its weight, its
+ * colour, its clamp and its wrapping from the heading it sits in, so a card with
+ * this in it is a pixel-for-pixel the card it was. What the button adds is the
+ * box above - the clamp, which counts the lines of its own text rather than the
+ * lines of a box with a child in it - and the ::after below it.
+ *
+ * The hit area is the whole card, not the word. A guest aiming at a dish aims at
+ * the dish, and on a 146px card at a 320px phone the word is a fraction of the
+ * thing they are aiming at. The pseudo-element is absolutely positioned to the
+ * card (which is why .dish is position: relative) and carries no content, so it
+ * adds no text and no focus ring of its own - the ring is drawn on the button,
+ * inside the name, where the guest's eye already is.
+ *
+ * z-index 0, and that is the whole of "but not the +": the quantity control sits
+ * absolutely over the photograph corner at z-index 1, one above this, so a tap
+ * there is a tap on the + and a tap anywhere else on the card is a tap on the
+ * dish. There is no coordinate test anywhere in the code.
+ */
+.dish__open {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.dish__open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.dish__open:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.dish__open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 .hero__body {
@@ -741,6 +836,13 @@ body {
    * photograph that is wider than the frame is still bounded by the card.
    */
   overflow: hidden;
+  /*
+   * Positioned, for one reason: it is the box a dish name's ::after is stretched
+   * across, and a pseudo-element resolves against the nearest positioned
+   * ancestor. Without this the name's hit area would size itself to the viewport
+   * rather than to the card, and tapping a dish would add nothing at all.
+   */
+  position: relative;
   transition: border-color var(--quick) var(--ease);
 }
 
@@ -755,7 +857,73 @@ body {
 .dish--out { opacity: 0.6; }
 .dish--out .dish__figure { filter: grayscale(1); }
 
-/* ---------------------------- the photo frame --------------------------- */
+/*
+ * The odd one out: the last card of a section that would otherwise leave the
+ * second cell of its last row empty.
+ *
+ * It takes both columns and turns sideways, photograph left and words right.
+ *
+ * Two columns at every width is not negotiable on this screen - it is the reason
+ * a phone and a laptop see the same menu - so the alternative was not one column
+ * for odd sections. It was a hole. An empty cell at the end of a list is not a
+ * neutral piece of layout: it reads as a dish that failed to arrive, and it sits
+ * exactly where a guest looks last.
+ *
+ * Turning the card sideways rather than stretching it across is the point. A
+ * half-empty 640px card with a name in the top left is a layout accident; the
+ * same dish with its photograph on the left and its words beside it is a card
+ * somebody would have drawn on purpose, and it gives a long name the room the
+ * clamp was taking away from it.
+ *
+ * The frame keeps the same 4:3 and the same rule as every other frame. Only the
+ * frame's WIDTH is fixed here, and it is a clamp rather than a step because it
+ * has to be a real share of whatever the measure turns out to be: 120px on a
+ * 320px phone, capped at 200px on a desktop, and never so wide that the words
+ * beside it are the smaller half of the card.
+ */
+.dish--wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.dish--wide .dish__frame {
+  flex: 0 0 clamp(7.5rem, 38%, 12.5rem);
+  width: clamp(7.5rem, 38%, 12.5rem);
+}
+
+/*
+ * The words take the rest of the row and are centred in it, so a two-word name
+ * beside a 150px photograph is not stranded at the top of an empty band. The
+ * price is no longer pushed to the bottom with margin-top: auto - in a row that
+ * is a gap, not a bottom edge - so it sits under the description instead.
+ */
+.dish--wide .dish__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.dish--wide .dish__price {
+  margin-top: 0;
+  align-self: auto;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+/*
+ * A wide card has the height of its photograph and the width of both columns,
+ * so its description gets one more line than a normal card's. It is still a
+ * clamp, not the whole sentence: the card is sideways, not taller, and three
+ * lines is what fits beside the frame at every width without pushing the price
+ * out of the row the guest is scanning.
+ */
+.dish--wide .dish__desc {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* ------------------------------ the photo frame --------------------------- */
 
 /*
  * The 4:3 frame, on every card, whether or not this dish has a photograph.
@@ -850,13 +1018,18 @@ body {
  * the lines it actually has: a one-line name leaves no gap under it, and the
  * price still lands at the bottom of the card because .dish__price has
  * margin-top: auto.
+ *
+ * It is on the button inside the heading, not on the heading. The two are the
+ * same box to the eye and they are not the same box to a layout engine:
+ * -webkit-line-clamp counts the LINES of the box it is on, and a box with a
+ * child has one line that happens to be as tall as the child's. Measured on a
+ * card 104px wide, "1 Whole Chicken Roasted" rendered three unclipped lines with
+ * the clamp declared on the heading - the card quietly grew past its neighbour
+ * and the row went ragged, which is the one thing this grid exists to prevent.
+ * On the button, whose content is the text itself, the clamp counts what it
+ * means to count. scripts/e2e.js asserts the clamp where it now lives.
  */
 .dish__name {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 0.9375rem;
@@ -1086,6 +1259,247 @@ body {
   background: var(--petrol-tint);
   color: var(--primary);
 }
+
+/* ============================== dish sheet ============================= */
+
+/*
+ * One dish, as a bottom sheet over the menu.
+ *
+ * A bottom sheet and not a fourth full-screen surface, because this is a detour
+ * and not a destination: the menu is still behind it, and the guest's next move
+ * after reading a dish is either to add it or to go back to comparing. The panel
+ * therefore never covers the menu on a screen with room for both - it stops at
+ * 86% of the height, so the card the guest tapped is still visible above it and
+ * a tap on the backdrop is an obvious way back to the list rather than a guess.
+ *
+ * The backdrop is a real element with a real click target rather than a tint on
+ * the panel, because the dismissal is one of the three ways out and it has to be
+ * hittable with a thumb.
+ *
+ * No shadow and no gradient, like every other surface on this page: the sheet is
+ * separated by a rule and by the page tint behind it, not by a lift.
+ */
+.bsheet {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  align-items: flex-end;
+  background: color-mix(in srgb, var(--ink) 42%, transparent);
+}
+
+.bsheet[hidden] { display: none; }
+
+.bsheet__panel {
+  position: relative;
+  width: 100%;
+  max-width: var(--content-width);
+  max-height: 86svh;
+  margin: 0 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--card-radius) var(--card-radius) 0 0;
+}
+
+/*
+ * The photograph, at the sheet's own width and the same 4:3 as every other
+ * photograph in this product - the same proportion lint-data.js measures the
+ * file against, so object-fit: cover has almost nothing to cut.
+ *
+ * It is lazy-loaded but never deferred out of the sheet's own layout: the
+ * wrapper has the aspect ratio, not the image, so the sheet does not jump when
+ * the file arrives, and a dish with no photograph simply hides the wrapper
+ * instead of reserving a rectangle of page tint for a picture that is not there.
+ */
+.bsheet__photo {
+  aspect-ratio: 4 / 3;
+  background: var(--chalk-deep);
+  border-bottom: 1px solid var(--line);
+}
+
+.bsheet__photo[hidden] { display: none; }
+
+.bsheet__figure { margin: 0; }
+
+.bsheet__figure img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/*
+ * The X, over the photograph's top corner.
+ *
+ * A 44px target on a paper disc, because the corner of a photograph is the one
+ * part of it a guest can be certain about: it is always the same colour there
+ * whatever is on the plate, and a bare cross over a dark dish would disappear.
+ * The disc is a flat fill, not a shadow.
+ */
+.bsheet__close {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+}
+
+.bsheet__close:hover { background: var(--paper); color: var(--primary); }
+.bsheet__close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.bsheet__body { padding: var(--space-3) var(--gutter) calc(var(--space-4) + env(safe-area-inset-bottom)); }
+
+.bsheet__name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.375rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+/* The same secondary-language line the card has, at the size it is read at. */
+.bsheet__alt {
+  margin-top: 2px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  overflow-wrap: break-word;
+}
+
+/*
+ * The description, WHOLE.
+ *
+ * This is the one line on this page that is deliberately not clamped. The card
+ * clamps it to two lines for a reason that is only true of a card - the grid
+ * cannot grow for one dish without the row of cards going ragged - and this sheet
+ * is not in a grid. It is the whole sentence, and a guest deciding between two
+ * dishes is deciding on the sentence rather than on its first two lines.
+ */
+.bsheet__desc {
+  margin-top: var(--space-2);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  overflow-wrap: break-word;
+}
+
+.bsheet__desc[hidden],
+.bsheet__alt[hidden],
+.bsheet__buy[hidden],
+.bsheet__out[hidden] { display: none; }
+
+.bsheet__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.bsheet__price {
+  flex: 0 0 auto;
+  margin-right: auto;
+  font-size: 1.125rem;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The two controls, on one line, and the line never wraps: they are 44px tall
+ * and the sheet is 288px of content wide at the narrowest phone worth supporting,
+ * so the stepper's two targets, a count and a button carrying "Add • 650 Br" all
+ * fit on a single row at every width this page supports.
+ *
+ * flex-wrap is left on the ROW above only. If the translations ever make this
+ * pair too wide for one line, the price takes the line above them and they stay
+ * together rather than separating - a stepper on one line and its Add on the next
+ * is two controls a guest has to read as unrelated.
+ */
+.bsheet__buy {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.bsheet__add {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--on-petrol);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+.bsheet__add:hover { background: var(--petrol-deep); border-color: var(--petrol-deep); }
+.bsheet__add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ============================== back to top ============================ */
+
+/*
+ * Back to the top of the menu, once the guest is past the hero.
+ *
+ * Bottom right, 16px plus the device's safe-area inset above the bottom when the
+ * cart is empty. While the order bar is showing it moves above that bar's
+ * measured height (--orderbar-h, published by measureOrderBar()) rather than by
+ * a constant: a control that covers "View order" is worse than no control at all.
+ *
+ * 44px, the target rule's minimum: it is reached for with the side of a thumb
+ * already in motion while the page is scrolling.
+ *
+ * Paper disc with a hairline, because it floats over cards and photographs and
+ * has to read against all of them. No shadow, like everything else here.
+ */
+.totop {
+  position: fixed;
+  right: var(--gutter);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--primary);
+}
+
+/*
+ * The bar is a preceding sibling in #app, and [hidden] means it is genuinely not
+ * on screen. So the control only lifts while there is something to lift over,
+ * and drops back to the plain 16px rule the moment the cart empties.
+ */
+#orderbar:not([hidden]) ~ .totop {
+  bottom: calc(var(--orderbar-h, 88px) + var(--space-2));
+}
+
+.totop[hidden] { display: none; }
+
+.totop:hover { border-color: var(--primary); background: var(--chalk-deep); }
+.totop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.totop__arrow { display: block; }
 
 /* ============================== foot ================================= */
 
@@ -1789,10 +2203,16 @@ body {
 
 /* =============================== toast ============================== */
 
+/*
+ * Above the order bar and the back-to-top control, by both of their measured
+ * heights rather than by a constant: a toast is only ever raised while the guest
+ * is holding an order, so the bar is always on screen under it, and the control
+ * that goes back to the top of the menu sits bottom right in the same band.
+ */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 112px;
+  bottom: calc(var(--orderbar-h, 88px) + 84px);
   transform: translateX(-50%);
   z-index: 70;
   max-width: min(90vw, 440px);

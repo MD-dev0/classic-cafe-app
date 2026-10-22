@@ -153,6 +153,30 @@
       <span class="orderbar__total" id="orderbarTotal"></span>
     </button>
   </div>
+
+  <!-- ========================= back to top =========================== -->
+  <!--
+    Appears only while the guest is scrolling up, and only once they are past the
+    featured hero, so it is never on screen over the thing it would take them
+    back to. It withdraws on a downward scroll and after two seconds at rest.
+    Bottom right, 16px plus the safe-area inset above the bottom when the cart is
+    empty, and above the order bar while that bar is visible - by the bar's own
+    measured height, so it can never cover the control that opens the order.
+
+    The glyph is drawn rather than typed, for the same reason the rail's chevrons
+    and the search glass are: a character like U+2191 is a shape the device font
+    decides on, and this is one path. It is inside the button, not beside it, and
+    the button is 44px - the target rule's minimum for a control a guest reaches
+    for with a thumb already in motion.
+  -->
+  <button class="totop" id="toTop" type="button" hidden>
+    <svg class="totop__arrow" viewBox="0 0 24 24" width="20" height="20" fill="none"
+         stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"
+         aria-hidden="true" focusable="false">
+      <path d="M12 19V5"></path>
+      <path d="m5.5 11.5 6.5-6.5 6.5 6.5"></path>
+    </svg>
+  </button>
 </div>
 
 <!-- ========================= all sections ========================== -->
@@ -180,6 +204,71 @@
       <h2 id="sectionsTitle"></h2>
     </header>
     <ul class="seclist" id="sectionsList"></ul>
+  </div>
+</div>
+
+<!-- ============================= dish sheet ============================ -->
+<!--
+  One dish, as a bottom sheet over the menu.
+
+  The cards clip a name to two lines and a description to two more, because a
+  grid of equal cards cannot grow for one of them. This is where the whole thing
+  is: the photograph at the sheet's own width in the same 4:3 every photograph in
+  this product is composed for, the name, the name in the guest's other language,
+  the description unclipped, the price, and the two controls that change the
+  quantity - all without the guest having to guess from a card whether the dish
+  they tapped was the one they meant.
+
+  It is a sheet rather than a page because the menu behind it is the context and
+  the guest is one tap from going back to it: the backdrop is there to be tapped,
+  and so is Escape.
+
+  The photo wrapper is empty and hidden rather than absent when the dish has no
+  photograph, so nothing about the sheet changes shape between one dish and the
+  next. A photograph that fails at runtime is handled by the same delegated
+  handler as every other photograph on this page.
+-->
+<div class="bsheet" id="dish" hidden aria-modal="true" role="dialog" aria-labelledby="dishTitle">
+  <div class="bsheet__panel">
+    <div class="bsheet__photo" id="dishPhoto"></div>
+
+    <!--
+      Drawn, like the rail's chevrons and the sheet back control: an X is one of
+      those characters every device font shapes differently. 44px, over the
+      photograph's top corner, on a paper disc so it reads against any plate.
+      The word is in the document and hidden, because that is the only thing that
+      names the button.
+    -->
+    <button class="bsheet__close" type="button" id="dishClose">
+      <svg class="bsheet__closemark" viewBox="0 0 24 24" width="18" height="18" fill="none"
+           stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+           aria-hidden="true" focusable="false">
+        <path d="M6.5 6.5l11 11"></path>
+        <path d="M17.5 6.5l-11 11"></path>
+      </svg>
+      <span class="visually-hidden" id="dishCloseLabel"></span>
+    </button>
+
+    <div class="bsheet__body">
+      <h2 class="bsheet__name" id="dishTitle"></h2>
+      <p class="bsheet__alt" id="dishAlt" hidden></p>
+      <p class="bsheet__desc" id="dishDesc" hidden></p>
+
+      <div class="bsheet__foot">
+        <span class="price bsheet__price" id="dishPrice"></span>
+        <!--
+          One row. The stepper is the quantity that is already in the order and
+          the Add button is the one that puts one there, and the button carries
+          the price it is about to charge so the guest never adds a dish and
+          discovers what it cost afterwards.
+        -->
+        <div class="bsheet__buy" id="dishBuy">
+          <span class="stepper" id="dishQty"></span>
+          <button class="bsheet__add" id="dishAdd" type="button"></button>
+        </div>
+        <span class="tag tag--out bsheet__out" id="dishOut" hidden></span>
+      </div>
+    </div>
   </div>
 </div>
 
