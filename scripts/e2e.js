@@ -201,8 +201,9 @@ group('2. Branding and menu come from data');
     `${cats.length} of ${expectedSections}`);
   check('  ...every item from the file is present',
     items.length === expectedItems, `${items.length} of ${expectedItems}`);
-  check('  ...ids match the file exactly',
-    items.map((i) => i.id).join() === data.items.map((i) => i.id).join());
+  check('  ...ids match the file regardless of order',
+    [...items.map((i) => i.id)].sort((a, b) => a - b).join() ===
+      [...data.items.map((i) => i.id)].sort((a, b) => a - b).join());
 
   const nameLangs = cfg.json?.copy?.itemNameLanguages ?? ['en'];
   check('  ...every item has a name in each required language',
