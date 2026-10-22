@@ -387,23 +387,29 @@ function render() {
    */
   const served = orders.filter((o) => o.status === 'delivered');
   const servedBox = $('served');
-  servedBox.hidden = served.length === 0;
-  if (served.length) {
+  // On the Delivered tab the panel is the answer to the tab, so it stays on
+  // screen even when this filter has nothing in it and says so. On the other
+  // tabs an empty "Served today" is simply not shown.
+  const showServedBox = served.length > 0 || showServedOnly;
+  servedBox.hidden = !showServedBox;
+  if (showServedBox) {
     const noun = (n) => i18n.t(n === 1 ? 'guest.item' : 'guest.items');
-    $('servedList').innerHTML = served
-      .slice(0, 12)
-      .map((o) => {
-        const took = fulfilment(o, i18n);
-        return `<li>
-          <span><span class="ref">${escapeHtml(o.id)}</span> ${escapeHtml(placeLabel(o))}</span>
-          <span>${o.item_count} ${escapeHtml(noun(o.item_count))} ${
-            took === null
-              ? `<span class="served__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`
-              : `<span class="served__took">${escapeHtml(i18n.t('staff.fulfilment'))} ${escapeHtml(took)}</span>`
-          }</span>
-        </li>`;
-      })
-      .join('');
+    $('servedList').innerHTML = served.length
+      ? served
+          .slice(0, 12)
+          .map((o) => {
+            const took = fulfilment(o, i18n);
+            return `<li>
+              <span><span class="ref">${escapeHtml(o.id)}</span> ${escapeHtml(placeLabel(o))}</span>
+              <span>${o.item_count} ${escapeHtml(noun(o.item_count))} ${
+                took === null
+                  ? `<span class="served__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`
+                  : `<span class="served__took">${escapeHtml(i18n.t('staff.fulfilment'))} ${escapeHtml(took)}</span>`
+              }</span>
+            </li>`;
+          })
+          .join('')
+      : `<li class="lane__empty">${escapeHtml(i18n.t('staff.empty'))}</li>`;
   }
 }
 
@@ -558,6 +564,7 @@ function paintStock() {
   $('stockTitle').textContent = i18n.t('staff.stockTitle');
   $('stockClose').textContent = i18n.t('staff.stockClose');
   $('stockSearchLabel').textContent = i18n.t('staff.stockSearch');
+  $('stockSearch').placeholder = i18n.t('staff.stockSearch');
   $('stockNote').textContent = i18n.t('staff.stockNote');
   $('pauseSwLabel').textContent = i18n.t('staff.pauseOrdering');
   $('chimeSwLabel').textContent = i18n.t('staff.chime');

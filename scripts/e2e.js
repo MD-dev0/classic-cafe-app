@@ -220,6 +220,15 @@ group('2. Branding and menu come from data');
   check('  ...no field has leaked an object',
     items.every((i) => Object.values(i.name).every((v) => typeof v === 'string') &&
       Object.values(i.description ?? {}).every((v) => typeof v === 'string')));
+  /*
+   * The one description changed in this batch. It names the ingredients the
+   * kitchen actually uses, and the wide-card third line is what makes the whole
+   * sentence fit; pinning it here keeps the two changes from drifting apart.
+   */
+  const shawarma = items.find((i) => i.name?.en === 'Beef Shawarma');
+  check('  ...the Beef Shawarma description is the requested sentence',
+    shawarma?.description?.en === 'Beef, vegetables and garlic sauce',
+    shawarma?.description?.en ?? 'Beef Shawarma not on the menu');
   check('  ...category names are plain strings too',
     cats.every((c) => Object.values(c.name).every((v) => typeof v === 'string')));
   check('  ...no section carries an emoji', cats.every((c) => !('emoji' in c)));
@@ -487,6 +496,12 @@ group('4. Served pages are self-contained');
 group('5. One-page menu contract');
 {
   /*
+   * Comments out, so an assertion about CODE cannot be failed by PROSE about the
+   * code. Declared at the top of the group because the first assertion that needs
+   * it is several hundred lines above the one that first wanted it.
+   */
+  const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '');
+  /*
    * These check what can be checked over HTTP: the structure the interaction
    * depends on, and the logic that implements it. The behaviour itself - a guest
    * typing, a chip being tapped - needs a real DOM, and this project ships no
@@ -564,14 +579,29 @@ group('5. One-page menu contract');
    * The active chip must be brought into view by moving the rail's own
    * scrollLeft, never by scrollIntoView - which would also move the page and
    * fight the spy that just fired. Checked against the function body rather
-   * than a window of text, because the two are neighbours in the file.
+   * than a window of text, because the two are neighbours in the file, and with
+   * the comments stripped out of it, because centreChip() now explains in prose
+   * exactly why it does not use scrollIntoView, and an assertion that cannot tell
+   * a rule from a comment about it fails the moment that explanation is written.
    */
-  const centreChipBody = guestJs.text.match(/function centreChip\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
+  const centreChipBody = stripComments(guestJs.text.match(/function centreChip\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '');
   check('the active chip is kept in view without moving the page',
     centreChipBody.length > 0 &&
     /rail\.scrollTo/.test(centreChipBody) &&
     !/scrollIntoView/.test(centreChipBody),
     centreChipBody ? 'moves rail.scrollLeft, never scrollIntoView' : 'centreChip body not found');
+  /*
+   * The mask fades the first and last 20px of the rail, so a chip at the edge is
+   * a chip the guest reads through a fade. The row is padded by one fade width,
+   * and a chip centred in the middle is clamped against the same two edges -
+   * otherwise the fix for the ends would not reach the chip the spy actually lit.
+   */
+  check('the lit chip is kept one fade width clear of both rail edges',
+    /\.rail\s*\{[^}]*padding-inline:\s*var\(--rail-fade\)/.test(guestCss.text) &&
+      /const safeLeft = railBox\.left \+ fade/.test(centreChipBody) &&
+      /const safeRight = railBox\.right - fade/.test(centreChipBody) &&
+      /Math\.min\(max, Math\.max\(0, left\)\)/.test(centreChipBody),
+    'the row is padded by the mask width and a centred chip is clamped inside the same edges');
   check('the wheel only scrolls the bar while the bar has somewhere to go',
     guestJs.text.includes('onRailWheel') && guestJs.text.includes('atEnd'));
   check('the bar can be dragged with a pointer', guestJs.text.includes('wireRailDrag'));
@@ -649,10 +679,33 @@ group('5. One-page menu contract');
     /\.dish__price\s*\{[^}]*text-align:\s*right/.test(guestCss.text) &&
       /\.dish__price\s*\{[^}]*margin-top:\s*auto/.test(guestCss.text),
     'right-aligned, and pushed to the bottom so prices in a row share one y');
+  /*
+   * The name clamps at two lines, the Amharic line at one, the description at two.
+   *
+   * The name's clamp now lives on .dish__open and NOT on .dish__name, and this
+   * is the one assertion in the group that had to follow it. A card's name is now
+   * the button that opens the dish sheet, and -webkit-line-clamp counts the LINES
+   * of the box it is declared on: a box with a child in it has one line that
+   * happens to be as tall as the child, so a clamp declared on the heading around
+   * the button does nothing at all. Measured on a card 104px wide,
+   * "1 Whole Chicken Roasted" rendered three unclipped lines that way - the card
+   * quietly grew past its neighbour and the row went ragged, which is the one
+   * thing the two-column grid exists to prevent. On the button, whose content IS
+   * the text, the clamp counts what it means to count. The claim is unchanged;
+   * only the element carrying it moved, so the assertion moved with it and now
+   * also pins the box-orient the clamp does nothing without.
+   */
   check('the name clamps at two lines, the Amharic line at one, the description at two',
-    /\.dish__name\s*\{[^}]*-webkit-line-clamp:\s*2/.test(guestCss.text) &&
+    /\.dish__open\s*\{[^}]*-webkit-line-clamp:\s*2/.test(guestCss.text) &&
+      /\.dish__open\s*\{[^}]*-webkit-box-orient:\s*vertical/.test(guestCss.text) &&
       /\.dish__alt\s*\{[^}]*white-space:\s*nowrap/.test(guestCss.text) &&
       /\.dish__desc\s*\{[^}]*-webkit-line-clamp:\s*2/.test(guestCss.text));
+  /* The wide card is the odd one out and is a sideways card, not a taller one:
+     it has room for one more description line beside its photograph. */
+  check('the wide card gets a third line for its description, and only the wide card',
+    /\.dish--wide \.dish__desc\s*\{[^}]*-webkit-line-clamp:\s*3/.test(guestCss.text) &&
+      /\.dish--wide \.dish__desc\s*\{[^}]*line-clamp:\s*3/.test(guestCss.text),
+    'the normal card keeps the two-line clamp asserted above');
   check('the card is divided by its own hairline on every side, not by a shared row rule',
     /\.dish\s*\{[^}]*border:\s*1px solid var\(--line\)/.test(guestCss.text) &&
       /\.dish\s*\{[^}]*border-radius:\s*var\(--card-radius\)/.test(guestCss.text));
@@ -829,6 +882,170 @@ group('5. One-page menu contract');
   }
 
   /*
+   * The four card controls that were exercised by phone in this batch, checked
+   * against the functions the browser actually runs rather than against a copy.
+   */
+  const openableName = lift('openableName', {
+    state: { i18n: { pick: (name) => name?.en ?? '' } },
+    escapeHtml: (value) => String(value)
+  });
+  const nameButton = openableName?.({ id: 7, name: { en: 'Beef Shawarma' } }) ?? '';
+  const dishRowBody = guestJs.text.match(/function dishRow\([^)]*\)\s*\{[\s\S]*?\n}/)?.[0] ?? '';
+  check('the dish name is the control that opens its sheet',
+    nameButton.includes('class="dish__open"') &&
+      nameButton.includes('data-open="7"') &&
+      nameButton.includes('Beef Shawarma') &&
+      /dishFrame\(item, action\)/.test(dishRowBody) &&
+      guestJs.text.includes('<div class="dish__action">${action}</div>'),
+    nameButton ? 'the name is a button; the + is drawn in a sibling action box' : 'openableName() not found');
+  check('  ...and the + is not inside it, so adding a dish cannot open the sheet',
+    !/data-act/.test(nameButton) &&
+      /closest\('\[data-open\]'\)/.test(guestJs.text) &&
+      /\.dish__action\s*\{[^}]*z-index:\s*1/.test(guestCss.text) &&
+      /\.dish__open::after\s*\{[^}]*z-index:\s*0/.test(guestCss.text),
+    'the + sits above the name hit area with no [data-open] ancestor');
+
+  /*
+   * The odd card out. layoutSection() is lifted whole and run against the
+   * smallest tree it touches, so this asserts the visible-card arithmetic rather
+   * than the presence of a class name. A hidden card must not count, because a
+   * search that turns five dishes into three just moved the odd one.
+   */
+  const layoutSection = lift('layoutSection');
+  const sectionOf = (hidden) => {
+    const cards = hidden.map((isHidden) => {
+      const card = {
+        hidden: isHidden,
+        wide: false,
+        classList: {
+          toggle(name, on) {
+            if (name === 'dish--wide') card.wide = on;
+          }
+        }
+      };
+      return card;
+    });
+    return { cards, querySelectorAll: () => cards };
+  };
+  if (layoutSection) {
+    const odd = sectionOf([false, false, false]);
+    const fiveWithHidden = sectionOf([false, true, false, true, false]);
+    const even = sectionOf([false, false]);
+    layoutSection(odd);
+    layoutSection(fiveWithHidden);
+    layoutSection(even);
+    check('an odd section turns only its last visible card into the wide one',
+      odd.cards.map((c) => c.wide).join() === 'false,false,true' &&
+        fiveWithHidden.cards.map((c) => c.wide).join() === 'false,false,false,false,true' &&
+        even.cards.every((c) => !c.wide) &&
+        /section\.hidden = inSection === 0;[\s\S]{0,600}layoutSection\(section\)/.test(guestJs.text),
+      'hidden cards are skipped, and the layout is recomputed after a search');
+  } else {
+    check('the odd-card layout is present in guest.js', false, 'layoutSection() not found');
+  }
+
+  /* The price is a number then a currency mark, and a padded .00 is not a debt. */
+  const symbol = guestCfg.currency?.symbol ?? '';
+  const priceWith = (money) => lift('priceLabel', { state: { config: guestCfg, money } });
+  const wholePrice = priceWith((n) => `${symbol} ${Math.round(n).toLocaleString('en-US')}`);
+  const centPrice = priceWith((n) => `${symbol} ${Number(n).toFixed(2)}`);
+  const expected = (body) => (symbol ? `${body} ${symbol}` : body);
+  const price = wholePrice?.(650) ?? '';
+  check('a price reads number first, then the currency symbol, with no padded .00',
+    price === expected('650') &&
+      wholePrice?.(1990) === expected('1,990') &&
+      centPrice?.(650) === expected('650') &&
+      centPrice?.(650.5) === expected('650.50') &&
+      (symbol ? !price.startsWith(symbol) : true),
+    price || 'priceLabel() not found');
+
+  /*
+   * The demo phone number is a placeholder, not a number to ring. The footer
+   * drops that exact value and keeps any number the venue has replaced it with;
+   * the line disappears rather than becoming a blank row.
+   */
+  const phoneLiteral = guestJs.text.match(/const PHONE_PLACEHOLDERS = new Set\(\[([^\]]*)\]\)/)?.[1] ?? '';
+  const phonePlaceholders = new Set(
+    [...phoneLiteral.matchAll(/(['"])(.*?)\1/g)].map((match) => match[2])
+  );
+  const printablePhone = lift('printablePhone', { PHONE_PLACEHOLDERS: phonePlaceholders });
+  const storedPhone = CONFIG.brand?.phone ?? '';
+  const realPhone = '+251 111 222 333';
+  check('the footer drops the demo phone number rather than printing the placeholder',
+    !!printablePhone && storedPhone.length > 0 &&
+      printablePhone(storedPhone) === '' &&
+      printablePhone(`  ${storedPhone}  `) === '' &&
+      printablePhone(realPhone) === realPhone,
+    printablePhone
+      ? `${printablePhone(storedPhone) || 'omitted'}; a real number still prints`
+      : 'printablePhone() not found');
+  const menuFoot = lift('menuFootHtml', {
+    PHONE_PLACEHOLDERS: phonePlaceholders,
+    printablePhone,
+    state: {
+      i18n: { pick: (value) => value?.en ?? '', t: () => '' },
+      config: {
+        brand: {
+          name: { en: 'Test Venue' },
+          address: { en: 'Station Road' },
+          hours: { en: '9 to 5' },
+          phone: storedPhone
+        }
+      }
+    },
+    escapeHtml: (value) => String(value)
+  });
+  let foot = '';
+  try {
+    foot = menuFoot?.() ?? '';
+  } catch { /* the assertion below fails with a readable detail */ }
+  check('  ...and the phone line is absent rather than blank',
+    !!menuFoot && foot.includes('Station Road') && foot.includes('9 to 5') &&
+      !foot.includes(storedPhone) &&
+      (foot.match(/class="menufoot__line"/g) ?? []).length === 2,
+    menuFoot ? 'address and hours print; the placeholder line is not emitted' : 'menuFootHtml() not found');
+
+  /*
+   * Back to top. Five hit-tests across the button, four corners and the centre;
+   * a price at ANY one of them hides the control. It is hidden rather than moved:
+   * a moved control is a second position nobody designed.
+   */
+  const seenPoints = [];
+  const priceNode = { closest: (selector) => (selector === '.dish__price' ? {} : null) };
+  const toTopCoversPrice = lift('toTopCoversPrice', {
+    document: {
+      elementsFromPoint(x, y) {
+        seenPoints.push([x, y]);
+        return x === 32 && y === 42 ? [priceNode] : [];
+      }
+    }
+  });
+  const rect = { left: 10, top: 20, width: 44, height: 44, right: 54, bottom: 64 };
+  check('the back-to-top control hides when any part of it would cover a price',
+    !!toTopCoversPrice && toTopCoversPrice(rect) === true && seenPoints.length === 5 &&
+      seenPoints.some(([x, y]) => x === 12 && y === 22) &&
+      seenPoints.some(([x, y]) => x === 52 && y === 62) &&
+      seenPoints.some(([x, y]) => x === 32 && y === 42),
+    'four corners and the centre are asked; the price at the bottom-right is found');
+  const clearToTop = lift('toTopCoversPrice', {
+    document: { elementsFromPoint: () => [{ closest: () => null }] }
+  });
+  check('  ...and appears when no part of it is over one',
+    !!clearToTop && clearToTop(rect) === false);
+  const updateToTopBody = guestJs.text.match(/function updateToTop\(\)\s*\{[\s\S]*?\n}/)?.[0] ?? '';
+  check('  ...by hiding rather than moving to a second designed position',
+    /btn\.hidden = false;[\s\S]*btn\.hidden = toTopCoversPrice\(btn\.getBoundingClientRect\(\)\)/.test(updateToTopBody));
+  check('  ...and it is 44px, clears the safe area, and lifts only over the order bar',
+    /\.totop\s*\{[^}]*width:\s*44px/.test(guestCss.text) &&
+      /\.totop\s*\{[^}]*height:\s*44px/.test(guestCss.text) &&
+      /\.totop\s*\{[^}]*bottom:\s*calc\(16px \+ env\(safe-area-inset-bottom/.test(guestCss.text) &&
+      /#orderbar:not\(\[hidden\]\) ~ \.totop\s*\{[^}]*bottom:\s*calc\(var\(--orderbar-h/.test(guestCss.text));
+  check('  ...showing only on an upward scroll and going after two idle seconds',
+    /TO_TOP_IDLE_MS = 2000/.test(guestJs.text) &&
+      /topUp = y < lastTopY/.test(guestJs.text) &&
+      /if \(topUp\)[\s\S]{0,140}setTimeout/.test(guestJs.text));
+
+  /*
    * The cart survives a refresh. There is no DOM here, so this cannot exercise
    * the behaviour: localStorage does not exist in this process. What it CAN hold
    * is the contract the behaviour depends on, and every one of these is a way the
@@ -984,6 +1201,35 @@ group('5. One-page menu contract');
   check('every card names the table or room it came from',
     staffJs.text.includes('placeLabel(order)') && (staffJs.text.match(/placeLabel\(/g) ?? []).length >= 3);
 
+  /*
+   * Two empty boxes on the phone board. The first was the language switcher
+   * stretched to 100% of the navigation row by staff.css, which drew a wide
+   * bordered plate with EN | አማ pushed to its right edge; the second was the
+   * search input, which had a visually-hidden label and no placeholder, so a
+   * guest-facing screen reader could name it but a waiter saw a blank field.
+   */
+  check('the phone language switcher keeps its own width, then the nav starts a new row',
+    staffPage.text.includes('class="shead__break"') &&
+      /\.shead__actions \.langbar\s*\{[^}]*flex:\s*0 0 auto;[^}]*margin-left:\s*auto/.test(staffPage.text) &&
+      /\.shead__break\s*\{[^}]*flex-basis:\s*100%;[^}]*height:\s*0/.test(staffPage.text),
+    'the header no longer draws a full-width empty bordered plate');
+  check('the sold-out search field names itself instead of showing an empty box',
+    /\$\('stockSearch'\)\.placeholder = i18n\.t\('staff\.stockSearch'\)/.test(staffJs.text));
+
+  /*
+   * The Delivered tab with a place filter that has no delivered orders used to
+   * hide the panel entirely, so the tab answered with nothing at all. The panel
+   * now stays and its own list says the filter is empty.
+   */
+  const renderBody = staffJs.text.match(/function render\(\)\s*\{[\s\S]*?\n}/)?.[0] ?? '';
+  check('the Delivered tab stays on screen and says when the filter has nothing',
+    /const showServedOnly = state\.tab === 'delivered'/.test(renderBody) &&
+      /const showServedBox = served\.length > 0 \|\| showServedOnly/.test(renderBody) &&
+      /servedBox\.hidden = !showServedBox/.test(renderBody) &&
+      /servedList'\)\.innerHTML = served\.length/.test(renderBody) &&
+      /lane__empty/.test(renderBody),
+    renderBody ? 'an empty served list keeps its panel and prints the empty line' : 'render() not found');
+
   /* The header navigation: one control system, and a page for the history. */
   const histPage = await call('/staff/history');
   const histJs = (await call('/assets/js/history.js')).text;
@@ -1046,6 +1292,41 @@ group('5. One-page menu contract');
    * is frozen and comes from delivered_at. Neither may read updated_at.
    */
   const i18nText = (await call('/assets/js/i18n.js')).text;
+  /*
+   * The empty-translation rule, run rather than read. Amharic descriptions are
+   * allowed to be unwritten, and the old `??` chain treated the empty string as
+   * a real translation, so an Amharic guest got a blank line where the English
+   * sentence should have been. The module is lifted out of the served file with
+   * the four browser globals it touches at construction stubbed, and only pick()
+   * is exercised.
+   */
+  const makeI18nSource = i18nText.match(/export function makeI18n\([^)]*\)\s*\{[\s\S]*?\n}/)?.[0] ?? '';
+  let emptyFallsBack = false;
+  if (makeI18nSource) {
+    try {
+      const makeI18n = new Function(
+        'GUEST_KEY', 'STAFF_KEY', 'location', 'localStorage', 'navigator', 'document',
+        `${makeI18nSource.replace(/^export\s+/, '')}\nreturn makeI18n;`
+      )(
+        'gara.lang',
+        'gara.stafflang',
+        { search: '' },
+        { getItem: () => null, setItem: () => {} },
+        { languages: ['en'] },
+        { documentElement: {} }
+      );
+      const testI18n = makeI18n(
+        { copy: { languages: [{ code: 'en' }, { code: 'am' }], defaultLanguage: 'en' } },
+        { detect: false }
+      );
+      emptyFallsBack =
+        testI18n.pick({ en: 'Beef, vegetables and garlic sauce', am: '' }) === 'Beef, vegetables and garlic sauce' &&
+        testI18n.pick({ en: 'Beef', am: '   ' }) === 'Beef';
+    } catch { /* the assertion below fails with a readable detail */ }
+  }
+  check('an empty translation is treated as missing, so Amharic falls back to English',
+    emptyFallsBack,
+    makeI18nSource ? 'empty and whitespace both fall through' : 'makeI18n() not found');
   const fulfilBody = i18nText.match(/export function fulfilment\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
   const sinceBody = i18nText.match(/export function sinceSent\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '';
   check('fulfilment time is delivered_at minus created_at',
@@ -1105,9 +1386,9 @@ group('5. One-page menu contract');
   /*
    * Comments in these files quote the English deliberately, to explain what a key
    * means. What must not appear is the word in a POSITION that renders it, so the
-   * literals are stripped first and what is left is checked.
+   * literals are stripped first and what is left is checked. stripComments() is
+   * declared at the top of this group, because the chip assertion above needs it.
    */
-  const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '');
   check('  ...the board reads its new strings from copy too',
     !/['"`]since sent['"`]|['"`]not recorded['"`]/.test(stripComments(staffJs.text)));
   check('  ...and so does the history page, quoted strings included',

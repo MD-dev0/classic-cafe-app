@@ -71,7 +71,19 @@ export function makeI18n(config, { storageKey = GUEST_KEY, detect = true } = {})
   function pick(map) {
     if (!map) return '';
     if (typeof map === 'string') return map;
-    return map[current] ?? map[fallback] ?? Object.values(map)[0] ?? '';
+    /*
+     * An empty string is a missing translation, not a translation into silence.
+     * Amharic descriptions are allowed to be unwritten (itemDescriptionLanguages
+     * asks only for the languages the venue has real copy in), and `??` treated
+     * `""` as present, so an Amharic guest got a blank line where the English
+     * description should have fallen back. Whitespace is treated the same way.
+     */
+    const order = [current, fallback, ...Object.keys(map)];
+    for (const code of order) {
+      const value = map[code];
+      if (typeof value === 'string' && value.trim()) return value;
+    }
+    return '';
   }
 
   const api = {
