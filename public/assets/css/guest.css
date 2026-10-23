@@ -244,6 +244,26 @@ body {
   white-space: nowrap;
 }
 
+/*
+ * The demonstration warning. It takes its own full-width row under the header's
+ * ordinary controls, so it is read before the menu and cannot be mistaken for a
+ * venue tagline. Only present when the server runs with DEMO_MODE=1.
+ */
+.welcome__demo {
+  order: 4;
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 6px var(--space-2);
+  border-left: 3px solid var(--oxblood);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--oxblood-tint);
+  color: var(--oxblood);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
 .welcome .langbar { order: 2; }
 
 /*
@@ -2039,6 +2059,22 @@ body {
 }
 
 .done__body { margin-top: var(--space-1); font-size: 1rem; line-height: 1.6; }
+
+/* The same warning as the menu header, repeated beside the confirmation. Brass
+   rather than oxblood: on this dark ground it has to be legible without reading
+   as an error, because a demonstration order is not a failure. */
+.done__demo {
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--brass);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--brass) 16%, transparent);
+  color: var(--on-petrol);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
 
 /*
  * Everything a guest needs to raise this order at the table, as cards on the

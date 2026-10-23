@@ -2,11 +2,12 @@ import {
   readMenu, db, nextOrderId, nowIso, readOrders, readHistory, STATUSES, readSettings, writeSettings,
   setSoldOut, readStock
 } from './db.js';
-import { config, qrBaseUrl } from './config.js';
+import { config, qrBaseUrl, demoMode } from './config.js';
 import { qrToSVG } from './qr.js';
 import {
   verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE
 } from './auth.js';
+import { clientIp, orderLimiter, OPEN_ORDER_LIMIT } from './limits.js';
 
 const json = (res, status, body, headers = {}) => {
   const payload = JSON.stringify(body);
@@ -67,12 +68,14 @@ function publicConfig() {
      * whatever host happened to be serving the browser - see public/assets/js/
      * print.js, which refuses to draw codes without it.
      *
-     * qrBaseUrl() rather than c.qr.baseUrl, so QR_BASE_URL reaches the sheet on
-     * this boot. The sheet still validates it: an override that is not a public
-     * address draws nothing, exactly as a bad value in the file does.
+     * qrBaseUrl() rather than c.qr.baseUrl, so PUBLIC_BASE_URL (or the legacy
+     * QR_BASE_URL) reaches the sheet on this boot. The sheet still validates it:
+     * an override that is not a public address draws nothing, exactly as a bad
+     * value in the file does.
      */
     qr: { baseUrl: qrBaseUrl(c) },
-    demo: { allowUnscannedDemo: !!c.demo?.allowUnscannedDemo }
+    demo: { allowUnscannedDemo: !!c.demo?.allowUnscannedDemo },
+    demoMode: demoMode()
   };
 }
 
@@ -134,6 +137,20 @@ const routes = [
         return json(res, 503, { error: 'the kitchen is not taking orders just now', code: 'ORDERING_PAUSED' });
       }
 
+      /*
+       * Five accepted orders per address in ten minutes. This is checked before
+       * any work is written, so a refused request leaves no trace in the kitchen.
+       * The guest app has the same message in its own language; the English here
+       * is for anyone calling the API directly.
+       */
+      const ip = clientIp(req);
+      if (orderLimiter.isLimited(ip)) {
+        return json(res, 429, {
+          error: 'too many orders from this address - please wait a few minutes',
+          code: 'RATE_LIMITED'
+        });
+      }
+
       const lines = Array.isArray(body.items) ? body.items : [];
       const cleaned = [];
       for (const line of lines) {
@@ -167,6 +184,22 @@ const routes = [
         return json(res, 400, { error: 'empty order', code: 'EMPTY' });
       }
 
+      /*
+       * Forty open orders is the other ceiling. "Open" means not delivered:
+       * new, preparing and ready are all still the kitchen's work. The count is
+       * read from the database, so it survives a restart and is shared by every
+       * guest on every address.
+       */
+      const openOrders = db
+        .prepare("SELECT COUNT(*) AS n FROM ORDERS WHERE status IN ('new','preparing','ready')")
+        .get().n;
+      if (openOrders >= OPEN_ORDER_LIMIT) {
+        return json(res, 503, {
+          error: 'the kitchen has a lot of open orders right now - please try again in a few minutes',
+          code: 'TOO_MANY_OPEN'
+        });
+      }
+
       const c = config();
       const id = nextOrderId(c.service?.ticketPrefix ?? 'GH');
       const stamp = nowIso();
@@ -198,6 +231,9 @@ const routes = [
         db.exec('ROLLBACK');
         throw err;
       }
+
+      // Only an order that actually reached the kitchen counts against the window.
+      orderLimiter.record(ip);
 
       const order = readOrders({ since: '' }).find((o) => o.id === id);
       json(res, 201, { order, wait_minutes: wait });

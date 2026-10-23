@@ -1,0 +1,520 @@
+/*
+ * Hosting-readiness tests.
+ *
+ *   node scripts/test-hosting.js        (also `npm run test:hosting`)
+ *
+ * Everything runs against temporary directories. No test reads or writes the
+ * repository's live data/config.json, orders.db or .session-secret. The fresh
+ * clone case copies the source tree without those three files and starts it with
+ * the same one command a person would use.
+ *
+ * This file is deliberately not the e2e suite: it does not need a browser and it
+ * does not depend on the devDependencies.
+ */
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import {
+  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { OrderLimiter, ORDER_LIMIT, ORDER_WINDOW_MS } from '../src/limits.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'qr-hosting-'));
+
+after(() => {
+  try {
+    rmSync(TEMP_ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch {
+    /* A still-open temporary server on Windows can hold a file; the OS temp
+       directory is the correct place for that to be cleaned up later. */
+  }
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A clean environment: tests must not inherit a developer's live overrides. */
+function cleanEnv(extra = {}) {
+  const env = { ...process.env };
+  for (const key of [
+    'DATA_DIR', 'DEMO_MODE', 'PUBLIC_BASE_URL', 'QR_BASE_URL', 'STAFF_PASSWORD_HASH',
+    'BACKUP_ROOT', 'TRUST_PROXY'
+  ]) {
+    delete env[key];
+  }
+  return { ...env, ...extra };
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function readExample() {
+  return JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
+}
+
+async function waitForServer(child, output, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(`server exited with ${child.exitCode}\n${output()}`);
+    }
+    const match = /Guest\s+http:\/\/localhost:(\d+)\//.exec(output());
+    if (match) {
+      const port = Number(match[1]);
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+        if (res.ok) return port;
+      } catch {
+        /* still binding */
+      }
+    }
+    await sleep(50);
+  }
+  throw new Error(`server did not answer within ${timeoutMs}ms\n${output()}`);
+}
+
+async function stopServer(child) {
+  if (!child || child.exitCode !== null) return;
+  child.kill();
+  await Promise.race([
+    once(child, 'exit'),
+    sleep(7000).then(() => {
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    })
+  ]);
+}
+
+/** Start the real server from `cwd`, with the same command a person uses. */
+async function startServer({ cwd = ROOT, env = {}, dataDir } = {}) {
+  const port = await freePort();
+  /* Every test gets its own DATA_DIR. A test must never write to the live
+     orders.db beside the repository. */
+  const isolatedData = dataDir ?? mkdtempSync(join(TEMP_ROOT, 'server-data-'));
+  let output = '';
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd,
+    env: cleanEnv({ HOST: '127.0.0.1', PORT: String(port), DATA_DIR: isolatedData, ...env }),
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  child.stdout.on('data', (chunk) => { output += chunk; });
+  child.stderr.on('data', (chunk) => { output += chunk; });
+  try {
+    const actualPort = await waitForServer(child, () => output);
+    return {
+      child,
+      port: actualPort,
+      requestedPort: port,
+      dataDir: isolatedData,
+      output: () => output
+    };
+  } catch (err) {
+    await stopServer(child);
+    throw err;
+  }
+}
+
+async function getJson(port, path) {
+  const res = await fetch(`http://127.0.0.1:${port}${path}`);
+  return { status: res.status, body: await res.json() };
+}
+
+async function placeOrder(port, itemId, ip) {
+  const headers = { 'content-type': 'application/json' };
+  if (ip) headers['x-forwarded-for'] = ip;
+  const res = await fetch(`http://127.0.0.1:${port}/api/orders`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      location: 'T7',
+      items: [{ menu_item_id: itemId, quantity: 1 }],
+      note: 'hosting test',
+      lang: 'en'
+    })
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+async function firstOrderableItem(port) {
+  const menu = await getJson(port, '/api/menu');
+  assert.equal(menu.status, 200);
+  const item = menu.body.items.find((entry) => entry.available !== false);
+  assert.ok(item, 'the seeded menu has at least one orderable dish');
+  return item;
+}
+
+/** Copy the source tree the way a fresh clone would look. */
+function copyFreshSource(destination) {
+  cpSync(ROOT, destination, {
+    recursive: true,
+    filter(source) {
+      const rel = relative(ROOT, source).split(sep).join('/');
+      if (!rel) return true;
+      const top = rel.split('/')[0];
+      if (top === '.git' || top === 'node_modules') return false;
+      if (/^data-(backup|baseline)/.test(top)) return false;
+      if (rel === 'data/config.json' || rel === 'data/.session-secret') return false;
+      if (/^data\/orders\.db($|-)/.test(rel)) return false;
+      if (rel === 'e2e-output.txt' || rel === '.env' || rel.startsWith('.env.')) return false;
+      return true;
+    }
+  });
+}
+
+/* ------------------------------------------------------------ the suite */
+
+test('Node version is pinned in package.json and .node-version', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.match(pkg.engines?.node ?? '', /^>=?\d+\.\d+(\.\d+)?$/, 'engines.node is a version range');
+  assert.equal(pkg.engines.node, '>=22.5.0');
+  assert.match(pkg.scripts?.test ?? '', /scripts\/test-hosting\.js/, 'npm test runs this suite');
+  assert.equal(pkg.scripts?.['reset-demo'], 'node scripts/reset-demo.js');
+
+  const version = readFileSync(join(ROOT, '.node-version'), 'utf8').trim();
+  assert.match(version, /^\d+\.\d+\.\d+$/, '.node-version carries an exact version');
+});
+
+test('first start creates a demo-safe config from the committed example', () => {
+  const dataDir = mkdtempSync(join(TEMP_ROOT, 'bootstrap-'));
+  const script = `
+    import { existsSync } from 'node:fs';
+    import { join } from 'node:path';
+    import { DATA_DIR, config, dataFile, demoMode, qrBaseUrl, qrBaseUrlSource } from './src/config.js';
+    const c = config();
+    console.log(JSON.stringify({
+      dataDir: DATA_DIR,
+      created: existsSync(join(DATA_DIR, 'config.json')),
+      demoAllowed: c.demo?.allowUnscannedDemo,
+      demoNoteEn: c.copy?.guest?.demoOrderNote?.en,
+      demoNoteAm: c.copy?.guest?.demoOrderNote?.am,
+      rateLimited: c.copy?.guest?.rateLimited?.en,
+      tooManyOpen: c.copy?.guest?.tooManyOpen?.en,
+      menuFallsBack: dataFile('menu.json') !== join(DATA_DIR, 'menu.json'),
+      qr: qrBaseUrl(c),
+      source: qrBaseUrlSource(),
+      demoMode: demoMode()
+    }));
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({
+      DATA_DIR: dataDir,
+      DEMO_MODE: '1',
+      PUBLIC_BASE_URL: 'https://menu.example.test'
+    }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.dataDir, dataDir);
+  assert.equal(result.created, true, 'config.json is created on first import');
+  assert.equal(result.demoAllowed, true, 'the example allows an unscanned demo');
+  assert.equal(result.demoNoteEn, "Demo: orders aren't real");
+  assert.ok(result.demoNoteAm && result.demoNoteAm.trim(), 'the demo note exists in Amharic');
+  assert.ok(result.rateLimited && result.tooManyOpen, 'both limit messages are present');
+  assert.equal(result.menuFallsBack, true, 'menu.json is served from the shipped copy');
+  assert.equal(result.qr, 'https://menu.example.test');
+  assert.equal(result.source, 'PUBLIC_BASE_URL');
+  assert.equal(result.demoMode, true);
+
+  const created = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8'));
+  const example = readExample();
+  assert.deepEqual(created, example, 'first start copies the example byte-for-byte in meaning');
+  assert.equal(example.demo.allowUnscannedDemo, true);
+  assert.equal(example.qr.baseUrl, 'https://example.com');
+  assert.ok(!JSON.stringify(example).includes('qr.garahouse.et'), 'the example carries no production host');
+  assert.ok(example.staff.every((account) => account.passwordHash === 'REPLACE_WITH_SCRYPT_HASH'));
+  for (const key of ['demoOrderNote', 'rateLimited', 'tooManyOpen']) {
+    for (const lang of ['en', 'am', 'af', 'so']) {
+      assert.ok(example.copy.guest[key]?.[lang], `${key}.${lang} is written`);
+    }
+  }
+});
+
+test('DATA_DIR, PUBLIC_BASE_URL, QR_BASE_URL and STAFF_PASSWORD_HASH override the file', () => {
+  const dataDir = mkdtempSync(join(TEMP_ROOT, 'overrides-'));
+  const example = readExample();
+  writeFileSync(join(dataDir, 'config.json'), `${JSON.stringify(example, null, 2)}\n`);
+
+  const script = `
+    import { config, qrBaseUrl, qrBaseUrlSource } from './src/config.js';
+    const c = config();
+    console.log(JSON.stringify({
+      qr: qrBaseUrl(c),
+      source: qrBaseUrlSource(),
+      allHashesReplaced: (c.staff ?? []).every((s) => s.passwordHash === process.env.STAFF_PASSWORD_HASH)
+    }));
+  `;
+  const hash = 'scrypt$hostingtest$notarealhash';
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({
+      DATA_DIR: dataDir,
+      PUBLIC_BASE_URL: 'https://public.example.test',
+      QR_BASE_URL: 'https://legacy.example.test',
+      STAFF_PASSWORD_HASH: hash
+    }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.qr, 'https://public.example.test', 'PUBLIC_BASE_URL wins over QR_BASE_URL');
+  assert.equal(result.source, 'PUBLIC_BASE_URL');
+  assert.equal(result.allHashesReplaced, true, 'every configured account receives the env hash');
+
+  const legacy = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dataDir, QR_BASE_URL: 'https://legacy.example.test' }),
+    encoding: 'utf8'
+  });
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.equal(JSON.parse(legacy.stdout).qr, 'https://legacy.example.test');
+
+  const onDisk = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8'));
+  assert.ok(onDisk.staff.every((account) => account.passwordHash !== hash), 'the env hash is not written to the file');
+});
+
+test('a fresh clone starts with one command and opens the menu', async () => {
+  const clone = join(TEMP_ROOT, 'fresh-clone');
+  copyFreshSource(clone);
+  assert.equal(existsSync(join(clone, 'data', 'config.json')), false);
+  assert.equal(existsSync(join(clone, 'data', 'orders.db')), false);
+
+  const server = await startServer({
+    cwd: clone,
+    dataDir: join(clone, 'data'),
+    env: {
+      DEMO_MODE: '1',
+      PUBLIC_BASE_URL: 'https://fresh.example.test'
+    }
+  });
+  try {
+    assert.equal(server.port, server.requestedPort, 'PORT was honoured');
+
+    const home = await fetch(`http://127.0.0.1:${server.port}/`);
+    assert.equal(home.status, 200);
+    assert.match(home.headers.get('content-type') ?? '', /text\/html/);
+    const html = await home.text();
+    assert.match(html, /id="app"/);
+    assert.match(html, /id="menu"/);
+    assert.match(html, /id="demoNote"/);
+    assert.match(html, /id="doneDemo"/);
+
+    const menu = await getJson(server.port, '/api/menu');
+    assert.equal(menu.status, 200);
+    assert.ok(menu.body.items.length > 0, 'the shipped menu is served without a DATA_DIR copy');
+
+    const config = await getJson(server.port, '/api/config');
+    assert.equal(config.status, 200);
+    assert.equal(config.body.demoMode, true);
+    assert.equal(config.body.copy.guest.demoOrderNote.en, "Demo: orders aren't real");
+    assert.equal(config.body.qr.baseUrl, 'https://fresh.example.test');
+
+    const health = await getJson(server.port, '/healthz');
+    assert.equal(health.status, 200);
+    assert.deepEqual(health.body, { ok: true });
+
+    const print = await fetch(`http://127.0.0.1:${server.port}/print`);
+    assert.equal(print.status, 200, 'the print sheet is served');
+
+    assert.equal(existsSync(join(clone, 'data', 'config.json')), true, 'first start created the config');
+    assert.equal(existsSync(join(clone, 'data', 'orders.db')), true, 'the database lives in data/');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('the demo warning is wired into the header and confirmation in every language', () => {
+  const html = readFileSync(join(ROOT, 'public', 'index.html'), 'utf8');
+  const guest = readFileSync(join(ROOT, 'public', 'assets', 'js', 'guest.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'public', 'assets', 'css', 'guest.css'), 'utf8');
+
+  assert.match(html, /id="demoNote"/);
+  assert.match(html, /id="doneDemo"/);
+  assert.match(guest, /demoMode/);
+  assert.match(guest, /guest\.demoOrderNote/);
+  assert.match(guest, /\$\('demoNote'\)/);
+  assert.match(guest, /\$\('doneDemo'\)/);
+  assert.match(guest, /code === 'RATE_LIMITED'/);
+  assert.match(guest, /guest\.rateLimited/);
+  assert.match(guest, /code === 'TOO_MANY_OPEN'/);
+  assert.match(guest, /guest\.tooManyOpen/);
+  assert.match(css, /\.welcome__demo/);
+  assert.match(css, /\.done__demo/);
+
+  const printJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'print.js'), 'utf8');
+  assert.match(printJs, /config\.qr\.baseUrl/);
+  assert.doesNotMatch(printJs, /qr\.garahouse\.et/);
+});
+
+test('the rate limiter allows five orders in ten minutes per address', () => {
+  let now = 1_000_000;
+  const limiter = new OrderLimiter({ now: () => now });
+
+  for (let i = 0; i < ORDER_LIMIT; i++) {
+    assert.equal(limiter.isLimited('one'), false);
+    limiter.record('one');
+  }
+  assert.equal(limiter.isLimited('one'), true);
+  assert.equal(limiter.isLimited('two'), false, 'another address has its own window');
+
+  now += ORDER_WINDOW_MS;
+  assert.equal(limiter.isLimited('one'), false, 'the window slides open again');
+});
+
+test('the API returns 429 RATE_LIMITED after five accepted orders', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    const item = await firstOrderableItem(server.port);
+    for (let i = 1; i <= 5; i++) {
+      const result = await placeOrder(server.port, item.id);
+      assert.equal(result.status, 201, `order ${i} was accepted`);
+    }
+    const refused = await placeOrder(server.port, item.id);
+    assert.equal(refused.status, 429);
+    assert.equal(refused.body.code, 'RATE_LIMITED');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('the API returns 503 TOO_MANY_OPEN after forty open orders', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1', TRUST_PROXY: '1' } });
+  try {
+    const item = await firstOrderableItem(server.port);
+    for (let i = 1; i <= 40; i++) {
+      const result = await placeOrder(server.port, item.id, `203.0.113.${i}`);
+      assert.equal(result.status, 201, `open order ${i} was accepted`);
+    }
+    const refused = await placeOrder(server.port, item.id, '203.0.113.41');
+    assert.equal(refused.status, 503);
+    assert.equal(refused.body.code, 'TOO_MANY_OPEN');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('reset-demo refuses to run without DEMO_MODE=1 and --yes', () => {
+  const dataDir = mkdtempSync(join(TEMP_ROOT, 'reset-guards-'));
+  writeFileSync(join(dataDir, 'config.json'), `${JSON.stringify(readExample(), null, 2)}\n`);
+
+  const seed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { seed, db } from './src/db.js';
+    seed({ quiet: true });
+    const item = db.prepare('SELECT id FROM MENU_ITEMS ORDER BY id LIMIT 1').get();
+    const stamp = new Date().toISOString();
+    const order = db.prepare('INSERT INTO ORDERS (id, table_or_room, status, created_at, updated_at, note, guest_language, wait_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const line = db.prepare('INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity, unit_price) VALUES (?, ?, ?, ?)');
+    order.run('GUARD-1', 'T7', 'new', stamp, stamp, '', 'en', 10);
+    line.run('GUARD-1', item.id, 1, 1);
+    db.prepare("INSERT INTO VENUE_SETTINGS (key, value) VALUES ('orderingPaused', 'false') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+    db.close();
+  `], { cwd: ROOT, env: cleanEnv({ DATA_DIR: dataDir }), encoding: 'utf8' });
+  assert.equal(seed.status, 0, seed.stderr);
+
+  const count = () => {
+    const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { db } from './src/db.js';
+      const out = {
+        orders: db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n,
+        lines: db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n
+      };
+      db.close();
+      console.log(JSON.stringify(out));
+    `], { cwd: ROOT, env: cleanEnv({ DATA_DIR: dataDir }), encoding: 'utf8' });
+    assert.equal(probe.status, 0, probe.stderr);
+    return JSON.parse(probe.stdout);
+  };
+
+  const noMode = spawnSync(process.execPath, ['scripts/reset-demo.js', '--yes'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dataDir }),
+    encoding: 'utf8'
+  });
+  assert.notEqual(noMode.status, 0);
+  assert.match(`${noMode.stdout}${noMode.stderr}`, /DEMO_MODE=1/);
+  assert.deepEqual(count(), { orders: 1, lines: 1 }, 'nothing was deleted without demo mode');
+
+  const noYes = spawnSync(process.execPath, ['scripts/reset-demo.js'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dataDir, DEMO_MODE: '1' }),
+    encoding: 'utf8'
+  });
+  assert.notEqual(noYes.status, 0);
+  assert.match(`${noYes.stdout}${noYes.stderr}`, /--yes/);
+  assert.deepEqual(count(), { orders: 1, lines: 1 }, 'nothing was deleted without --yes');
+});
+
+test('reset-demo backs up first, then clears only orders and order lines', async () => {
+  const dataDir = mkdtempSync(join(TEMP_ROOT, 'reset-run-'));
+  const backupRoot = mkdtempSync(join(TEMP_ROOT, 'reset-backups-'));
+  const configPath = join(dataDir, 'config.json');
+  writeFileSync(configPath, `${JSON.stringify(readExample(), null, 2)}\n`);
+  const configBefore = readFileSync(configPath, 'utf8');
+
+  const seed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { seed, db } from './src/db.js';
+    seed({ quiet: true });
+    const item = db.prepare('SELECT id FROM MENU_ITEMS ORDER BY id LIMIT 1').get();
+    const stamp = new Date().toISOString();
+    const order = db.prepare('INSERT INTO ORDERS (id, table_or_room, status, created_at, updated_at, note, guest_language, wait_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const line = db.prepare('INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity, unit_price) VALUES (?, ?, ?, ?)');
+    order.run('RESET-1', 'T7', 'new', stamp, stamp, '', 'en', 10);
+    line.run('RESET-1', item.id, 1, 1);
+    order.run('RESET-2', 'T8', 'delivered', stamp, stamp, '', 'en', 10);
+    line.run('RESET-2', item.id, 2, 1);
+    db.prepare("INSERT INTO VENUE_SETTINGS (key, value) VALUES ('orderingPaused', 'false') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
+    db.close();
+  `], { cwd: ROOT, env: cleanEnv({ DATA_DIR: dataDir }), encoding: 'utf8' });
+  assert.equal(seed.status, 0, seed.stderr);
+
+  const reset = spawnSync(process.execPath, ['scripts/reset-demo.js', '--yes'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dataDir, DEMO_MODE: '1', BACKUP_ROOT: backupRoot }),
+    encoding: 'utf8'
+  });
+  assert.equal(reset.status, 0, `${reset.stdout}\n${reset.stderr}`);
+  assert.match(reset.stdout, /Cleared 2 order\(s\) and 2 line\(s\)/);
+
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(join(dataDir, 'orders.db'), { readOnly: true });
+  const afterCounts = {
+    orders: db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n,
+    lines: db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n,
+    menu: db.prepare('SELECT COUNT(*) AS n FROM MENU_ITEMS').get().n,
+    settings: db.prepare('SELECT COUNT(*) AS n FROM VENUE_SETTINGS').get().n
+  };
+  db.close();
+  assert.equal(afterCounts.orders, 0);
+  assert.equal(afterCounts.lines, 0);
+  assert.ok(afterCounts.menu > 0, 'the menu was not touched');
+  assert.equal(afterCounts.settings, 1, 'venue settings were not touched');
+  assert.equal(readFileSync(configPath, 'utf8'), configBefore, 'config and password hashes were not touched');
+
+  const backups = readdirSync(backupRoot).filter((name) => name.startsWith('data-backup-'));
+  assert.equal(backups.length, 1, 'exactly one backup was taken');
+  const backupDir = join(backupRoot, backups[0]);
+  assert.match(backups[0], /-before-demo-reset$/);
+  assert.equal(existsSync(join(backupDir, 'orders.db')), true);
+  assert.equal(existsSync(join(backupDir, 'config.json')), true);
+  assert.equal(readFileSync(join(backupDir, 'config.json'), 'utf8'), configBefore);
+
+  const backupDb = new DatabaseSync(join(backupDir, 'orders.db'), { readOnly: true });
+  const backupOrders = backupDb.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n;
+  const backupLines = backupDb.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n;
+  backupDb.close();
+  assert.equal(backupOrders, 2, 'the backup was taken before deletion');
+  assert.equal(backupLines, 2);
+});

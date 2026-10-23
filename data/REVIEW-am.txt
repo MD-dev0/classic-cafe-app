@@ -105,3 +105,35 @@ How to read a line:  id | English | my Amharic | why I am unsure
 
 To correct one, edit its "am" in data/menu.json and run `npm run reseed`.
 Then delete its line here, so the next person does not re-check it.
+
+==============================================================
+Hosting interface strings added in Batch 6
+==============================================================
+
+These are not dish names. They are shown to a guest in the menu header,
+on the confirmation, or in a toast when the kitchen refuses an order.
+All three need a native speaker's check.
+
+  demoOrderNote
+    English : Demo: orders aren't real
+    Amharic : ማሳያ፦ ትዕዛዞች እውነተኛ አይደሉም
+    Unsure  : The colon is written as the Ethiopic ፦. "ማሳያ" is the word I would
+              use for a demo or display; please confirm it reads as a warning
+              rather than as a venue description, and that "እውነተኛ" is the
+              right word for a real order here.
+
+  rateLimited
+    English : Too many orders from this phone just now. Wait a few minutes, then try again.
+    Amharic : ከዚህ ስልክ አሁን ብዙ ትዕዛዞች ተልከዋል። ጥቂት ደቂቃዎች ቆይተው እንደገና ይሞክሩ።
+    Unsure  : "ተልከዋል" says the orders were sent. Please confirm that is the
+              right way to explain a temporary refusal, and that "ይሞክሩ" is
+              polite enough for a guest.
+
+  tooManyOpen
+    English : The kitchen has a lot of open orders just now. Please try again in a few minutes.
+    Amharic : ኩሽኑ አሁን ብዙ ያልተጠናቀቁ ትዕዛዞች አሉት። እባክዎ በጥቂት ደቂቃዎች እንደገና ይሞክሩ።
+    Unsure  : "ያልተጠናቀቁ" is literally "not finished"; please confirm it reads as
+              "still being prepared" rather than as a complaint about the
+              kitchen, and that the sentence is not too long for a toast.
+
+==============================================================

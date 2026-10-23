@@ -27,7 +27,7 @@
  * Runs while the server is up. It never writes to ORDERS.
  */
 import { mkdirSync, copyFileSync, existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { db, checkpointWAL, DB_FILE } from '../src/db.js';
 import { DATA_DIR, ROOT } from '../src/config.js';
 
@@ -43,7 +43,14 @@ function stamp(d = new Date()) {
 }
 
 const label = process.argv.slice(2).join(' ').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
-const dir = join(ROOT, `data-backup-${stamp()}${label ? `-${label}` : ''}`);
+
+/*
+ * BACKUP_ROOT exists for tests and for hosts that keep backups on another
+ * volume. Unset, backups stay beside the repository exactly as before.
+ */
+const backupRoot = process.env.BACKUP_ROOT?.trim() ? resolve(process.env.BACKUP_ROOT.trim()) : ROOT;
+mkdirSync(backupRoot, { recursive: true });
+const dir = join(backupRoot, `data-backup-${stamp()}${label ? `-${label}` : ''}`);
 
 if (existsSync(dir)) {
   console.error(`\n  ${dir} already exists. Nothing was written.\n`);

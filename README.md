@@ -20,7 +20,7 @@ database and the QR encoder all use Node's built-in modules.
 
 | | |
 |---|---|
-| Node | 22.5 or newer (uses the built-in `node:sqlite`). Developed and verified on 24. |
+| Node | 22.5 or newer (uses the built-in `node:sqlite`). `.node-version` pins the tested release. |
 | HTTP server | `node:http` — no Express, no framework |
 | Database | `node:sqlite` — no ORM, no driver to install |
 | Runtime dependencies | **none** — `node server.js` works on a fresh clone |
@@ -46,6 +46,82 @@ before this reaches a real guest.**
 
 Phone on the same Wi-Fi? The startup banner prints your LAN address. Point a
 phone camera at it and the flow works exactly as it will for a guest.
+
+---
+
+## Hosting a demo
+
+A clone has no `data/config.json`: it is the live version of the brand file, it
+holds staff password hashes, and it stays out of git. On the first start the
+server copies the committed `data/config.example.json` into place. The example is
+deliberately demo-safe: the unscanned demo picker is on, `qr.baseUrl` is a
+neutral public placeholder, and the staff account carries a placeholder hash
+rather than a credential:
+
+```bash
+node server.js
+# first start: data/config.json is created from data/config.example.json
+```
+
+Set a real staff password before using the board (the password is read from the
+environment, so it never appears in shell history as an argument):
+
+```bash
+STAFF_PASSWORD='<password>' npm run set-password -- headwaiter
+# PowerShell: $env:STAFF_PASSWORD='<password>'; npm.cmd run set-password -- headwaiter
+```
+
+The example's `demo.allowUnscannedDemo` is on so a laptop can open the menu
+without a code. Turn it off in `data/config.json` before a real service.
+
+### Environment
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `3000` | HTTP port; the server tries the next ports if it is busy |
+| `HOST` | all interfaces | Bind address |
+| `DATA_DIR` | `./data` | Where `config.json`, `orders.db` and `.session-secret` live. Relative values resolve from the repository root. `menu.json` falls back to the shipped copy when the volume does not contain one |
+| `PUBLIC_BASE_URL` | `config.qr.baseUrl` | The public address stamped into QR codes and the print sheet, e.g. `https://order.example.com`. This is the variable a tunnel or host sets. It wins over `QR_BASE_URL` |
+| `QR_BASE_URL` | `config.qr.baseUrl` | Backwards-compatible alias for `PUBLIC_BASE_URL` |
+| `STAFF_PASSWORD_HASH` | file hashes | Replaces the password hash on every configured staff account for this boot. Usernames and roles still come from `config.json` |
+| `DEMO_MODE` | off | Set to exactly `1` for a demonstration. The menu header and the order confirmation show **Demo: orders aren't real**, and `reset-demo` becomes available |
+| `TRUST_PROXY` | off | Set to `1` only behind a reverse proxy you control, so the per-address order limit reads `X-Forwarded-For` instead of the socket address |
+
+`DATA_DIR` is the one to use for a packaged install: keep the application
+directory read-only and mount a writable volume for the database, config and
+session secret. A missing config is seeded from the committed example; existing
+config, orders and passwords are never overwritten.
+
+### Demo mode and limits
+
+With `DEMO_MODE=1` (or PowerShell `$env:DEMO_MODE='1'`), the exact English warning
+is **Demo: orders aren't real**. The same sentence is translated into the guest's
+language and appears in both the menu header and the confirmation. It is driven by
+the server, not by `config.json`, so it cannot be left on or off by accident.
+
+Public ordering has two guards, both enforced by the API as well as explained in
+the guest's language:
+
+- **5 accepted orders per address in 10 minutes.** Refused with HTTP 429 and
+  code `RATE_LIMITED`.
+- **40 open orders** (`new`, `preparing` or `ready`). Refused with HTTP 503 and
+  code `TOO_MANY_OPEN`.
+
+After a pitch, clear the demonstration orders. The script refuses to run unless
+`DEMO_MODE=1` and `--yes` are both present, takes a normal backup first, and
+deletes only `ORDER_ITEMS` and `ORDERS`:
+
+```bash
+DEMO_MODE=1 npm run reset-demo -- --yes
+# PowerShell: $env:DEMO_MODE='1'; npm.cmd run reset-demo -- --yes
+```
+
+The menu, venue settings, `config.json` and staff password hashes are untouched.
+A backup root can be moved with `BACKUP_ROOT`; unset, backups stay beside the
+repository as usual.
+
+`GET /healthz` returns `{"ok":true}` without touching the database, for a host or
+uptime check.
 
 ---
 
@@ -411,10 +487,12 @@ reference of what was asked for.
 ## Layout
 
 ```
+.node-version             the Node version this checkout expects
 server.js                 HTTP, static files, the /t/:id and /room/:id redirects,
-                          the /fonts allow-list, PORT/HOST/QR_BASE_URL
+                          the /fonts allow-list, PORT/HOST/DATA_DIR/PUBLIC_BASE_URL
 src/
-  config.js               loads data/, re-reading on change
+  config.js               DATA_DIR, first-start bootstrap, env overlays, re-read on change
+  limits.js               5-per-10-minutes window and the 40-open-order ceiling
   db.js                   schema, migrations, seeding, queries
   api.js                  the API and its guards
   auth.js                 scrypt passwords, cookie sessions
@@ -426,16 +504,19 @@ public/
   assets/css/             base, guest, staff, print
   assets/js/              theme, i18n, and one file per app
 data/
-  config.json             THE BRAND FILE
+  config.example.json     committed first-start template (no credentials)
+  config.json             THE BRAND FILE (created on first start, git-ignored)
   menu.json               THE MENU
   QUESTIONS-for-owner.txt the venue's open decisions (11 numbered questions)
 fonts/                    self-hosted woff2, served from /fonts
 scripts/
   e2e.js                  the full gate over real HTTP (needs STAFF_PASSWORD)
+  test-hosting.js         bootstrap, env, demo copy, limits, healthz, reset
   verify-qr.js            proves the QR encoder against a reference
   check-order-ids.js      proves ticket numbering past GH-9999
   backup.js               a consistent copy of the database, server running
   restore-check.js        opens a backup and counts the orders in it
+  reset-demo.js           clears demo orders after a guarded, backed-up reset
   lint-data.js            copy, translations, prices, photos, fonts, hosts
   check-deps.js           proves there are no runtime dependencies
   reseed.js               reload the menu
@@ -515,19 +596,21 @@ venue nothing to run.
 
 ```
 npm test            # the offline gate: zero-dep check + ticket numbering +
-                    # QR encoder + data lint (no server needed).
+                    # QR encoder + data lint + hosting tests (no browser).
                     # Exits non-zero on any failure.
 npm run test:qr     # the encoder alone, against a reference implementation
 npm run test:order-ids  # the numbering alone, past GH-9999
+npm run test:hosting    # bootstrap, env overrides, demo copy, limits, reset
 npm run lint:data   # data/ copy, translations, prices, photos, fonts, hosts
 npm run check:deps  # proves the app imports nothing outside node:
 npm run test:e2e    # the full gate over real HTTP (server must be running,
                     # and STAFF_PASSWORD must be set - see below)
 npm run backup           # a consistent copy of the database, server running
 npm run restore-check    # open the newest backup and count the orders in it
+npm run reset-demo       # DEMO_MODE=1 and --yes required; backs up first
 ```
 
-**The structure of the gate.** `npm test` is four read-only scripts in sequence
+**The structure of the gate.** `npm test` is five read-only scripts in sequence
 and needs no server:
 
 1. `check-deps.js` walks every source file outside `node_modules` and fails on
@@ -550,6 +633,12 @@ and needs no server:
    photographs, the four-language language policy, location ids, `qr.baseUrl`
    (rejecting loopback and private ranges), external hosts in any served file,
    the font allow-list and the OFL licence.
+5. `test-hosting.js` copies the source tree to a temporary directory without
+   `data/config.json`, `orders.db` or `.session-secret`, starts it with
+   `node server.js`, and checks the menu, `/healthz`, the demo copy, both order
+   limits, the environment overrides, first-start bootstrap and the two
+   `reset-demo` guards. Every server it starts gets its own `DATA_DIR`, so the
+   live database is never touched.
 
 **`npm run test:e2e` is the integration gate**, run against a live server over
 real HTTP. It is grouped rather than flat: the scanned code, branding and menu,

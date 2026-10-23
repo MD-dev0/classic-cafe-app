@@ -280,6 +280,15 @@ function paintChrome() {
   const { i18n, config } = state;
   const loc = state.location;
 
+  /*
+   * The demonstration warning, in the menu header. It is driven by the server's
+   * DEMO_MODE=1 rather than by the file, so a venue cannot leave the warning on
+   * by accident after the demo credential is removed, and a demonstration host
+   * cannot forget it. Exactly the same sentence is repeated on the confirmation.
+   */
+  $('demoNote').hidden = !config.demoMode;
+  $('demoNote').textContent = config.demoMode ? i18n.t('guest.demoOrderNote') : '';
+
   $('searchLabel').textContent = i18n.t('guest.search');
   $('search').placeholder = i18n.t('guest.search');
   $('searchClear').setAttribute('aria-label', i18n.t('guest.clearSearch'));
@@ -1809,6 +1818,10 @@ async function submitOrder() {
       // than only saying that something is finished.
       toast(i18n.t('guest.soldOut'), 'bad');
       renderReview();
+    } else if (code === 'RATE_LIMITED') {
+      toast(i18n.t('guest.rateLimited'), 'bad');
+    } else if (code === 'TOO_MANY_OPEN') {
+      toast(i18n.t('guest.tooManyOpen'), 'bad');
     } else {
       toast(err.message, 'bad');
     }
@@ -1825,6 +1838,8 @@ function showDone(order, waitMinutes) {
 
   $('doneTitle').textContent = i18n.t('guest.confirmTitle');
   $('doneBody').textContent = i18n.t('guest.confirmBody');
+  $('doneDemo').hidden = !state.config.demoMode;
+  $('doneDemo').textContent = state.config.demoMode ? i18n.t('guest.demoOrderNote') : '';
   $('refLabel').textContent = i18n.t('guest.reference');
   $('refValue').textContent = order.id;
   $('waitLabel').textContent = i18n.t('guest.waitLabel');

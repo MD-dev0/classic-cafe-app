@@ -15,10 +15,12 @@
     "restore-check": "node scripts/restore-check.js",
     "lint:data": "node scripts/lint-data.js",
     "check:deps": "node scripts/check-deps.js",
-    "test": "node scripts/check-deps.js && node scripts/check-order-ids.js && node scripts/verify-qr.js && node scripts/lint-data.js",
+    "test": "node scripts/check-deps.js && node scripts/check-order-ids.js && node scripts/verify-qr.js && node scripts/lint-data.js && node scripts/test-hosting.js",
     "test:order-ids": "node scripts/check-order-ids.js",
     "test:qr": "node scripts/verify-qr.js",
+    "test:hosting": "node scripts/test-hosting.js",
     "test:e2e": "node scripts/e2e.js",
+    "reset-demo": "node scripts/reset-demo.js",
     "set-password": "node scripts/set-password.js"
   },
   "comment": "No runtime dependencies at all. The server, the database and the QR encoder all use Node built-ins, so `node server.js` works on a fresh clone with nothing installed. The one dev dependency exists only to prove the hand-rolled QR encoder correct, and every command that needs it degrades gracefully when it is absent.",

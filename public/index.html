@@ -62,6 +62,12 @@
       <span class="welcome__wherelabel" id="whereLabel"></span>
       <span class="welcome__wherename" id="whereName"></span>
     </p>
+    <!--
+      The demonstration warning. Filled from copy.guest.demoOrderNote by
+      paintChrome() and shown only when /api/config reports demoMode, which is
+      DEMO_MODE=1 on the server. It says the same thing on the confirmation.
+    -->
+    <p class="welcome__demo" id="demoNote" hidden></p>
     <div class="langbar" id="langbar" role="group" aria-label="Language"></div>
   </header>
 
@@ -320,6 +326,9 @@
     <p class="done__tick" aria-hidden="true"></p>
     <h2 class="done__title" id="doneTitle"></h2>
     <p class="done__body" id="doneBody"></p>
+    <!-- The same demonstration warning as the menu header, repeated here so the
+         confirmation cannot be mistaken for a real order either. -->
+    <p class="done__demo" id="doneDemo" hidden></p>
 
     <div class="done__ref">
       <span class="done__reflabel" id="refLabel"></span>

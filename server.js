@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { config, qrBaseUrl, PUBLIC_DIR, ROOT } from './src/config.js';
+import { config, qrBaseUrl, qrBaseUrlSource, PUBLIC_DIR, ROOT } from './src/config.js';
 import { seed, checkpointWAL } from './src/db.js';
 import { handleApi } from './src/api.js';
 import { parseCookies, sweepSessions } from './src/auth.js';
@@ -225,10 +225,10 @@ function onListen() {
    * that is noticed rather than after 20 of them are cut.
    */
   const base = qrBaseUrl();
-  const overridden = !!String(process.env.QR_BASE_URL ?? '').trim();
+  const source = qrBaseUrlSource();
   console.log(
     `  QR base  ${base || '(none set - /print will not draw codes)'}` +
-      `${overridden ? '   <- QR_BASE_URL' : '   (data/config.json)'}\n`
+      `${source ? `   <- ${source}` : '   (data/config.json)'}\n`
   );
 }
 

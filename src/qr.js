@@ -3,7 +3,7 @@
  *
  * Byte mode, versions 1-10, all four error-correction levels. That is far more
  * than this app needs: every code it prints points at something like
- * https://qr.garahouse.et/t/T7, which is under 40 characters.
+ * https://order.example.com/t/T7, which is under 40 characters.
  *
  * Why hand-rolled rather than npm `qrcode`: the point of this project is that a
  * venue can clone it and run `node server.js` with nothing to install. Node's
