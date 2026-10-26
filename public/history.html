@@ -112,12 +112,18 @@
         <input type="search" id="fPlace" autocomplete="off" autocapitalize="none"
                autocorrect="off" spellcheck="false">
       </div>
+      <div class="hist__field hist__statusfilter" role="group" aria-label="Status filter">
+        <span class="hist__label" id="histStatusLabel"></span>
+        <button class="plate plate--quiet" type="button" id="histStatusAll" aria-pressed="true"></button>
+        <button class="plate plate--quiet" type="button" id="histStatusDelivered" aria-pressed="false"></button>
+      </div>
       <div class="hist__filteractions">
         <button class="plate" type="button" id="clearBtn"></button>
       </div>
     </form>
 
     <p class="hist__count" id="count" aria-live="polite"></p>
+    <p class="hist__summary" id="summary" aria-live="polite"></p>
     <p class="hist__more" id="more" hidden></p>
 
     <!-- Desktop: a real table. Phone: the same rows reflowed, because a table with

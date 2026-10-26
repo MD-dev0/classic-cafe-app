@@ -1,45 +1,49 @@
 /* =============================================================================
-   staff.js — the service board.
+   staff.js — the staff app: Orders, Menu, History, Codes in one shell.
 
-   Sign in, then watch three lanes: new, preparing, ready. One tap moves an order
-   on. A four-second poll keeps the board live; it is deliberately simple and
-   robust, because a board that silently stops updating mid-service is worse than
-   one that is a second behind.
+   Sign in, then work the live board. A poll keeps the Orders panel live; it is
+   deliberately robust - a timeout on every fetch, an in-flight guard, and a
+   backoff that resets on success. While the server is silent the board says so
+   instead of pretending nothing is happening.
+
+   Each tab shows only its own content: the board never appears under the menu
+   panel or vice versa. Deep links #orders #menu #history #codes.
    ========================================================================== */
 
 import { applyTheme, renderLogo, escapeHtml } from './theme.js';
 /*
- * sinceSent / fulfilment / deliveredClock / deliveredDate all live in i18n.js
- * rather than here, because the history page reads the same stored columns through
- * the same helpers. Two screens computing a duration each is how a board and a
- * history page end up disagreeing about the same order.
+ * sinceSent / fulfilment / deliveredClock / deliveredDate / elapsed all live in
+ * i18n.js rather than here, because the history panel reads the same stored
+ * columns through the same helpers.
  */
 import { makeI18n, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate, isoDate } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
-const POLL_MS = 4000;
 
-const api = async (path, options) => {
-  const res = await fetch(path, {
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json' },
-    ...options
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error ?? 'Something went wrong'), { status: res.status });
-  return body;
+const POLL_MS = 4000;
+const POLL_TIMEOUT_MS = 8000;
+/* Back off 4 -> 8 -> 16 -> 30 s after consecutive poll failures, reset on success. */
+const BACKOFF_MS = [4000, 8000, 16000, 30000];
+const OFFLINE_FAILURES = 2;
+/* Past this many minutes an open card is late, whatever the quoted wait was. */
+const LATE_MINS = 15;
+/* Repeat the chime every 10 s while any order is still "to confirm". */
+const CHIME_REPEAT_MS = 10000;
+
+const TABS = ['orders', 'menu', 'history', 'codes'];
+const TAB_TITLES = {
+  orders: 'staff.title',
+  menu: 'staff.stockOpen',
+  history: 'staff.historyTitle',
+  codes: 'staff.qrCodes'
 };
 
 const LANES = ['new', 'preparing', 'ready'];
 const NEXT = { new: 'preparing', preparing: 'ready', ready: 'delivered' };
 const PREV = { preparing: 'new', ready: 'preparing', delivered: 'ready' };
-/* Past the wait time the guest was promised, a card is late. Worth flagging. */
-const LATE_FACTOR = 1.4;
+/* The advance button says what the tap does, not what the next lane is called. */
+const BUTTON_LABEL = { new: 'staff.confirmStart', preparing: 'staff.markReady', ready: 'staff.markDelivered' };
 
-/*
- * The table/room filter. The keys name a copy entry and a kind to match on; the
- * order of this list is the order the buttons appear in.
- */
 const PLACES = [
   { key: 'staff.filterAll', kind: null },
   { key: 'staff.filterTables', kind: 'table' },
@@ -51,46 +55,150 @@ const state = {
   i18n: null,
   staff: null,
   orders: [],
-  tab: 'new',
+  tab: 'orders',
+  lane: 'new',
   place: 'all',
   known: new Set(),
   first: true,
-  /*
-   * The switches and the stock panel.
-   *
-   * None of this is touched by the four-second poll. That is the whole design
-   * constraint of this part of the board: render() redraws the lanes, and a poll
-   * that rebuilt a list of every dish switch would pull a half-pressed one out from
-   * under a thumb. So the panel is built when it is opened, and afterwards only
-   * by the thing the member of staff actually did.
-   */
   settings: { orderingPaused: false, chime: false, soldOutCount: 0 },
   menu: null,
   stockQuery: '',
-  stockOpen: false
+  stockOpen: false,
+  /*
+   * Polling reliability.
+   *
+   * pollInFlight guards against overlapping polls; backoffIndex walks
+   * BACKOFF_MS after failures and resets to 0 on success; failCount counts
+   * consecutive failures and switches the board to its offline state at 2.
+   */
+  pollInFlight: false,
+  backoffIndex: 0,
+  failCount: 0,
+  lastUpdated: null,
+  historyFilter: 'all',
+  historyLoaded: false,
+  codesRendered: false,
+  /*
+   * Sound.
+   *
+   * The sound loop repeats every CHIME_REPEAT_MS while any order is "to
+   * confirm" and stops when none is.
+   */
+  audio: null,
+  soundOn: false,
+  soundTimer: null,
+  wakeLock: null
 };
 
-/* ------------------------------------------------------------------ boot */
+/* ------------------------------------------------------------------ fetch */
+
+const api = async (path, options) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
+  try {
+    return await fetch(path, {
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      signal: controller.signal,
+      ...options
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const apiJson = async (path, options) => {
+  const res = await api(path, options);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.error ?? 'Something went wrong'), { status: res.status });
+  return body;
+};
+
+/* ---------------------------------------------------------- boot & shell */
 
 async function boot() {
-  const config = await api('/api/config').catch(() => null);
+  const config = await fetchConfig().catch(() => null);
   if (!config) {
     document.body.innerHTML = '<p style="padding:40px;font-family:system-ui">Could not reach the server.</p>';
     return;
   }
   state.config = config;
   applyTheme(config);
-  // No phone-language guessing here: a waiter opening the board on a guest's
-  // phone should see the venue's language, not the browser's guess at theirs.
   state.i18n = makeI18n(config, { storageKey: 'gara.stafflang', detect: false });
   paintLogin();
   renderLangbar();
+  hideRetryOverlay();
+  /* The overlay, if still showing, now speaks the venue's language. */
+  const msg = $('retryMessage');
+  const btn = $('retryBtn');
+  if (msg) msg.textContent = state.i18n.t('staff.wakingUp');
+  if (btn) btn.textContent = state.i18n.t('staff.retry');
 
-  const { staff } = await api('/api/session').catch(() => ({ staff: null }));
-  if (staff) enterBoard(staff);
+  const { staff } = await apiJson('/api/session').catch(() => ({ staff: null }));
+  if (staff) enterApp(staff);
   else showLogin();
 
   wire();
+}
+
+function fetchConfig() {
+  return fetchWithRetry('/api/config', true);
+}
+
+/*
+ * Boot fetches retry with "Waking up..." and a Retry button, on an expanding
+ * backoff that settles at every 30 seconds. A page reload is never required:
+ * once the fetch succeeds, booting continues straight on.
+ */
+let retryGate = null;
+let retryOverlay = null;
+
+function showRetryOverlay() {
+  if (retryOverlay) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'retry';
+  wrap.style = 'padding:40px 20px;text-align:center;font-family:system-ui';
+  wrap.innerHTML =
+    '<p id="retryMessage" style="margin:0 0 16px">Waking up, one moment…</p>' +
+    '<button type="button" id="retryBtn">Retry</button>';
+  wrap.querySelector('#retryBtn').addEventListener('click', () => {
+    retryOverlay = null;
+    wrap.remove();
+    const gate = retryGate;
+    if (gate) { retryGate = null; gate(); }
+  });
+  document.body.appendChild(wrap);
+  retryOverlay = wrap;
+}
+
+function hideRetryOverlay() {
+  if (retryOverlay) {
+    retryOverlay.remove();
+    retryOverlay = null;
+  }
+}
+
+async function fetchWithRetry(path, boot = false) {
+  const backoff = [4, 8, 16, 30];
+  let attempt = 0;
+  for (;;) {
+    try {
+      const res = await api(path);
+      hideRetryOverlay();
+      return res;
+    } catch {
+      if (boot) showRetryOverlay();
+      const delayMs = (attempt < backoff.length ? backoff[attempt] : 30) * 1000;
+      attempt += 1;
+      await new Promise((resolve) => {
+        retryGate = resolve;
+        const t = setTimeout(() => {
+          if (retryGate === resolve) { retryGate = null; resolve(); }
+        }, delayMs);
+        /* The Retry button resolves the gate early and tries immediately. */
+      });
+    }
+  }
 }
 
 function paintLogin() {
@@ -106,11 +214,40 @@ function paintLogin() {
 
 function showLogin() {
   $('login').hidden = false;
-  $('board').hidden = true;
+  $('app').hidden = true;
+}
+
+function enterApp(staff) {
+  state.staff = staff;
+  $('login').hidden = true;
+  $('app').hidden = false;
+  $('sheadVenue').textContent = state.config.brand.name.en;
+  $('sheadMark').innerHTML = renderLogo(state.config, { size: 24, tone: 'brassLight' });
+  $('profileName').textContent = staff.name;
+  $('profileRole').textContent = staff.role;
+  $('profileBtn').textContent = state.i18n.t('staff.profile');
+  paintTabs();
+  tickClock();
+  render();
+  startPolling();
+  loadSettings();
+  startSoundLoop();
+  updateWakeLock();
+  gotoTabFromHash();
+}
+
+function paintTabs() {
+  const { i18n } = state;
+  for (const tab of TABS) {
+    const b = $(`tab${tab[0].toUpperCase() + tab.slice(1)}`);
+    b.textContent = i18n.t(TAB_TITLES[tab]);
+    b.setAttribute('aria-current', String(tab === state.tab));
+  }
+  $('sheadTitle').textContent = i18n.t(TAB_TITLES[state.tab]);
 }
 
 function renderLangbar() {
-  const bar = $('langbar');
+  const bar = $('profileLangbar');
   if (!bar) return;
   bar.innerHTML = '';
   for (const lang of state.i18n.languages) {
@@ -125,68 +262,66 @@ function renderLangbar() {
   }
   state.i18n.onChange(() => {
     for (const b of bar.children) b.setAttribute('aria-pressed', String(b.lang === state.i18n.current));
-    paintLogin();
-    // enterBoard() calls render(), which redraws the place filter too, so its
-    // labels change language with the rest of the board.
-    if (!$('board').hidden) enterBoard(state.staff);
+    if (!$('app').hidden) {
+      paintTabs();
+      render();
+      if (state.tab === 'menu') {
+        paintStock();
+        if (state.menu) renderMenuList();
+      }
+    }
   });
 }
 
-function enterBoard(staff) {
-  state.staff = staff;
-  $('login').hidden = true;
-  $('board').hidden = false;
-  $('sheadVenue').textContent = state.config.brand.name.en;
-  $('sheadMark').innerHTML = renderLogo(state.config, { size: 24, tone: 'brassLight' });
-  $('sheadTitle').textContent = state.i18n.t('staff.title');
-  // A pipe, not a middle dot: the design rules ban middot metadata, and a piped
-  // pair reads as two fields rather than as one decorated string.
-  $('sheadWho').textContent = `${staff.name} | ${staff.role}`;
-  $('printLink').textContent = state.i18n.t('staff.qrCodes');
-  $('historyLink').textContent = state.i18n.t('staff.history');
-  $('logoutBtn').textContent = state.i18n.t('staff.signOut');
-  $('servedTitle').textContent = state.i18n.t('staff.servedToday');
-  paintStock();
-  tickClock();
+function gotoTabFromHash() {
+  const hash = location.hash.replace(/^#/, '');
+  if (TABS.includes(hash)) {
+    state.tab = hash;
+    paintTabs();
+    render();
+    if (hash === 'menu') openMenu();
+    updateWakeLock();
+  }
+  window.addEventListener('hashchange', () => {
+    const hash = location.hash.replace(/^#/, '');
+    if (!TABS.includes(hash)) return;
+    state.tab = hash;
+    paintTabs();
+    render();
+    if (hash === 'menu') openMenu();
+    updateWakeLock();
+  });
+}
+
+function selectTab(tab) {
+  if (!TABS.includes(tab)) return;
+  state.tab = tab;
+  const url = new URL(location.href);
+  url.hash = tab;
+  history.replaceState(null, '', url);
+  paintTabs();
   render();
-  startPolling();
-  loadSettings();
+  if (tab === 'menu') openMenu();
+  updateWakeLock();
 }
 
-let polling = false;
-function startPolling() {
-  if (polling) return; // one timer for the life of the page
-  polling = true;
-  setInterval(tickClock, 20000);
-  setInterval(refresh, POLL_MS);
-  setInterval(tickAges, 20000);
-  /*
-   * The switches are read on the same four seconds as the orders rather than
-   * only when the panel is opened. Two staff, two devices, and one of them
-   * pauses ordering while the other has the panel shut: without this the second
-   * board shows a working kitchen while its guests' orders are being refused.
-   * The pause bar and the sold-out tally both hang off this read.
-   *
-   * It re-paints aria-pressed and nothing else - see paintSwitches() - so it
-   * still cannot take a half-pressed switch out from under a thumb.
-   */
-  setInterval(loadSettings, POLL_MS);
-  refresh();
+/* ---------------------------------------------------------------- clock */
+
+function tickClock() {
+  $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/**
+/* ------------------------------------------------------------------ board */
+
+/*
  * The live timers tick on their own, so the board never looks frozen.
  *
- * Open cards only. A delivered card's value is frozen by design - it comes from
- * delivered_at minus created_at and must not move - so this deliberately queries
- * `.card__age` inside `[data-open]` cards and never touches a delivered one. It
- * also never reads updated_at: that column is re-stamped on every status write,
- * including a step backwards, so a timer built on it jumps whenever anybody edits
- * an order. created_at is the only start time this product stores, and sinceSent()
- * says so on the card.
+ * Open cards only. A delivered card's value is frozen by design, so this
+ * deliberately queries `.card__age` inside `[data-open]` cards. While the board
+ * is offline the ages are hidden by CSS and this write lands on nothing.
  */
 function tickAges() {
-  if ($('board').hidden) return;
+  if ($('app').hidden) return;
   for (const card of document.querySelectorAll('.card[data-open="1"]')) {
     const order = state.orders.find((o) => o.id === card.dataset.order);
     if (!order) continue;
@@ -195,22 +330,40 @@ function tickAges() {
   }
 }
 
-function tickClock() {
-  $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/* Reliability: dim cards and hide ages while offline. */
+function paintOffline() {
+  const offline = state.failCount >= OFFLINE_FAILURES;
+  $('offlinebar').hidden = !offline;
+  if (offline) {
+    const when = state.lastUpdated ? new Date(state.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--:--:--';
+    $('offlineNote').textContent = state.i18n.t('staff.offline').replace('{time}', when);
+    $('offlineRetry').textContent = state.i18n.t('staff.retry');
+    document.documentElement.setAttribute('data-offline', '1');
+  } else {
+    document.documentElement.removeAttribute('data-offline');
+  }
 }
 
-/* ---------------------------------------------------------------- board */
-
 async function refresh() {
+  if (state.pollInFlight) return;
+  state.pollInFlight = true;
   let orders;
   try {
-    ({ orders } = await api('/api/orders'));
+    ({ orders } = await apiJson('/api/orders'));
+    state.failCount = 0;
+    state.backoffIndex = 0;
+    state.lastUpdated = Date.now();
   } catch (err) {
+    state.pollInFlight = false;
     if (err.status === 401) {
-      state.first = false;
       showLogin();
       return;
     }
+    state.failCount += 1;
+    state.backoffIndex += 1;
+    paintOffline();
+    schedulePoll();
+    render();
     return;
   }
 
@@ -224,10 +377,8 @@ async function refresh() {
   for (const o of orders) state.known.add(o.id);
 
   /*
-   * One chime per order that has just appeared, not one per poll. A poll that
-   * found two new orders rings twice, spaced so it reads as two arrivals rather
-   * than as one broken noise. The first poll after signing in is silent, or the
-   * board would ring for every order already on it.
+   * One chime per order that has just appeared, not one per poll. The first poll
+   * after signing in is silent, or the board would ring for every order on it.
    */
   if (!state.first && state.settings.chime && state.fresh?.size) {
     let n = 0;
@@ -235,7 +386,29 @@ async function refresh() {
   }
 
   state.orders = orders;
+  paintOffline();
   render();
+  state.pollInFlight = false;
+  schedulePoll();
+}
+
+function schedulePoll() {
+  const delay = state.failCount === 0 ? POLL_MS : BACKOFF_MS[Math.min(state.backoffIndex, BACKOFF_MS.length - 1)];
+  setTimeout(refresh, delay);
+}
+
+function startPolling() {
+  if (state.pollTimer) return;
+  state.pollTimer = true;
+  refresh();
+  setInterval(tickClock, 20000);
+  setInterval(tickAges, 20000);
+  /*
+   * The settings poll re-reads the switches on the same cadence as the orders,
+   * but paintSwitches only re-paints aria-pressed - it never rebuilds the menu
+   * panel, so a half-pressed switch survives the poll.
+   */
+  setInterval(loadSettings, POLL_MS);
 }
 
 function renderTabs(orders) {
@@ -247,46 +420,19 @@ function renderTabs(orders) {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.lane = lane;
-    b.setAttribute('aria-current', String(lane === state.tab));
+    b.setAttribute('aria-current', String(lane === state.lane));
     b.innerHTML = `${escapeHtml(i18n.t(`staff.${lane}`))} <span class="tally" data-hot="${lane === 'new' && count > 0}">${count}</span>`;
     b.addEventListener('click', () => {
-      state.tab = lane;
+      state.lane = lane;
       render();
     });
     tabs.append(b);
   }
 }
 
-/**
- * All / Tables / Rooms.
- *
- * A room order and a table order look identical on a card apart from the word
- * in the corner, so with ten of each on file a waiter wants the board narrowed
- * to the one part of the venue they are working.
- *
- * The tallies count OPEN work only - new, preparing, ready - because that is
- * the number a waiter scans the room for. They used to count every order on
- * file, delivered included, so a board holding two live orders behind a long
- * history of a finished service read 43 and looked like a crisis. "Served
- * today" is where the history belongs, and it does not need a number on the
- * filter as well to prove it is there.
- *
- * The counts still come from the unfiltered board, not from what is on screen:
- * a filter whose own numbers move every time you press it tells a waiter
- * nothing. The three counts stay put and only the cards move, so the one they
- * want is readable at a glance.
- */
 function renderPlaces(all) {
   const { i18n, config } = state;
   const bar = $('placebar');
-
-  /*
-   * Whether the filter exists is a fact about the venue, not about the orders
-   * that happen to be open: a cafe with only tables has nothing to filter, but
-   * a hotel with ten of each should not see the control appear and disappear as
-   * the room orders come and go. So it is config that decides, and the tallies
-   * are what move.
-   */
   const kinds = new Set([
     ...(config.locations?.tables ?? []).map(() => 'table'),
     ...(config.locations?.rooms ?? []).map(() => 'room')
@@ -297,30 +443,16 @@ function renderPlaces(all) {
     return;
   }
   bar.hidden = false;
-
   bar.innerHTML = '';
-  /*
-   * Delivered is the only status left out. Open means still on a board somebody
-   * has to act on, and the lanes are exactly LANES, so the tally and the
-   * columns below it are counting the same set of orders.
-   */
   const open = all.filter((o) => LANES.includes(o.status));
   for (const { key, kind } of PLACES) {
     const count = kind === null
       ? open.length
-      : open.filter((o) => {
-        // An id that is not on file is counted under All only: it cannot be
-        // attributed to a table or a room, so putting it in either would be a
-        // guess, and hiding it from the other view is why the filter never
-        // filters it out of the cards.
-        return findPlace(o.table_or_room).kind === kind;
-      }).length;
+      : open.filter((o) => findPlace(o.table_or_room).kind === kind).length;
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.place = kind ?? 'all';
     b.setAttribute('aria-pressed', String(state.place === (kind ?? 'all')));
-    // Only "new" work is worth a red tally: it is the one number a waiter is
-    // scanning for across the room.
     b.innerHTML = `${escapeHtml(i18n.t(key))} <span class="tally" data-hot="${kind !== 'room' && count > 0}">${count}</span>`;
     b.addEventListener('click', () => {
       state.place = kind ?? 'all';
@@ -330,14 +462,6 @@ function renderPlaces(all) {
   }
 }
 
-/** Orders the current filter lets through. Unknown ids are never filtered out:
- *  an order from a table that has since been renamed still belongs on the
- *  board under "All", and hiding it would lose a paid-for dish.
- *
- *  This is the single list the three lanes, the status tabs and "Served today"
- *  are all built from, so the filter applies to all of them at once. The tab
- *  tallies and the All/Tables/Rooms tallies deliberately do not come from it -
- *  see renderPlaces(). */
 function visibleOrders(orders) {
   if (state.place === 'all') return orders;
   return orders.filter((o) => {
@@ -349,47 +473,34 @@ function visibleOrders(orders) {
 function render() {
   const { i18n } = state;
   const orders = visibleOrders(state.orders);
-  renderTabs(orders);
-  renderPlaces(state.orders);
 
-  // Only the three working lanes get cards. Delivered orders are a record, not
-  // something to action, so they live in the "Served today" list at the bottom.
-  // Rendering them as a fourth lane put a card there whose button had no next
-  // step, and duplicated every order on the page.
-  const showServedOnly = state.tab === 'delivered';
+  if (state.tab === 'orders') {
+    renderTabs(orders);
+    renderPlaces(state.orders);
+  }
+  if (state.tab === 'history') {
+    renderHistoryPanel();
+    if (!state.historyLoaded) {
+      loadHistory();
+      state.historyLoaded = true;
+    }
+  }
+  if (state.tab === 'codes' && !state.codesRendered) {
+    renderCodesPanel();
+    state.codesRendered = true;
+  }
+
+  const showServedOnly = state.lane === 'delivered';
   const showAll = window.matchMedia('(min-width: 900px)').matches;
 
   $('lanes').innerHTML = showServedOnly
     ? ''
-    : LANES.filter((lane) => showAll || lane === state.tab)
+    : LANES.filter((lane) => showAll || lane === state.lane)
         .map((lane) => laneHtml(lane, orders.filter((o) => o.status === lane)))
         .join('');
 
-  /*
-   * "Served today" answers a different question from the history page, and the
-   * distinction is deliberate:
-   *
-   *   This list  - what has the board finished RIGHT NOW. status = 'delivered'.
-   *   History   - what has this venue ever delivered. delivered_at IS NOT NULL.
-   *
-   * So an order that was delivered and then stepped back to ready drops off this
-   * list (the board does not currently hold it as finished) while remaining in the
-   * history (the food went out). Both read the SAME delivered_at column and the
-   * SAME fulfilment() helper, so they can never disagree about when a delivery
-   * happened - they differ only in which orders they include.
-   *
-   * The number is fulfilment(): delivered_at - created_at. It used to be
-   * elapsed(created_at), which measured to NOW on a four-second poll, so a row
-   * that had been served forty minutes ago read "40 min" and climbed all evening.
-   * An order with no recorded delivery time says notRecorded rather than showing a
-   * duration computed from updated_at, which means "last changed" rather than
-   * "delivered".
-   */
   const served = orders.filter((o) => o.status === 'delivered');
   const servedBox = $('served');
-  // On the Delivered tab the panel is the answer to the tab, so it stays on
-  // screen even when this filter has nothing in it and says so. On the other
-  // tabs an empty "Served today" is simply not shown.
   const showServedBox = served.length > 0 || showServedOnly;
   servedBox.hidden = !showServedBox;
   if (showServedBox) {
@@ -415,8 +526,6 @@ function render() {
 
 function laneHtml(lane, orders) {
   const { i18n } = state;
-  // Oldest first inside a lane: the thing that has waited longest is the thing
-  // that is most urgent, and it should be the first card a waiter sees.
   const sorted = [...orders].sort((a, b) => a.created_at.localeCompare(b.created_at));
   const tone = { new: 'var(--oxblood)', preparing: 'var(--brass)', ready: 'var(--jade)', delivered: 'var(--ink-faint)' }[lane];
 
@@ -431,16 +540,6 @@ function laneHtml(lane, orders) {
   </section>`;
 }
 
-/**
- * Resolve the internal id on an order to something a waiter can read out loud.
- * The order stores the id the QR code carried (T7, 201); the board shows the
- * display number (7, 201) and works out whether it is a table or a room.
- *
- * Both the type word and the number come from config, so a venue that renames
- * Table 7 gets that label here with no code change. An order whose id is not on
- * file - a table taken out of service, a card printed before a rename - falls
- * back to the raw id rather than losing the order from the board.
- */
 function findPlace(id) {
   const wanted = String(id);
   const { tables = [], rooms = [] } = state.config?.locations ?? {};
@@ -461,7 +560,7 @@ function placeLabel(order) {
 function cardHtml(order, lane) {
   const { i18n } = state;
   const mins = Math.max(0, Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000));
-  const late = order.wait_minutes ? mins > order.wait_minutes * LATE_FACTOR : false;
+  const late = mins > LATE_MINS;
   const next = NEXT[lane];
   const back = PREV[lane];
 
@@ -473,19 +572,6 @@ function cardHtml(order, lane) {
     ? `<p class="card__note"><b>${escapeHtml(i18n.t('staff.guestNote'))}:</b> ${escapeHtml(order.note)}</p>`
     : '';
 
-  /*
-   * One card, two kinds of timing, decided by whether the order has been delivered
-   * rather than by which lane it is in.
-   *
-   * Open (new / preparing / ready, no delivery recorded): a live "since sent"
-   * figure measured from created_at and refreshed by tickAges(), with the words
-   * "since sent" beside it so nobody has to guess which start time it is.
-   *
-   * Delivered: frozen. The exact delivery clock time and the real duration
-   * delivered_at - created_at. Never updated_at, never a running figure. This is
-   * only reached if a delivered order is drawn as a card - the board's own "Served
-   * today" list is the usual path - so the rule is stated in one place.
-   */
   const isOpen = !order.delivered_at;
   const took = fulfilment(order, i18n);
   const timing = isOpen
@@ -510,13 +596,10 @@ function cardHtml(order, lane) {
     ${note}
     <div class="card__foot">
       <button class="card__advance" type="button" data-next="${escapeHtml(next)}" data-id="${order.id}">
-        ${escapeHtml(i18n.t(`staff.${next}`))}
+        ${escapeHtml(i18n.t(BUTTON_LABEL[lane]))}
       </button>
       <button class="card__back" type="button" data-back="${escapeHtml(back)}" data-id="${order.id}"
         aria-label="${escapeHtml(i18n.t('staff.back'))}">
-        <!-- One stroke, drawn here, in the button's own ink. It was a U+21B0
-             character entity, a mark whose shape the device font decided - the
-             same class of problem the section rail fixed with a drawn chevron. -->
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
              stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
              aria-hidden="true" focusable="false">
@@ -535,7 +618,7 @@ async function move(id, status) {
   const btn = card?.querySelector('.card__advance');
   if (btn) btn.disabled = true;
   try {
-    await api(`/api/orders/${encodeURIComponent(id)}/status`, {
+    await apiJson(`/api/orders/${encodeURIComponent(id)}/status`, {
       method: 'POST',
       body: JSON.stringify({ status })
     });
@@ -546,175 +629,78 @@ async function move(id, status) {
   }
 }
 
-/* ============================================================== switches */
 /* --------------------------------------------------- what the kitchen has */
 
-/*
- * The panel holds two venue-wide switches and one switch per dish.
- *
- * Every switch is a real <button> with aria-pressed, not a checkbox and not a
- * div with a click handler: it is reachable by keyboard, it announces its state,
- * and it is already 44px tall and focus-ringed by the stylesheet.
- */
-
-/** Labels and the current state of the two master switches. */
 function paintStock() {
   const { i18n } = state;
-  $('stockBtnLabel').textContent = i18n.t('staff.stockOpen');
-  $('stockTitle').textContent = i18n.t('staff.stockTitle');
-  $('stockClose').textContent = i18n.t('staff.stockClose');
-  $('stockSearchLabel').textContent = i18n.t('staff.stockSearch');
-  $('stockSearch').placeholder = i18n.t('staff.stockSearch');
-  $('stockNote').textContent = i18n.t('staff.stockNote');
+  $('menuTitle').textContent = i18n.t('staff.stockOpen');
   $('pauseSwLabel').textContent = i18n.t('staff.pauseOrdering');
-  $('chimeSwLabel').textContent = i18n.t('staff.chime');
+  $('pauseExplanation').textContent = i18n.t('staff.pauseExplanation');
+  $('menuSearchLabel').textContent = i18n.t('staff.stockSearch');
+  $('menuSearch').placeholder = i18n.t('staff.stockSearch');
   paintSwitches();
-  if (state.menu) renderStock();
 }
 
-/** Reflect the settings we hold. The only place a switch is set from state, so
- *  a switch can never be styled by something other than its own aria-pressed.
- *  Deliberately does not touch `disabled`: that belongs to the request in flight,
- *  and a settings refresh landing mid-request must not re-arm a control the
- *  member of staff is still holding down. */
+/** Reflect the settings we hold. Both the menu panel switch and the profile
+ *  sheet switch are painted from the same aria-pressed state. */
 function paintSwitches() {
-  $('pauseSw').setAttribute('aria-pressed', String(state.settings.orderingPaused));
-  $('chimeSw').setAttribute('aria-pressed', String(state.settings.chime));
-  // The paused bar and the sold-out tally read the same object, so they are
-  // painted from the same place: one state, one paint, no second chance for
-  // the bar to disagree with the switch above it.
+  const pauseSw = $('pauseSw');
+  const chimeSw = $('chimeSw');
+  if (pauseSw) pauseSw.setAttribute('aria-pressed', String(state.settings.orderingPaused));
+  if (chimeSw) chimeSw.setAttribute('aria-pressed', String(state.settings.chime));
   paintPauseBar();
+  paintOffline();
+  soundBanner();
 }
 
-/*
- * The pause, said on the board itself rather than only on a switch inside a
- * panel that is closed while somebody is carrying plates.
- *
- * The sentence is the guest's own, reused rather than rewritten: it is the one
- * already written and reviewed in all four languages, and the two boards should
- * not disagree about what the pause is. The bar disappears the moment the
- * switch goes off, so a stale bar cannot leave a waiter believing the kitchen
- * has shut when it has not.
- */
 function paintPauseBar() {
   const { i18n, settings } = state;
   const paused = !!settings.orderingPaused;
   $('pausebar').hidden = !paused;
   $('pauseNote').textContent = paused ? i18n.t('guest.orderingPaused') : '';
   $('resumeLabel').textContent = i18n.t('staff.resumeOrdering');
-  paintSoldOutBadge();
-}
-
-/**
- * Sold-out dishes on the Menu link, and only when there is something to say.
- *
- * The number comes from the settings poll rather than from the panel, so it is
- * there with the panel shut - which is the whole point: a waiter who did not
- * know a dish went off needs to be able to find that out without opening the
- * panel at all. At zero the badge is removed rather than shown as a zero, because a
- * badge reading zero is a badge that has to be looked at every single service.
- */
-function paintSoldOutBadge() {
-  const { i18n } = state;
-  const btn = $('stockBtn');
-  const badge = $('stockBadge');
-  const n = Number(state.settings.soldOutCount) || 0;
-  badge.hidden = n <= 0;
-  badge.textContent = n > 0 ? String(n) : '';
-  // The badge is a bare number, so the sentence is what a screen reader gets.
-  // It is the count string from the data, so it reads properly in all four
-  // languages rather than as "3" in an Amharic board.
-  const label = n > 0 ? i18n.t('staff.stockSold').replace('{count}', String(n)) : '';
-  btn.setAttribute('aria-label', label || i18n.t('staff.stockOpen'));
 }
 
 async function loadSettings() {
   try {
-    state.settings = await api('/api/settings');
+    state.settings = await apiJson('/api/settings');
   } catch {
-    return; // the board still works; the switches keep the state they had
+    return;
   }
   paintSwitches();
 }
 
-/**
- * Flip one of the two master switches.
- *
- * The button is pressed and disabled first, then the board takes the server's
- * answer rather than the value that was asked for. Two staff on two devices, and
- * the one whose tap lost should end up showing what is true.
- */
 async function setSetting(flag, on) {
   const id = flag === 'orderingPaused' ? 'pauseSw' : 'chimeSw';
   const btn = $(id);
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
   try {
-    state.settings = await api('/api/settings', {
+    state.settings = await apiJson('/api/settings', {
       method: 'POST',
       body: JSON.stringify({ [flag]: on })
     });
-    // Turning the chime on happens inside this click, which is the gesture that
-    // unlocks audio in a browser. Playing it here means the member of staff
-    // hears that it works, rather than finding out during service.
     if (flag === 'chime' && state.settings.chime) {
       unlockAudio();
       chime(0);
     }
+    state.soundOn = !!state.settings.chime;
   } catch (err) {
     toast(err.message, 'bad');
   } finally {
     paintSwitches();
-    btn.disabled = false;
+    updateWakeLock();
+    if (btn) btn.disabled = false;
   }
 }
 
-/* ------------------------------------------------------------ the panel */
-
-async function openStock() {
-  state.stockOpen = true;
-  $('stock').hidden = false;
-  $('stockBtn').setAttribute('aria-expanded', 'true');
-  $('stockSearch').focus({ preventScroll: true });
-  /*
-   * Read fresh every time it is opened, so a dish marked sold out on another
-   * device is already showing when this one arrives. If it fails we keep the list
-   * we already have rather than emptying the panel: a list of switches is not
-   * useful if it is empty.
-   */
-  try {
-    const body = await api('/api/menu/stock');
-    state.menu = { categories: body.categories, items: body.items };
-  } catch (err) {
-    if (!state.menu) {
-      toast(err.message, 'bad');
-      return;
-    }
-  }
-  renderStock();
-  loadSettings();
-}
-
-function closeStock() {
-  state.stockOpen = false;
-  $('stock').hidden = true;
-  $('stockBtn').setAttribute('aria-expanded', 'false');
-  $('stockBtn').focus({ preventScroll: true });
-}
-
-/** Matches on every name the dish carries, in every language, like the guest search. */
-function stockHaystack(item) {
-  const { i18n } = state;
-  return `${Object.values(item.name ?? {}).join(' ')} ${String(item.price)} ${state.config.currency?.symbol ?? ''}`.toLowerCase();
-}
+/* ------------------------------------------------------------ menu panel */
 
 /**
- * The dish list, built from data and grouped by section.
- *
- * Two flags, kept apart on purpose: `soldOut` is what a member of staff pressed,
- * and `available` is what the venue's own file says. A dish the file has already
- * taken off shows its switch off, because nobody pressed it.
+ * The dish list, built from data and grouped by section. Every row carries a
+ * small photograph where the venue has one, the name, and a sold-out switch
+ * with a visible "Sold out" label.
  */
-function renderStock() {
+function renderMenuList() {
   const { i18n } = state;
   const menu = state.menu;
   if (!menu) return;
@@ -726,51 +712,68 @@ function renderStock() {
     .map((cat) => {
       const rows = menu.items.filter((i) => i.category === cat.id && match(i));
       if (!rows.length) return '';
-      return `<section class="stock__section">
-        <h3 class="stock__sectionname">${escapeHtml(i18n.pick(cat.name))}</h3>
-        <ul class="stock__sectionlist">${rows.map(stockRow).join('')}</ul>
+      return `<section class="menu__section">
+        <h3 class="menu__sectionname">${escapeHtml(i18n.pick(cat.name))}</h3>
+        <ul class="menu__sectionlist">${rows.map(menuRow).join('')}</ul>
       </section>`;
     })
     .join('');
 
-  $('stockList').innerHTML = sections
-    || `<p class="stock__none">${escapeHtml(i18n.t('staff.stockNone'))}</p>`;
-
-  refreshStockCount();
+  $('menuList').innerHTML = sections
+    || `<p class="menu__none">${escapeHtml(i18n.t('staff.stockNone'))}</p>`;
+  refreshMenuCount();
 }
 
-function stockRow(item) {
+function stockHaystack(item) {
+  const { i18n } = state;
+  return `${Object.values(item.name ?? {}).join(' ')} ${String(item.price)} ${state.config.currency?.symbol ?? ''}`.toLowerCase();
+}
+
+function menuRow(item) {
   const { i18n } = state;
   const alt = i18n.secondaryOf(item.name);
-  // The row names the dish and the switch names its action, so with a full panel
-  // on screen the accessible name has to say which dish it belongs to.
+  const sold = !!item.soldOut;
   const label = i18n.t('staff.soldOutItem').replace('{name}', i18n.pick(item.name));
-  return `<li class="stock__row" data-item="${item.id}" data-sold="${item.soldOut}">
-    <span class="stock__rowname">
+  const photo = item.image_url
+    ? `<figure class="menu__photo"><img src="${escapeHtml(item.image_url)}" alt="" loading="lazy" decoding="async"
+       onerror="this.closest('.menu__photo').remove()"></figure>`
+    : '';
+  return `<li class="menu__row ${sold ? 'menu__row--sold' : ''}" data-item="${item.id}" data-sold="${sold}">
+    ${photo}
+    <span class="menu__rowname">
       ${escapeHtml(i18n.pick(item.name))}
-      ${alt ? `<span class="stock__rowalt" lang="${escapeHtml(i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''}
+      ${alt ? `<span class="menu__rowalt" lang="${escapeHtml(i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''}
     </span>
-    <button class="sw stock__sw" type="button" data-soldout="${item.id}"
-      aria-pressed="${item.soldOut}" aria-label="${escapeHtml(label)}">
+    <button class="sw menu__sw" type="button" data-soldout="${item.id}"
+      aria-pressed="${sold}" aria-label="${escapeHtml(label)}">
       <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
     </button>
+    ${sold ? `<span class="menu__sold">${escapeHtml(i18n.t('staff.soldOut'))}</span>` : ''}
   </li>`;
 }
 
-/**
- * Mark one dish sold out, or back in.
- *
- * The row is updated from the server's answer and nothing else, so the switch
- * can never end up pressed while the kitchen is still serving the dish. The
- * request is per dish: there is no bulk "sold out everything in this section",
- * because a switch that takes 20 taps to undo is one nobody will undo.
- */
+async function openMenu() {
+  state.stockOpen = true;
+  paintStock();
+  try {
+    const body = await apiJson('/api/menu/stock');
+    state.menu = { categories: body.categories, items: body.items };
+  } catch (err) {
+    if (!state.menu) {
+      toast(err.message, 'bad');
+      return;
+    }
+  }
+  renderMenuList();
+  loadSettings();
+}
+
 async function markSoldOut(id, on) {
-  const row = document.querySelector(`.stock__row[data-item="${CSS.escape(String(id))}"]`);
+  const row = document.querySelector(`.menu__row[data-item="${CSS.escape(String(id))}"]`);
   const btn = row?.querySelector('[data-soldout]');
   if (btn) btn.disabled = true;
   try {
-    const result = await api(`/api/menu/items/${encodeURIComponent(id)}/sold-out`, {
+    const result = await apiJson(`/api/menu/items/${encodeURIComponent(id)}/sold-out`, {
       method: 'POST',
       body: JSON.stringify({ soldOut: on })
     });
@@ -781,10 +784,17 @@ async function markSoldOut(id, on) {
     }
     if (row) {
       row.dataset.sold = String(result.sold_out);
+      row.classList.toggle('menu__row--sold', result.sold_out);
+      const pill = row.querySelector('.menu__sold');
+      if (result.sold_out && !pill) {
+        row.insertAdjacentHTML('beforeend', `<span class="menu__sold">${escapeHtml(state.i18n.t('staff.soldOut'))}</span>`);
+      } else if (!result.sold_out && pill) {
+        pill.remove();
+      }
       btn?.setAttribute('aria-pressed', String(result.sold_out));
     }
     if (btn) btn.disabled = false;
-    refreshStockCount();
+    refreshMenuCount();
   } catch (err) {
     if (btn) {
       btn.disabled = false;
@@ -794,62 +804,264 @@ async function markSoldOut(id, on) {
   }
 }
 
-/** The count line, recomputed from the list rather than by hand, so the number
- *  under the search box is never a number someone typed. */
-function refreshStockCount() {
+function refreshMenuCount() {
   const { i18n } = state;
   const menu = state.menu;
   if (!menu) return;
   const query = state.stockQuery.trim().toLowerCase();
   const shown = menu.items.filter((i) => !query || stockHaystack(i).includes(query)).length;
   const sold = menu.items.filter((i) => i.soldOut).length;
-  $('stockCount').textContent = i18n
+  $('menuCount').textContent = i18n
     .t('staff.stockCount')
     .replace('{shown}', String(shown))
     .replace('{total}', String(menu.items.length))
     .concat(sold ? `, ${i18n.t('staff.stockSold').replace('{count}', String(sold))}` : '');
 }
 
-/* -------------------------------------------------------------- the chime */
-/*
- * Synthesised, not loaded: two sine notes a fifth apart, each with a soft attack
- * and a long tail, so it is a chime and not a beep. There is no audio file to
- * fetch, which keeps the board's "nothing leaves this server" promise on a page
- * that has never had it tested.
- *
- * Browsers refuse to make a sound until the page has been touched, so the
- * AudioContext is created and resumed inside the tap on the switch - the gesture
- * itself is the permission, and that is why the switch plays one chime when it
- * is turned on.
- */
-let audio = null;
+/* ------------------------------------------------------------------ history */
 
+/*
+ * History membership is by event (delivered_at IS NOT NULL), exactly as on the
+ * standalone /staff/history page. The API carries no status filter, so the
+ * All / Delivered toggle below is applied client-side over what the endpoint
+ * returns. Cancelled is deliberately not added yet.
+ */
+function renderHistoryPanel() {
+  const { i18n } = state;
+  $('historyTitle').textContent = i18n.t('staff.historyTitle');
+  $('hDateLabel').textContent = i18n.t('staff.historyFilterDate');
+  $('hRefLabel').textContent = i18n.t('staff.historyFilterRef');
+  $('hPlaceLabel').textContent = i18n.t('staff.historyFilterPlace');
+  $('hClearBtn').textContent = i18n.t('staff.historyClear');
+  $('hFindBtn').textContent = i18n.t('staff.historySearch');
+  $('hEmpty').textContent = i18n.t('staff.historyEmpty');
+
+  const head = (id, key) => { $(id).textContent = i18n.t(key); };
+  head('hhRef', 'staff.historyFilterRef');
+  head('hhDate', 'staff.historyFilterDate');
+  head('hhCreated', 'staff.sinceSent');
+  head('hhDelivered', 'staff.deliveredAt');
+  head('hhTook', 'staff.fulfilment');
+  head('hhPlace', 'staff.historyFilterPlace');
+  head('hhItems', 'guest.items');
+  head('hhStatus', 'staff.delivered');
+
+  const filter = $('historyStatusFilter');
+  filter.innerHTML = '';
+  for (const [key, label, value] of [
+    ['staff.historyFilterAll', i18n.t('staff.historyFilterAll'), 'all'],
+    ['staff.historyFilterDelivered', i18n.t('staff.historyFilterDelivered'), 'delivered']
+  ]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = escapeHtml(label);
+    b.setAttribute('aria-pressed', String(state.historyFilter === value));
+    b.dataset.filter = value;
+    b.addEventListener('click', () => {
+      state.historyFilter = value;
+      renderHistoryPanel();
+      loadHistory();
+    });
+    filter.append(b);
+  }
+  renderHistoryRows();
+}
+
+function historyParams() {
+  const p = new URLSearchParams();
+  const date = $('hDate').value;
+  const ref = $('hRef').value.trim();
+  const place = $('hPlace').value.trim();
+  if (date) p.set('date', date);
+  if (ref) p.set('ref', ref);
+  if (place) p.set('place', place);
+  p.set('limit', '100');
+  return p;
+}
+
+async function loadHistory() {
+  try {
+    const { orders } = await apiJson(`/api/history?${historyParams()}`);
+    state.historyOrders = orders;
+  } catch (err) {
+    if (err.status === 401) {
+      showLogin();
+      return;
+    }
+    state.historyOrders = [];
+  }
+  renderHistoryRows();
+}
+
+function historyPlaceLabel(order) {
+  const { i18n, config } = state;
+  const { tables = [], rooms = [] } = config?.locations ?? {};
+  const room = rooms.find((r) => String(r.id) === String(order.table_or_room));
+  const table = tables.find((t) => String(t.id) === String(order.table_or_room));
+  const loc = room ?? table;
+  const key = room ? 'guest.roomLabel' : 'guest.tableLabel';
+  return `${i18n.t(key)} ${loc?.number ?? order.table_or_room}`;
+}
+
+function renderHistoryRows() {
+  const { i18n } = state;
+  let orders = state.historyOrders;
+  if (state.historyFilter === 'delivered') orders = orders.filter((o) => !!o.delivered_at);
+
+  const body = $('hRows');
+  const summary = $('historySummary');
+
+  const delivered = orders.filter((o) => !!o.delivered_at);
+  const tooks = delivered.map((o) => fulfilment(o, i18n)).filter((t) => t !== null);
+  const average = tooks.length ? tooks.reduce((a, b) => a + b, 0) / tooks.length : null;
+
+  summary.hidden = false;
+  $('historySummary').innerHTML =
+    `<strong>${escapeHtml(delivered.length)}</strong> ${escapeHtml(i18n.t(delivered.length === 1 ? 'guest.item' : 'guest.items'))} ${escapeHtml(i18n.t('staff.summaryDelivered'))}  •  ` +
+    `<strong>${escapeHtml(average === null ? i18n.t('staff.notRecorded') : Math.round(average / 60000) + ' min')}</strong> ${escapeHtml(i18n.t('staff.summaryAverage'))}`;
+
+  $('hEmpty').hidden = orders.length > 0;
+  if (!orders.length) {
+    body.innerHTML = '';
+    $('hCount').textContent = '';
+    $('hMore').hidden = true;
+    return;
+  }
+
+  body.innerHTML = orders.map((o) => {
+    const took = fulfilment(o, i18n);
+    const tookCell = took === null
+      ? `<span class="hist__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`
+      : escapeHtml(took);
+    const deliveredCell = o.delivered_at
+      ? `<span class="hist__time">${escapeHtml(deliveredClock(o, i18n))}</span>`
+      : `<span class="hist__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`;
+    const statusKey = `staff.${o.status}`;
+    const waitCell = Number(o.wait_minutes) > 0
+      ? `<span class="hist__time">${escapeHtml(elapsed(o.created_at, i18n.code, o.wait_minutes * 60000))}</span>`
+      : `<span class="hist__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`;
+    const items = o.items
+      .map((l) => `<li><span class="hist__q">${l.quantity}</span><span>${escapeHtml(i18n.pick(l.name))}</span></li>`)
+      .join('');
+    const note = o.note
+      ? `<p class="hist__note"><b>${escapeHtml(i18n.t('staff.guestNote'))}:</b> ${escapeHtml(o.note)}</p>`
+      : '';
+
+    return `<tr class="hist__row">
+      <td data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}"><span class="hist__ref">${escapeHtml(o.id)}</span></td>
+      <td data-label="${escapeHtml(i18n.t('staff.historyFilterDate'))}">${escapeHtml(deliveredDate(o) || i18n.t('staff.notRecorded'))}</td>
+      <td data-label="${escapeHtml(i18n.t('staff.sinceSent'))}"><span class="hist__time">${escapeHtml(createdClock(o, i18n))}</span></td>
+      <td data-label="${escapeHtml(i18n.t('staff.deliveredAt'))}">${deliveredCell}</td>
+      <td data-label="${escapeHtml(i18n.t('staff.fulfilment'))}">${tookCell}</td>
+      <td data-label="${escapeHtml(i18n.t('staff.waiting'))}">${waitCell}</td>
+      <td data-label="${escapeHtml(i18n.t('staff.historyFilterPlace'))}">${escapeHtml(historyPlaceLabel(o))}</td>
+      <td data-label="${escapeHtml(i18n.t('guest.items'))}" class="hist__cellitems">
+        <ul class="hist__items">${items}</ul>
+        ${note}
+      </td>
+      <td data-label="${escapeHtml(i18n.t('staff.delivered'))}"><span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span></td>
+    </tr>`;
+  }).join('');
+
+  const shown = orders.length;
+  $('hCount').textContent = i18n
+    .t('staff.historyCount')
+    .replace('{shown}', String(shown))
+    .replace('{total}', String(shown));
+  const more = shown >= 100;
+  $('hMore').hidden = !more;
+  if (more) {
+    $('hMore').textContent = i18n
+      .t('staff.historyMore')
+      .replace('{shown}', String(shown))
+      .replace('{total}', `+100`);
+  }
+}
+
+/* ------------------------------------------------------------------ codes panel */
+
+/* The public address codes carry, the same validation the print sheet uses. */
+function codesBaseUrl(config) {
+  const raw = String(config?.qr?.baseUrl ?? '').trim();
+  if (!raw) return '';
+  let url;
+  try { url = new URL(raw); } catch { return ''; }
+  if (!/^https?:$/.test(url.protocol)) return '';
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const unusable = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+    host === '::1' || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  return unusable ? '' : url.origin;
+}
+
+async function renderCodesPanel() {
+  const { i18n, config } = state;
+  $('codesTitle').textContent = i18n.t('staff.qrCodes');
+  $('codesPrintBtn').textContent = i18n.t('staff.printButton');
+  $('codesWarn').hidden = true;
+
+  const base = codesBaseUrl(config);
+  const tables = config.locations?.tables ?? [];
+  const rooms = config.locations?.rooms ?? [];
+  $('codesBase').textContent = base || '';
+  $('codesCount').textContent = i18n
+    .t('staff.sheetCount')
+    .replace('{tables}', String(tables.length))
+    .replace('{rooms}', String(rooms.length));
+
+  if (!base) {
+    $('codesWarn').hidden = false;
+    $('codesWarn').textContent = i18n.t('staff.noBaseUrl');
+    $('codesGrid').innerHTML = '';
+    return;
+  }
+
+  const locations = [
+    ...tables.map((t) => ({ ...t, kind: 'table' })),
+    ...rooms.map((r) => ({ ...r, kind: 'room' }))
+  ];
+  $('codesGrid').innerHTML = locations.map((loc) => {
+    const target = `${base}/${loc.kind === 'room' ? 'room' : 't'}/${loc.id}`;
+    return `<figure class="codes__card">
+      <img class="codes__qr" src="/qr.svg?target=${escapeHtml(target)}&label=${escapeHtml(loc.label ?? loc.id)}" alt="" loading="lazy" decoding="async">
+      <figcaption class="codes__caption">
+        <span class="codes__name">${escapeHtml(loc.label)}</span>
+        <span class="codes__word">${escapeHtml(i18n.t(loc.kind === 'room' ? 'guest.roomLabel' : 'guest.tableLabel'))} ${escapeHtml(loc.number)}</span>
+      </figcaption>
+    </figure>`;
+  }).join('');
+}
+
+/* -------------------------------------------------------------- the chime */
+
+/*
+ * Synthesised, not loaded: three sine tones climbing a major chord, each with a
+ * soft attack and a tail, at full gain. No audio file to fetch.
+ */
 function unlockAudio() {
   try {
     const Ctor = window.AudioContext ?? window.webkitAudioContext;
     if (!Ctor) return null;
-    if (!audio) audio = new Ctor();
-    if (audio.state === 'suspended') audio.resume();
-    return audio;
+    if (!state.audio) state.audio = new Ctor();
+    if (state.audio.state === 'suspended') state.audio.resume();
+    return state.audio;
   } catch {
     return null;
   }
 }
 
 function chime(index = 0) {
-  const ctx = audio;
+  const ctx = state.audio;
   if (!ctx) return;
-  const at = ctx.currentTime + index * 0.26;
-  for (const [step, freq] of [784, 1046.5].entries()) {
+  const at = ctx.currentTime + index * 0.35;
+  for (const freq of [523.25, 784, 1046.5]) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.value = freq;
-    const t = at + step * 0.12;
-    // 0.0001 rather than 0: an exponential ramp cannot start from silence, and
-    // a hard start is a click.
+    const t = at;
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.08, t + 0.03);
+    gain.gain.exponentialRampToValueAtTime(1, t + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
     osc.connect(gain).connect(ctx.destination);
     osc.start(t);
@@ -857,53 +1069,103 @@ function chime(index = 0) {
   }
 }
 
+function soundBanner() {
+  const banner = $('soundBanner');
+  const note = $('soundBannerNote');
+  const enable = $('soundEnable');
+  if (!state.soundOn) {
+    banner.hidden = true;
+    return;
+  }
+  unlockAudio();
+  const unlocked = state.audio && state.audio.state !== 'suspended';
+  if (unlocked) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  note.textContent = state.i18n.t('staff.tapToEnableSound');
+  enable.textContent = state.i18n.t('staff.enableSound');
+}
+
+function startSoundLoop() {
+  if (state.soundTimer) return;
+  state.soundTimer = setInterval(() => {
+    if (!state.soundOn || state.tab !== 'orders') return;
+    if (!state.orders.some((o) => o.status === 'new')) return;
+    chime();
+    if (navigator.vibrate) navigator.vibrate([200]);
+  }, CHIME_REPEAT_MS);
+}
+
+function stopSoundLoop() {
+  if (state.soundTimer) {
+    clearInterval(state.soundTimer);
+    state.soundTimer = null;
+  }
+}
+
+/* Wake Lock: keep the screen awake while Orders is open and sound is on. */
+async function requestWakeLock() {
+  if (!state.soundOn || state.tab !== 'orders') return;
+  try {
+    if (!state.wakeLock) state.wakeLock = await navigator.wakeLock?.request('screen');
+  } catch { /* wake lock not supported or denied */ }
+}
+
+async function releaseWakeLock() {
+  try { await state.wakeLock?.release(); } catch { /* ignore */ }
+  state.wakeLock = null;
+}
+
+function updateWakeLock() {
+  if (state.soundOn && state.tab === 'orders') requestWakeLock();
+  else releaseWakeLock();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseWakeLock();
+  else updateWakeLock();
+});
+
+/* ------------------------------------------------------ profile & sign out */
+
+function openProfile() {
+  $('profileSheet').hidden = false;
+  $('profileBack').focus({ preventScroll: true });
+  paintSwitches();
+  soundBanner();
+}
+
+function closeProfile() {
+  $('profileSheet').hidden = true;
+  $('profileBtn').focus({ preventScroll: true });
+}
+
+async function doSignOut() {
+  await apiJson('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  location.reload();
+}
+
 /* ------------------------------------------------------ password reveal */
 
-/**
- * Show or hide the password.
- *
- * Changing an input's `type` is the whole trick, but it is not free: the value
- * survives, yet the caret and the scroll position do not reliably, and some
- * browsers drop focus. So the caret and scroll are captured first and put back,
- * and focus is restored only if the field had it - pressing the button moves
- * focus to the button, and a person who was mid-word in their password should
- * not have to start again.
- *
- * The button also re-hides on submit, so a password is never left on screen
- * after it has been sent. The verification itself is untouched: this changes how
- * the field looks, never what gets sent.
- */
 function setPasswordShown(shown, { refocus = false } = {}) {
   const input = $('password');
   const btn = $('passReveal');
-
   if (input.type === (shown ? 'text' : 'password')) return;
-
-  // Captured before the type changes, because selectionStart is read off a
-  // field whose type is about to be rewritten.
   const wasFocused = refocus || document.activeElement === input;
-  let start = 0;
-  let end = 0;
-  let scroll = 0;
+  let start = 0; let end = 0; let scroll = 0;
   try {
     start = input.selectionStart ?? 0;
     end = input.selectionEnd ?? 0;
     scroll = input.scrollLeft;
-  } catch {
-    /* Some engines refuse selection on a password field. Nothing to restore. */
-  }
-
+  } catch { /* */ }
   input.type = shown ? 'text' : 'password';
   btn.setAttribute('aria-pressed', String(shown));
   btn.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
-
   if (wasFocused) {
     input.focus({ preventScroll: true });
-    try {
-      input.setSelectionRange(start, end);
-    } catch {
-      /* still fine, just no caret to put back */
-    }
+    try { input.setSelectionRange(start, end); } catch { /* */ }
     input.scrollLeft = scroll;
   }
 }
@@ -911,11 +1173,11 @@ function setPasswordShown(shown, { refocus = false } = {}) {
 function wirePasswordReveal() {
   $('passReveal').addEventListener('click', (e) => {
     e.preventDefault();
-    // The click lands on the button, so pass refocus: hand the caret straight
-    // back to the field the person was typing in.
     setPasswordShown($('password').type !== 'text', { refocus: true });
   });
 }
+
+/* ---------------------------------------------------------------- wire */
 
 function wire() {
   $('loginForm').addEventListener('submit', async (e) => {
@@ -923,17 +1185,16 @@ function wire() {
     const err = $('loginError');
     err.hidden = true;
     $('loginBtn').disabled = true;
-    // Hidden again the moment it is sent, whether or not the sign-in works.
     setPasswordShown(false);
     try {
-      const { staff } = await api('/api/auth/login', {
+      const { staff } = await apiJson('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username: $('username').value, password: $('password').value })
       });
       $('password').value = '';
       state.first = true;
       state.known.clear();
-      enterBoard(staff);
+      enterApp(staff);
     } catch (ex) {
       err.textContent = ex.message;
       err.hidden = false;
@@ -944,11 +1205,6 @@ function wire() {
 
   wirePasswordReveal();
 
-  $('logoutBtn').addEventListener('click', async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    location.reload();
-  });
-
   document.addEventListener('click', (e) => {
     const fwd = e.target.closest('[data-next]');
     if (fwd) return move(fwd.dataset.id, fwd.dataset.next);
@@ -956,11 +1212,6 @@ function wire() {
     if (back) return move(back.dataset.id, back.dataset.back);
   });
 
-  /*
-   * One delegated handler for the whole stock panel, so the dish switches are
-   * wired once rather than once per dish, and a row that is rebuilt by the search
-   * box needs no re-binding.
-   */
   document.addEventListener('click', (e) => {
     const sw = e.target.closest('[data-soldout]');
     if (sw) {
@@ -970,56 +1221,93 @@ function wire() {
     }
   });
 
-  $('stockBtn').addEventListener('click', () => {
-    if (state.stockOpen) closeStock();
-    else openStock();
-  });
-  $('stockClose').addEventListener('click', closeStock);
+  /*
+   * Tab navigation: one panel at a time, deep-linkable as #orders #menu #history #codes.
+   */
+  for (const tab of TABS) {
+    $(`tab${tab[0].toUpperCase() + tab.slice(1)}`).addEventListener('click', () => selectTab(tab));
+  }
 
   $('pauseSw').addEventListener('click', () => {
     setSetting('orderingPaused', $('pauseSw').getAttribute('aria-pressed') !== 'true');
   });
-
-  /* The same action as the panel switch, reachable with the panel shut. Both
-     buttons go through setSetting, so both take the server's answer and both
-     end up showing what is true. */
   $('resumeBtn').addEventListener('click', () => {
     setSetting('orderingPaused', false);
   });
-
   $('chimeSw').addEventListener('click', () => {
     setSetting('chime', $('chimeSw').getAttribute('aria-pressed') !== 'true');
   });
 
-  $('stockSearch').addEventListener('input', (e) => {
-    state.stockQuery = e.target.value;
-    renderStock();
+  $('profileBtn').addEventListener('click', openProfile);
+  $('profileBack').addEventListener('click', closeProfile);
+  $('testSoundBtn').addEventListener('click', () => {
+    unlockAudio();
+    chime(0);
+    soundBanner();
+  });
+  $('signOutBtn').addEventListener('click', () => {
+    const d = $('signoutDialog');
+    if (typeof d.showModal === 'function') d.showModal();
+    else d.hidden = false;
+  });
+  $('signoutStay').addEventListener('click', () => {
+    const d = $('signoutDialog');
+    if (d.close) d.close(); else d.hidden = true;
+  });
+  $('signoutGo').addEventListener('click', doSignOut);
+
+  $('signoutDialog').addEventListener('click', (e) => {
+    if (e.target === $('signoutDialog') && $('signoutDialog').open) $('signoutDialog').close();
+  });
+
+  $('soundEnable').addEventListener('click', () => {
+    unlockAudio();
+    if (state.soundOn) chime(0);
+    soundBanner();
   });
 
   /*
-   * Audio needs a gesture, and the tap on the switch is not always the first one:
-   * a board can be opened on a device where the chime is already on - switched on
-   * by whoever signed in first, or restored from the venue's own state - and then
-   * that device would sit silent for the whole service because its switch was
-   * never pressed. So the first interaction anywhere on the page unlocks audio
-   * too, once, and only while the chime is actually wanted.
+   * Audio needs a gesture: the first interaction anywhere on the page unlocks
+   * it while sound is wanted, so a board where the chime is already on is not
+   * silent for the whole service.
    */
   const unlockOnce = () => {
-    if (state.settings.chime) unlockAudio();
-    window.removeEventListener('pointerdown', unlockOnce);
-    window.removeEventListener('keydown', unlockOnce);
+    if (state.soundOn) { unlockAudio(); soundBanner(); }
   };
   window.addEventListener('pointerdown', unlockOnce, { once: false });
   window.addEventListener('keydown', unlockOnce, { once: false });
 
-  /*
-   * Escape closes the panel, and only the panel. While it is open the member of
-   * staff is working, not navigating, so the key is bound here rather than
-   * globally - the guest app binds it for its own sheet and neither should be
-   * listening when the other is showing.
-   */
+  $('menuSearch').addEventListener('input', (e) => {
+    state.stockQuery = e.target.value;
+    renderMenuList();
+  });
+
+  $('offlineRetry').addEventListener('click', refresh);
+
+  /* History filters. */
+  $('historyFilters').addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadHistory();
+  });
+  $('hClearBtn').addEventListener('click', () => {
+    $('hDate').value = '';
+    $('hRef').value = '';
+    $('hPlace').value = '';
+    loadHistory();
+  });
+  $('hFindBtn').addEventListener('click', loadHistory);
+
+  /* Codes panel prints the sheet the member of staff is looking at. */
+  $('codesPrintBtn').addEventListener('click', () => {
+    window.print();
+  });
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.stockOpen) closeStock();
+    if (e.key === 'Escape') {
+      if (!$('profileSheet').hidden) closeProfile();
+      const d = $('signoutDialog');
+      if (!d.hidden && d.close) d.close();
+    }
   });
 }
 

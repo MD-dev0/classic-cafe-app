@@ -9,17 +9,16 @@
 <link rel="stylesheet" href="/assets/css/theme.css">
 <link rel="stylesheet" href="/assets/css/base.css">
 <link rel="stylesheet" href="/assets/css/staff.css">
+<link rel="stylesheet" href="/assets/css/history.css">
+<link rel="stylesheet" href="/assets/css/print.css">
 <style>
 /*
-  Phone header: the language switcher is a control for the page, not a fifth
-  destination. staff.css stretches it across the whole navigation row
-  (flex: 1 1 100%), which leaves a wide empty bordered plate to the left of
-  EN | አማ on a narrow screen. Keep the control at its own width, push it to
-  the right edge, and break after it so the destinations start a fresh row.
+  Phone header: the profile button opens the sheet; it is a control for the
+  account, not a fifth destination, so it keeps its own width and the
+  navigation row starts a fresh line after it.
 */
 @media (max-width: 719px) {
-  .shead__actions .langbar { flex: 0 0 auto; margin-left: auto; }
-  .shead__break { flex-basis: 100%; height: 0; }
+  .shead__actions .profile { flex: 0 0 auto; margin-left: auto; }
 }
 </style>
 </head>
@@ -44,10 +43,6 @@
       <div class="login__control login__control--reveal">
         <input type="password" id="password" name="password" autocomplete="current-password"
                autocapitalize="off" autocorrect="off" spellcheck="false" required>
-        <!--
-          type="button" so it can never submit the form. The icon shows the state,
-          not the action: a slashed eye means the password is hidden.
-        -->
         <button class="login__reveal" type="button" id="passReveal" aria-label="Show password" aria-pressed="false">
           <svg class="login__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
                stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
@@ -67,16 +62,12 @@
   </form>
 </section>
 
-<!-- ============================== board ============================== -->
-<div id="board" class="board" hidden>
+<!-- ============================== app shell ============================== -->
+<div id="app" hidden>
+
   <header class="shead">
     <div class="shead__id">
       <span class="shead__mark" id="sheadMark"></span>
-      <!--
-        The class is a layout hook, nothing more: the phone header lets this box
-        shrink and wrap (a long venue name must never be clipped), and it needs a
-        name to hang min-width:0 off rather than an anonymous child selector.
-      -->
       <div class="shead__names">
         <p class="shead__venue" id="sheadVenue"></p>
         <p class="shead__title" id="sheadTitle"></p>
@@ -86,26 +77,7 @@
       <p class="shead__clock" id="clock"></p>
       <p class="shead__who" id="sheadWho"></p>
       <nav class="shead__actions" aria-label="Service">
-        <div class="langbar langbar--dark" id="langbar" role="group" aria-label="Language"></div>
-        <!-- A zero-height flex item that forces the navigation onto its own row. -->
-        <span class="shead__break" aria-hidden="true"></span>
-        <!--
-          The label and the sold-out tally are separate elements on purpose: the
-          label is rewritten on every language change, and a textContent write
-          would take the tally with it.
-        -->
-        <button class="navlink" type="button" id="stockBtn" aria-expanded="false" aria-controls="stock">
-          <span id="stockBtnLabel"></span><span class="shead__badge" id="stockBadge" hidden></span>
-        </button>
-        <a class="navlink" href="/print" target="_blank" rel="noopener" id="printLink"></a>
-        <!--
-          Order History is a real page with its own URL rather than another panel,
-          because it is a different job - reading back over a service - and a page
-          can be reloaded, linked and bookmarked where a panel cannot. aria-current
-          marks it as the open page for assistive tech; the styling matches it.
-        -->
-        <a class="navlink" href="/staff/history" id="historyLink"></a>
-        <button class="navlink navlink--out" type="button" id="logoutBtn"></button>
+        <button class="navlink profile" type="button" id="profileBtn"></button>
       </nav>
     </div>
   </header>
@@ -123,70 +95,174 @@
     </button>
   </div>
 
-  <nav class="tabs" id="tabs" aria-label="Order status"></nav>
+  <!--
+    The four sections of the staff app: Orders, Menu, History, Codes.
+    Bottom tab bar on phones, top bar on wide screens. Only one panel is ever
+    visible - the board never sits under the menu panel or vice versa.
+  -->
+  <nav class="apptabs" id="apptabs" aria-label="Sections">
+    <button class="apptab" type="button" data-tab="orders" id="tabOrders"></button>
+    <button class="apptab" type="button" data-tab="menu" id="tabMenu"></button>
+    <button class="apptab" type="button" data-tab="history" id="tabHistory"></button>
+    <button class="apptab" type="button" data-tab="codes" id="tabCodes"></button>
+  </nav>
 
   <!--
-    All / Tables / Rooms. With ten of each on file the board needs to be
-    narrowable to the one part of the venue a waiter is working. The labels are
-    built from config, so a venue that calls them something else gets its own
-    words rather than an English filter on an Amharic board.
+    The server cannot be reached. Shown after two failed polls, with the time
+    of the last successful update, until a poll succeeds again.
   -->
-  <nav class="placebar" id="placebar" hidden></nav>
+  <div class="offlinebar" id="offlinebar" role="status" hidden>
+    <p class="offlinebar__note" id="offlineNote"></p>
+    <button class="offlinebar__retry" type="button" id="offlineRetry"></button>
+  </div>
 
   <!--
-    What the kitchen has, and the two switches that apply to the whole venue.
-
-    A fourth view rather than more chrome on the board: a waiter needs the lanes
-    and nothing else while they are carrying plates, and 161 dish rows sitting
-    above three order lanes would be the thing they scroll past.
-
-    Built once, when it is opened. The board polls every four seconds, and a poll
-    that redrew this panel would take a half-pressed switch back out from under a
-    thumb, so nothing on the four-second timer touches it.
+    Tap to enable sound. Shown while new-order sound is on and the audio
+    context has not been unlocked by a gesture yet.
   -->
-  <section class="stock" id="stock" hidden aria-labelledby="stockTitle">
-    <header class="stock__head">
-      <h2 class="stock__title" id="stockTitle"></h2>
-      <button class="stock__close" type="button" id="stockClose"></button>
+  <div class="soundbanner" id="soundBanner" hidden role="status" aria-live="polite">
+    <p id="soundBannerNote"></p>
+    <button type="button" id="soundEnable"></button>
+  </div>
+
+  <!-- ============================== orders ============================== -->
+  <section class="panel" id="panel-orders">
+    <nav class="tabs" id="tabs" aria-label="Order status"></nav>
+    <nav class="placebar" id="placebar" hidden></nav>
+    <main class="lanes" id="lanes"></main>
+    <section class="served" id="served" hidden>
+      <h2 class="served__title" id="servedTitle"></h2>
+      <ul class="served__list" id="servedList"></ul>
+    </section>
+  </section>
+
+  <!-- ============================== menu (availability) ============================== -->
+  <section class="panel" id="panel-menu" hidden aria-labelledby="menuTitle">
+    <header class="panel__head">
+      <h2 class="panel__title" id="menuTitle"></h2>
     </header>
-
-    <!--
-      A switch is a real button with aria-pressed, never a checkbox: the two
-      master controls are actions on the venue right now, and aria-pressed is
-      what a screen reader announces as the state of the thing being controlled.
-      Both are 44px tall, both take a visible focus ring, and the track is a flat
-      plate in the brand's own colours. The knob slides on --toggle, which the
-      stylesheet collapses to nothing under prefers-reduced-motion.
-    -->
-    <div class="stock__switches">
+    <p class="panel__note" id="pauseExplanation"></p>
+    <div class="panel__switch">
       <button class="sw" type="button" id="pauseSw" aria-pressed="false">
         <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
         <span class="sw__label" id="pauseSwLabel"></span>
       </button>
-      <button class="sw" type="button" id="chimeSw" aria-pressed="false">
-        <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
-        <span class="sw__label" id="chimeSwLabel"></span>
-      </button>
     </div>
-    <p class="stock__note" id="stockNote"></p>
-
-    <div class="stock__find">
-      <label class="visually-hidden" for="stockSearch" id="stockSearchLabel"></label>
-      <input type="search" id="stockSearch" autocomplete="off" autocapitalize="none"
+    <div class="panel__find">
+      <label class="visually-hidden" for="menuSearch" id="menuSearchLabel"></label>
+      <input type="search" id="menuSearch" autocomplete="off" autocapitalize="none"
              spellcheck="false" enterkeyhint="search">
     </div>
-    <p class="stock__count" id="stockCount" aria-live="polite"></p>
-
-    <div class="stock__list" id="stockList"></div>
+    <p class="panel__count" id="menuCount" aria-live="polite"></p>
+    <div class="panel__list" id="menuList"></div>
   </section>
 
-  <main class="lanes" id="lanes"></main>
-
-  <section class="served" id="served" hidden>
-    <h2 class="served__title" id="servedTitle"></h2>
-    <ul class="served__list" id="servedList"></ul>
+  <!-- ============================== history ============================== -->
+  <section class="panel hist" id="panel-history" hidden>
+    <header class="panel__head">
+      <h2 class="panel__title" id="historyTitle"></h2>
+    </header>
+    <div class="panel__summary" id="historySummary" hidden></div>
+    <form class="hist__filters" id="historyFilters">
+      <div class="hist__field">
+        <label class="hist__label" for="hDate" id="hDateLabel"></label>
+        <input type="date" id="hDate" autocomplete="off">
+      </div>
+      <div class="hist__field">
+        <label class="hist__label" for="hRef" id="hRefLabel"></label>
+        <input type="search" id="hRef" autocomplete="off" autocapitalize="none"
+               autocorrect="off" spellcheck="false">
+      </div>
+      <div class="hist__field">
+        <label class="hist__label" for="hPlace" id="hPlaceLabel"></label>
+        <input type="search" id="hPlace" autocomplete="off" autocapitalize="none"
+               autocorrect="off" spellcheck="false">
+      </div>
+      <div class="hist__statusfilter" id="historyStatusFilter" role="group" aria-label="Status filter"></div>
+      <div class="hist__filteractions">
+        <button class="plate" type="button" id="hClearBtn"></button>
+        <button class="plate plate--brass" type="button" id="hFindBtn"></button>
+      </div>
+    </form>
+    <p class="hist__count" id="hCount" aria-live="polite"></p>
+    <p class="hist__more" id="hMore" hidden></p>
+    <div class="hist__tablewrap">
+      <table class="hist__table">
+        <thead>
+          <tr>
+            <th scope="col" id="hhRef"></th>
+            <th scope="col" id="hhDate"></th>
+            <th scope="col" id="hhCreated"></th>
+            <th scope="col" id="hhDelivered"></th>
+            <th scope="col" id="hhTook"></th>
+            <th scope="col" id="hhPlace"></th>
+            <th scope="col" id="hhItems"></th>
+            <th scope="col" id="hhStatus"></th>
+          </tr>
+        </thead>
+        <tbody id="hRows"></tbody>
+      </table>
+    </div>
+    <p class="hist__empty" id="hEmpty" hidden></p>
   </section>
+
+  <!-- ============================== codes (QR sheet) ============================== -->
+  <section class="panel" id="panel-codes" hidden aria-labelledby="codesTitle">
+    <header class="panel__head">
+      <h2 class="panel__title" id="codesTitle"></h2>
+      <p class="panel__note" id="codesBase"></p>
+      <p class="panel__count" id="codesCount"></p>
+      <button class="plate plate--brass plate--block" type="button" id="codesPrintBtn"></button>
+    </header>
+    <p class="panel__warn" id="codesWarn" hidden></p>
+    <div class="codes__grid" id="codesGrid"></div>
+  </section>
+
 </div>
+
+<!-- ============================== profile sheet ============================== -->
+<div class="sheet" id="profileSheet" hidden aria-modal="true" role="dialog" aria-labelledby="profileTitle">
+  <div class="sheet__inner">
+    <header class="sheet__head">
+      <button class="sheet__back" type="button" id="profileBack">
+        <svg class="sheet__backmark" viewBox="0 0 24 24" width="15" height="15" fill="none"
+             stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false">
+          <path d="M14.5 5 8 12l6.5 7"></path>
+        </svg>
+        <span class="visually-hidden" id="profileBackLabel"></span>
+      </button>
+      <h2 id="profileTitle"></h2>
+    </header>
+    <div class="profile__body">
+      <p class="profile__name" id="profileName"></p>
+      <p class="profile__role" id="profileRole"></p>
+      <div class="profile__group">
+        <p class="profile__grouplabel" id="profileLanguageLabel"></p>
+        <div class="langbar langbar--dark" id="profileLangbar" role="group" aria-label="Language"></div>
+      </div>
+      <div class="profile__group">
+        <button class="sw" type="button" id="chimeSw" aria-pressed="false">
+          <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+          <span class="sw__label" id="chimeSwLabel"></span>
+        </button>
+        <button class="plate" type="button" id="testSoundBtn"></button>
+      </div>
+      <div class="profile__group">
+        <button class="plate plate--block plate--quiet" type="button" id="signOutBtn"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== sign out confirm ============================== -->
+<dialog id="signoutDialog">
+  <p id="signoutText"></p>
+  <div class="signout__foot">
+    <button class="plate plate--quiet" type="button" id="signoutStay"></button>
+    <button class="plate plate--brass" type="button" id="signoutGo"></button>
+  </div>
+</dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 

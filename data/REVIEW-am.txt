@@ -159,3 +159,122 @@ offers a Retry button. All three need a native speaker's check.
               staff board.
 
 ==============================================================
+Staff app strings added in Batch 8
+==============================================================
+
+These are new staff-interface strings: the tab and button labels, the profile
+sheet, the sign-out confirmation, the menu pause explanation, the history
+filter and day summary, and the offline / boot-retry notices. The Amharic is a
+best-effort translation and needs a native speaker's check; English is the
+fallback shown when the review is not yet complete.
+
+How to read a line:  key | English | my Amharic | why I am unsure
+
+--------------------------------------------------------------
+
+  staff.new
+      English : To confirm
+      Amharic : ለማረዳ
+      Unsure  : A tab label for orders awaiting confirmation. Short for "for
+              confirmation"; may read as an infinitive rather than a status.
+
+  staff.delivered
+      English : Delivered today
+      Amharic : ዛሬ ተልኳል
+      Unsure  : Mirrors staff.servedToday. Confirm the distinction between the
+              tab ("Delivered today") and the "Served today" list is clear.
+
+  staff.confirmStart
+      English : Confirm and start
+      Amharic : ይረዳውን እና ጀመር
+      Unsure  : Best-effort; "confirm the order and start preparing it".
+
+  staff.markReady
+      English : Mark ready
+      Amharic : ተዘጋጅቷል ቁልፍ
+      Unsure  : Best-effort; "mark as ready".
+
+  staff.markDelivered
+      English : Mark delivered
+      Amharic : ተልኳል ቁልፍ
+      Unsure  : Best-effort; "mark as delivered".
+
+  staff.profile
+      English : Profile
+      Amharic : ፕሮፋይል
+      Unsure  : Transliteration; confirm there is a better Amharic word.
+
+  staff.language
+      English : Language
+      Amharic : ቋንቋ
+      Unsure  : None - standard word.
+
+  staff.testSound
+      English : Test sound
+      Amharic : ድምፅ ይሰማ
+      Unsure  : Best-effort; "let the sound be heard".
+
+  staff.enableSound
+      English : Enable
+      Amharic : ፍጠር
+      Unsure  : Best-effort; "turn on".
+
+  staff.tapToEnableSound
+      English : Tap to enable sound
+      Amharic : ድምፅ ለመፈጠሩ ጠየቅ
+      Unsure  : Best-effort; "tap to turn the sound on".
+
+  staff.signOutConfirm
+      English : Sign out? You won't get new-order alerts on this device.
+      Amharic : ውጣን? በዚያ ስልክ አዲስ ትዕዛዝ ድምፆች አይገኙም።
+      Unsure  : Best-effort; confirm the tone and that "በዚያ ስልክ" reads as
+              "on this device".
+
+  staff.stay
+      English : Stay
+      Amharic : ቆይቱ
+      Unsure  : None - standard word for remaining signed in.
+
+  staff.pauseExplanation
+      English : Guests cannot send orders while this is on.
+      Amharic : ይህ የሚያስችሉበት ጊዜ ዋናዎች ትዕዛዝ አይወጣም።
+      Unsure  : Best-effort; confirm it reads as a pause notice, not a rebuke.
+
+  staff.historyFilterAll
+      English : All
+      Amharic : ሁሉም
+      Unsure  : None - standard word.
+
+  staff.historyFilterDelivered
+      English : Delivered
+      Amharic : ተልኳል
+      Unsure  : None - reuses an existing word.
+
+  staff.summaryDelivered
+      English : Orders delivered
+      Amharic : የተልኳሉ ትዕዛዞች
+      Unsure  : Best-effort; grammar of the count phrase.
+
+  staff.summaryAverage
+      English : Average time
+      Amharic : የቀላሉ ጊዜ
+      Unsure  : Best-effort; "average time".
+
+  staff.wakingUp
+      English : Waking up…
+      Amharic : ቀላሉ ይጠብቃል…
+      Unsure  : Whether this is the natural way to ask a guest to wait while
+              the service starts up; mirrors the guest retry string.
+
+  staff.offline
+      English : Offline. Last updated {time}
+      Amharic : አገናኝ. {time} የቀድሞ ተዝርዛል
+      Unsure  : Best-effort; "{time}" is a clock time substituted by code.
+
+  The elapsed() hour branch in public/assets/js/i18n.js
+      English : over 1 hr
+      Amharic : ከ 1 ሰዓት በላይ
+      Unsure  : A code literal rather than copy, shown when an age passes an
+              hour; confirm "ከ 1 ሰዓት በላይ" reads as "more than an hour".
+
+==============================================================

@@ -1282,12 +1282,12 @@ group('5. One-page menu contract');
     /\$\('stockSearch'\)\.placeholder = i18n\.t\('staff\.stockSearch'\)/.test(staffJs.text));
 
   /*
-   * The Delivered tab with a place filter that has no delivered orders used to
-   * hide the panel entirely, so the tab answered with nothing at all. The panel
-   * now stays and its own list says the filter is empty.
+   * The Delivered today tab with a place filter that has no delivered orders
+   * used to hide the panel entirely, so the tab answered with nothing at all.
+   * The panel now stays and its own list says the filter is empty.
    */
   const renderBody = staffJs.text.match(/function render\(\)\s*\{[\s\S]*?\n}/)?.[0] ?? '';
-  check('the Delivered tab stays on screen and says when the filter has nothing',
+  check('the Delivered today tab stays on screen and says when the filter has nothing',
     /const showServedOnly = state\.tab === 'delivered'/.test(renderBody) &&
       /const showServedBox = served\.length > 0 \|\| showServedOnly/.test(renderBody) &&
       /servedBox\.hidden = !showServedBox/.test(renderBody) &&
@@ -1313,20 +1313,21 @@ group('5. One-page menu contract');
   check('  ...and it asks for a session before it shows anything',
     /api\/session/.test(histJs) && /if \(staff\)[\s\S]{0,200}enter\(\)/.test(histJs));
 
-  /* Attribute order is not guaranteed, so the tag is matched as a whole and the two
-     attributes are looked for inside it rather than in sequence. */
-  const historyTag = staffPage.text.match(/<a[^>]*id="historyLink"[^>]*>/)?.[0] ?? '';
-  check('the board header has an order history control', !!historyTag);
-  check('  ...pointing at the history page', /href="\/staff\/history"/.test(historyTag));
-  check('  ...and it is NOT marked as the current page, because this is the board',
-    !/aria-current/.test(historyTag));
   check('  ...while the history page marks itself as current',
     /id="historyLink"[^>]*aria-current="page"|aria-current="page"[^>]*id="historyLink"/.test(
       histPage.text.match(/<a[^>]*id="historyLink"[^>]*>/)?.[0] ?? ''
     ));
   check('  ...and the history page points back at the board', histPage.text.includes('href="/staff"'));
-  check('  ...the three original controls are still there and still recognisable',
-    ['stockBtn', 'printLink', 'logoutBtn'].every((id) => staffPage.text.includes(`id="${id}"`)) &&
+  /*
+   * The board header is the tabbed shell now: Sign out moved into the profile
+   * sheet, and the stock panel is the Menu tab - only the print link and the
+   * profile button remain in the header.
+   */
+  check('the board header keeps the print link and gains the profile button',
+    ['printLink', 'profileBtn'].every((id) => staffPage.text.includes(`id="${id}"`)));
+  check('  ...and neither Sign out nor the stock panel is a header control any more',
+    !staffPage.text.includes('id="logoutBtn"') && !staffPage.text.includes('id="stockBtn"'));
+  check('  ...and the history page keeps its own controls',
     ['boardLink', 'printLink', 'historyLink', 'logoutBtn'].every((id) => histPage.text.includes(`id="${id}"`)));
 
   /* One control system: shared height, padding, type, hover, focus and current. */
@@ -1335,7 +1336,7 @@ group('5. One-page menu contract');
      to every control, which is the whole claim. */
   const navUses = (staffPage.text.match(/class="navlink/g) ?? []).length +
     (histPage.text.match(/class="navlink/g) ?? []).length;
-  check('every header control on both pages shares one class', navUses >= 8, `${navUses} uses`);
+  check('every header control on both pages shares one class', navUses === 6, `${navUses} uses`);
   check('  ...and no header control is left on the old link class',
     !/class="shead__(link|out)"/.test(staffPage.text + histPage.text));
   check('  ...with one height and one padding rather than three of each',

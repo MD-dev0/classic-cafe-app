@@ -42,6 +42,9 @@ const state = {
   i18n: null,
   staff: null,
   orders: [],
+  historyFilter: 'all',   // 'all' or 'delivered' - client-side; the API exposes
+                          // delivered events (membership by event), and Cancelled
+                          // is deliberately not added yet.
   loading: false
 };
 
@@ -121,6 +124,12 @@ function paintChrome() {
   $('fPlaceLabel').textContent = i18n.t('staff.historyFilterPlace');
   $('clearBtn').textContent = i18n.t('staff.historyClear');
   $('empty').textContent = i18n.t('staff.historyEmpty');
+
+  $('histStatusLabel').textContent = i18n.t('staff.historyFilterStatus');
+  $('histStatusAll').textContent = i18n.t('staff.historyFilterAll');
+  $('histStatusDelivered').textContent = i18n.t('staff.historyFilterDelivered');
+  $('histStatusAll').setAttribute('aria-pressed', String(state.historyFilter === 'all'));
+  $('histStatusDelivered').setAttribute('aria-pressed', String(state.historyFilter === 'delivered'));
 
   const head = (id, key) => { $(id).textContent = i18n.t(key); };
   head('hRef', 'staff.historyFilterRef');
@@ -221,7 +230,8 @@ function placeLabel(order) {
 
 function renderRows() {
   const { i18n } = state;
-  const orders = state.orders;
+  let orders = state.orders;
+  if (state.historyFilter === 'delivered') orders = orders.filter((o) => !!o.delivered_at);
   const body = $('rows');
 
   $('empty').hidden = orders.length > 0;
@@ -318,6 +328,19 @@ function renderRows() {
       .replace('{shown}', String(shown))
       .replace('{total}', `+${PAGE_LIMIT}`);
   }
+
+  /* Day summary: orders delivered and their average fulfilment time. */
+  const delivered = orders.filter((o) => !!o.delivered_at);
+  const tooks = delivered.map((o) => fulfilment(o, i18n)).filter((t) => t !== null);
+  const average = tooks.length ? tooks.reduce((a, b) => a + b, 0) / tooks.length : null;
+  const noun = delivered.length === 1 ? i18n.t('guest.item') : i18n.t('guest.items');
+  const avgText = average === null
+    ? i18n.t('staff.notRecorded')
+    : Math.round(average / 60000) + ' min';
+  $('summary').hidden = false;
+  $('summary').textContent =
+    `${escapeHtml(delivered.length)} ${escapeHtml(noun)} ${escapeHtml(i18n.t('staff.summaryDelivered'))}  •  ` +
+    `<strong>${escapeHtml(avgText)}</strong> ${escapeHtml(i18n.t('staff.summaryAverage'))}`;
 }
 
 /* ------------------------------------------------------------------ wire */
@@ -362,6 +385,19 @@ function wire() {
     $('fDate').value = '';
     $('fRef').value = '';
     $('fPlace').value = '';
+    load();
+  });
+
+  $('histStatusAll').addEventListener('click', () => {
+    state.historyFilter = 'all';
+    $('histStatusAll').setAttribute('aria-pressed', 'true');
+    $('histStatusDelivered').setAttribute('aria-pressed', 'false');
+    load();
+  });
+  $('histStatusDelivered').addEventListener('click', () => {
+    state.historyFilter = 'delivered';
+    $('histStatusDelivered').setAttribute('aria-pressed', 'true');
+    $('histStatusAll').setAttribute('aria-pressed', 'false');
     load();
   });
 

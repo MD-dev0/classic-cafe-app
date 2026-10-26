@@ -147,10 +147,12 @@ export function elapsed(fromIso, lang = 'en', fixedMs = null) {
    */
   const ms = fixedMs ?? (Date.now() - new Date(fromIso).getTime());
   const mins = Math.max(0, Math.floor(ms / 60000));
-  if (lang === 'am') return mins < 60 ? `${mins} ደቂቃ` : `${Math.floor(mins / 60)} ሰዓት`;
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  return `${h} hr ${mins % 60}`;
+  if (mins < 60) {
+    if (lang === 'am') return `${mins} ደቂቃ`;
+    return `${mins} min`;
+  }
+  if (lang === 'am') return 'ከ 1 ሰዓት በላይ';
+  return 'over 1 hr';
 }
 
 /* ================================================================== timing */

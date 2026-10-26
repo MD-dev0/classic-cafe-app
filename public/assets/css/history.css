@@ -96,6 +96,25 @@
 
 .hist__filteractions { display: flex; align-items: flex-end; }
 
+/*
+ * The All / Delivered status toggle: quiet plates beside the other filters.
+ * It narrows the delivered record client-side - the API exposes delivered
+ * events (membership by event), and Cancelled is not yet a status.
+ */
+.hist__statusfilter {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin-top: 10px;
+}
+.hist__statusfilter .hist__label { margin-bottom: 0; }
+
+.hist__summary {
+  margin-top: 12px;
+  font-size: 0.8125rem;
+  color: var(--ink-mute);
+}
+
 /* ============================== counts ================================ */
 
 .hist__count,
