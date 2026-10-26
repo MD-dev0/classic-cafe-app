@@ -137,3 +137,25 @@ All three need a native speaker's check.
               kitchen, and that the sentence is not too long for a toast.
 
 ==============================================================
+Boot retry strings added in Batch 7
+==============================================================
+
+These are shown on the guest page while the server is waking up and has not yet
+answered /api/config or /api/menu. The page retries automatically and also
+offers a Retry button. All three need a native speaker's check.
+
+  retryWaking
+    English : Waking up, one moment…
+    Amharic : ይቅርታ፣ ቀላሉ በእርሱ ይጠብቁዋል…
+    Unsure  : Whether "ቀላሉ በእርሱ ይጠብቁዋል" is the natural way to ask a guest
+              to wait while the service starts up, and whether the ellipsis
+              reads well in Ethiopic.
+
+  retryButton
+    English : Retry
+    Amharic : ይሞክሩ
+    Unsure  : "ይሞክሩ" means "try again"; please confirm it is polite enough for a
+              button and that it is not confused with "resume ordering" on the
+              staff board.
+
+==============================================================

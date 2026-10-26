@@ -144,7 +144,7 @@ const routes = [
        * is for anyone calling the API directly.
        */
       const ip = clientIp(req);
-      if (orderLimiter.isLimited(ip)) {
+      if (demoMode() && orderLimiter.isLimited(ip)) {
         return json(res, 429, {
           error: 'too many orders from this address - please wait a few minutes',
           code: 'RATE_LIMITED'
@@ -193,7 +193,7 @@ const routes = [
       const openOrders = db
         .prepare("SELECT COUNT(*) AS n FROM ORDERS WHERE status IN ('new','preparing','ready')")
         .get().n;
-      if (openOrders >= OPEN_ORDER_LIMIT) {
+      if (demoMode() && openOrders >= OPEN_ORDER_LIMIT) {
         return json(res, 503, {
           error: 'the kitchen has a lot of open orders right now - please try again in a few minutes',
           code: 'TOO_MANY_OPEN'

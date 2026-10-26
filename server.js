@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { join, extname, normalize, sep } from 'node:path';
+import { join, extname, normalize } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { config, qrBaseUrl, qrBaseUrlSource, PUBLIC_DIR, ROOT } from './src/config.js';
 import { seed, checkpointWAL } from './src/db.js';
@@ -53,17 +53,52 @@ const TYPES = {
  */
 const QR_PATH = /^\/(t|room)\/([A-Za-z0-9_-]{1,12})\/?$/;
 
-async function serveStatic(res, path, { immutable = false } = {}) {
+/*
+ * A filename is versioned when a version token like "-v2" sits immediately
+ * before the extension, e.g. "whole-chicken-roasted-v2.webp". Only versioned
+ * files may be served immutable, because a guest's browser can then keep them
+ * forever knowing the URL itself changes when the content changes. Everything
+ * else - JS, CSS, unversioned fonts, HTML - is served with no-cache plus an
+ * ETag so it is revalidated on every visit and never goes stale after an update.
+ */
+function isVersionedFile(name) {
+  /*
+   * A filename is versioned when a version token like "-v2" sits immediately
+   * before the extension, e.g. "whole-chicken-roasted-v2.webp". Only versioned
+   * files may be served immutable, because the URL itself changes when the
+   * content changes, so a guest's browser can keep them forever.
+   */
+  return /v\d+\.\w+$/i.test(name);
+}
+
+function etagFor(info) {
+  return `"${String(info.size)}-${Number(info.mtimeMs)}"`;
+}
+
+async function serveStatic(res, req, path, { immutable = false } = {}) {
   const full = join(PUBLIC_DIR, path);
   try {
     const info = await stat(full);
     if (!info.isFile()) throw new Error('not a file');
     const body = await readFile(full);
-    res.writeHead(200, {
+    const etag = etagFor(info);
+    const headers = {
       'content-type': TYPES[extname(full).toLowerCase()] ?? 'application/octet-stream',
       'content-length': body.length,
-      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache'
-    });
+      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+      etag
+    };
+    /*
+     * no-cache means the browser must revalidate before using a stored copy. If
+     * the client's ETag still matches, the file is unchanged and a 304 tells the
+     * browser to keep its copy - no stale bytes are ever served.
+     */
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, headers);
     res.end(body);
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
@@ -100,7 +135,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === '/staff' || url.pathname === '/staff/') {
-    await serveStatic(res, 'staff.html');
+    await serveStatic(res, req, 'staff.html');
     return;
   }
   /*
@@ -111,11 +146,11 @@ const server = createServer(async (req, res) => {
    * the API where it belongs.
    */
   if (url.pathname === '/staff/history' || url.pathname === '/staff/history/') {
-    await serveStatic(res, 'history.html');
+    await serveStatic(res, req, 'history.html');
     return;
   }
   if (url.pathname === '/print' || url.pathname === '/print/') {
-    await serveStatic(res, 'print.html');
+    await serveStatic(res, req, 'print.html');
     return;
   }
   if (url.pathname === '/healthz') {
@@ -139,17 +174,37 @@ const server = createServer(async (req, res) => {
       return;
     }
     try {
+      const info = await stat(join(FONTS_DIR, name));
+      const etag = etagFor(info);
+      /*
+       * Fonts are not versioned filenames, so they are no-cache plus ETag rather
+       * than immutable. Only versioned files (photos like ...-v2.webp) may be
+       * immutable.
+       *
+       * The conditional request is checked before any response headers are
+       * sent: a matching ETag becomes a 304, and only a non-match commits to a
+       * 200. Writing the 200 headers first and then trying to overwrite them
+       * with a 304 throws ERR_HTTP_HEADERS_SENT, and the catch block's second
+       * writeHead would throw it again.
+       */
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { etag });
+        res.end();
+        return;
+      }
       const body = await readFile(join(FONTS_DIR, name));
       res.writeHead(200, {
         'content-type': TYPES[extname(name).toLowerCase()],
         'content-length': body.length,
-        'cache-control': 'public, max-age=31536000, immutable'
+        'cache-control': 'no-cache',
+        etag
       });
       res.end(body);
     } catch {
       // The files are optional. A 404 here makes the @font-face fail and the
       // browser falls through to the next family in the stack, so the page
       // renders correctly in the device font rather than breaking.
+      if (res.headersSent) return;
       res.writeHead(404, { 'content-type': 'text/plain' });
       res.end('Font not installed');
     }
@@ -158,12 +213,22 @@ const server = createServer(async (req, res) => {
 
   // Static assets, behind a path-traversal guard.
   const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
-  if (rel.startsWith('..') || rel.split(sep).includes('..')) {
+  const segments = rel.split(/[/\\]/);
+  if (segments.includes('..')) {
     res.writeHead(400, { 'content-type': 'text/plain' });
     res.end('Bad path');
     return;
   }
-  await serveStatic(res, rel === '' ? 'index.html' : rel, { immutable: rel.startsWith('assets/') });
+  /*
+   * The immutable decision must not depend on the path separator: on Windows
+   * normalize() turns '/' into '\', so 'assets/js/guest.js' becomes
+   * 'assets\js\guest.js' and 'assets/' no longer matches. Check the first
+   * segment separator-independently instead, and only versioned filenames may
+   * be immutable.
+   */
+  const firstSegment = segments[0] ?? '';
+  const immutable = firstSegment === 'assets' && isVersionedFile(rel);
+  await serveStatic(res, req, rel === '' ? 'index.html' : rel, { immutable });
 });
 
 /* --------------------------------------------------------------- boot */

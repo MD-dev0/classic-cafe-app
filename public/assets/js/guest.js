@@ -72,17 +72,98 @@ const state = {
 
 /* ------------------------------------------------------------------ boot */
 
-async function boot() {
-  let config;
-  try {
-    config = await api('/api/config');
-  } catch {
-    document.body.innerHTML =
-      '<p style="padding:40px;font-family:system-ui">The menu could not be loaded. Please ask your waiter.</p>';
-    return;
-  }
+const FETCH_TIMEOUT_MS = 10 * 1000;
+/*
+ * Backoff after a failed boot fetch: 2, 4, 8, 16, 30 seconds, then every 30
+ * seconds until the server answers. The Retry button short-circuits the wait.
+ */
+const RETRY_BACKOFF_S = [2, 4, 8, 16, 30];
+const RETRY_STEADY_S = 30;
 
-  state.config = config;
+/*
+ * Fetch one path with a hard 10 second timeout. A timeout aborts the request
+ * so a slow or dead server does not leave the boot hanging forever.
+ */
+async function fetchWithTimeout(path) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await api(path, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/*
+ * The boot overlay shown while the server is not reachable. It carries the
+ * "Waking up, one moment..." message and a Retry button that tries immediately
+ * instead of waiting for the backoff. The strings are logged for review in
+ * data/REVIEW-am.txt with an English fallback.
+ */
+let retryOverlay = null;
+let retryGate = null;
+
+function retryNow() {
+  const gate = retryGate;
+  if (gate) {
+    retryGate = null;
+    gate();
+  }
+}
+
+function hideRetryOverlay() {
+  if (retryOverlay) {
+    retryOverlay.remove();
+    retryOverlay = null;
+  }
+}
+
+function showRetryOverlay() {
+  if (retryOverlay) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'retry';
+  wrap.style = 'padding:40px 20px;text-align:center;font-family:system-ui';
+  wrap.innerHTML =
+    '<p id="retryMessage" style="margin:0 0 16px">Waking up, one moment…</p>' +
+    '<button type="button" id="retryBtn">Retry</button>';
+  wrap.querySelector('#retryBtn').addEventListener('click', retryNow);
+  document.body.appendChild(wrap);
+  retryOverlay = wrap;
+}
+
+/*
+ * Fetch `path`, retrying on failure with an expanding backoff that settles at
+ * every 30 seconds, and only returning when the server answers. A page reload
+ * is never required: once the fetch succeeds, booting continues straight on.
+ */
+async function fetchWithRetry(path) {
+  const backoff = [...RETRY_BACKOFF_S];
+  let attempt = 0;
+  for (;;) {
+    try {
+      const body = await fetchWithTimeout(path);
+      hideRetryOverlay();
+      return body;
+    } catch {
+      showRetryOverlay();
+      const delayMs = (attempt < backoff.length ? backoff[attempt] : RETRY_STEADY_S) * 1000;
+      attempt += 1;
+      await new Promise((resolve) => {
+        retryGate = resolve;
+        setTimeout(() => {
+          if (retryGate === resolve) {
+            retryGate = null;
+            resolve();
+          }
+        }, delayMs);
+      });
+    }
+  }
+}
+
+async function boot() {
+  state.config = await fetchWithRetry('/api/config');
+  const config = state.config;
   applyTheme(config);
   state.i18n = makeI18n(config);
   state.money = makeMoney(config);
@@ -101,11 +182,7 @@ async function boot() {
   renderChrome();
   paintChrome();
 
-  try {
-    state.menu = await api('/api/menu');
-  } catch {
-    return;
-  }
+  state.menu = await fetchWithRetry('/api/menu');
   state.catalogue = new Map(state.menu.items.map((i) => [i.id, i]));
 
   /*

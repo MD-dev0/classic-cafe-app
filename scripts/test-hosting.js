@@ -518,3 +518,143 @@ test('reset-demo backs up first, then clears only orders and order lines', async
   assert.equal(backupOrders, 2, 'the backup was taken before deletion');
   assert.equal(backupLines, 2);
 });
+
+test('assets are served with no-cache plus ETag, never immutable', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    for (const path of ['/assets/js/guest.js', '/assets/css/guest.css']) {
+      const res = await fetch(`http://127.0.0.1:${server.port}${path}`);
+      assert.equal(res.status, 200, `${path} is served`);
+      assert.equal(res.headers.get('cache-control'), 'no-cache', `${path} is no-cache`);
+      assert.ok(res.headers.get('etag'), `${path} sends an ETag`);
+      assert.ok(!/immutable/.test(res.headers.get('cache-control') ?? ''),
+        `${path} is not served immutable`);
+      const etag = res.headers.get('etag');
+      const again = await fetch(`http://127.0.0.1:${server.port}${path}`, {
+        headers: { 'if-none-match': etag }
+      });
+      assert.equal(again.status, 304, `${path} revalidates with 304`);
+    }
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('unversioned fonts are no-cache too; only versioned photos may be immutable', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    const font = await fetch(`http://127.0.0.1:${server.port}/fonts/karla-latin-variable.woff2`);
+    assert.equal(font.status, 200, 'a font is served');
+    assert.equal(font.headers.get('cache-control'), 'no-cache', 'an unversioned font is not immutable');
+
+    const photo = await fetch(`http://127.0.0.1:${server.port}/assets/photos/beef-burger-v1.webp`);
+    assert.equal(photo.status, 200, 'a versioned photo is served');
+    assert.equal(photo.headers.get('cache-control'), 'public, max-age=31536000, immutable',
+      'a versioned photo may be immutable');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('fonts answer conditional requests with 304 and never double-respond', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    const first = await fetch(`http://127.0.0.1:${server.port}/fonts/karla-latin-variable.woff2`);
+    assert.equal(first.status, 200, 'a font is served with 200');
+    assert.equal(first.headers.get('cache-control'), 'no-cache', 'an unversioned font is no-cache');
+    const etag = first.headers.get('etag');
+    assert.ok(etag, 'a font sends an ETag');
+    assert.ok((await first.arrayBuffer()).byteLength > 0, 'a font returns a body');
+
+    const again = await fetch(`http://127.0.0.1:${server.port}/fonts/karla-latin-variable.woff2`, {
+      headers: { 'if-none-match': etag }
+    });
+    assert.equal(again.status, 304, 'a matching If-None-Match returns 304');
+    assert.equal(again.headers.get('etag'), etag, 'the 304 carries the ETag');
+    assert.equal((await again.arrayBuffer()).byteLength, 0, 'a 304 has no response body');
+
+    const healthy = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+    assert.equal(healthy.status, 200, 'the server stays healthy after a conditional font request');
+
+    const notAllowed = await fetch(`http://127.0.0.1:${server.port}/fonts/OFL.txt`);
+    assert.equal(notAllowed.status, 404, 'a font not on the allow-list returns 404');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('the order limiter only runs when DEMO_MODE=1', async () => {
+  const live = await startServer({});
+  try {
+    const item = await firstOrderableItem(live.port);
+    for (let i = 1; i <= 6; i++) {
+      const result = await placeOrder(live.port, item.id);
+      assert.equal(result.status, 201, `order ${i} is accepted when not a demo`);
+    }
+  } finally {
+    await stopServer(live.child);
+  }
+
+  const demo = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    const item = await firstOrderableItem(demo.port);
+    for (let i = 1; i <= ORDER_LIMIT; i++) {
+      const result = await placeOrder(demo.port, item.id);
+      assert.equal(result.status, 201, `demo order ${i} is accepted`);
+    }
+    const refused = await placeOrder(demo.port, item.id);
+    assert.equal(refused.status, 429, 'the demo limiter refuses after the cap');
+    assert.equal(refused.body.code, 'RATE_LIMITED');
+  } finally {
+    await stopServer(demo.child);
+  }
+});
+
+test('ORDER_LIMIT_MAX and ORDER_LIMIT_WINDOW_MIN set the demo limits', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1', ORDER_LIMIT_MAX: '2' } });
+  try {
+    const item = await firstOrderableItem(server.port);
+    await placeOrder(server.port, item.id);
+    await placeOrder(server.port, item.id);
+    const refused = await placeOrder(server.port, item.id);
+    assert.equal(refused.status, 429, 'ORDER_LIMIT_MAX overrides the cap');
+    assert.equal(refused.body.code, 'RATE_LIMITED');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('the open-order ceiling only runs when DEMO_MODE=1', async () => {
+  const live = await startServer({});
+  try {
+    const item = await firstOrderableItem(live.port);
+    for (let i = 1; i <= 41; i++) {
+      const result = await placeOrder(live.port, item.id, `203.0.113.${i}`);
+      assert.equal(result.status, 201, `open order ${i} is accepted when not a demo`);
+    }
+  } finally {
+    await stopServer(live.child);
+  }
+});
+
+test('REVIEW-am.txt logs the new boot-retry strings with English fallback', () => {
+  const review = readFileSync(join(ROOT, 'data', 'REVIEW-am.txt'), 'utf8');
+  assert.match(review, /retryWaking/);
+  assert.match(review, /retryButton/);
+  assert.match(review, /Waking up, one moment…/);
+  assert.match(review, /Retry/);
+  assert.match(review, /Amharic/);
+});
+
+test('guest.js retries config and menu on failure with a timeout and backoff', () => {
+  const guest = readFileSync(join(ROOT, 'public', 'assets', 'js', 'guest.js'), 'utf8');
+  assert.match(guest, /FETCH_TIMEOUT_MS/, 'a 10 second timeout is configured');
+  assert.match(guest, /fetchWithTimeout/, 'boot fetches with a timeout');
+  assert.match(guest, /RETRY_BACKOFF_S/, 'a backoff schedule is defined');
+  assert.match(guest, /\[2, 4, 8, 16, 30\]/, 'the backoff is 2, 4, 8, 16, 30 seconds');
+  assert.match(guest, /RETRY_STEADY_S/, 'the backoff settles at every 30 seconds');
+  assert.match(guest, /fetchWithRetry\('\/api\/config'\)/, 'config is fetched with retry');
+  assert.match(guest, /fetchWithRetry\('\/api\/menu'\)/, 'menu is fetched with retry');
+  assert.match(guest, /Waking up, one moment…/, 'the waking message is shown');
+  assert.match(guest, /id="retryBtn"/, 'a Retry button is shown');
+});
