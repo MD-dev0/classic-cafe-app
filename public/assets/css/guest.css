@@ -312,6 +312,7 @@ body {
 
 .tools__search {
   position: relative;
+  margin-bottom: 12px;
 }
 
 /*
@@ -404,6 +405,7 @@ body {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  margin-bottom: 8px;
 }
 
 .rail {
@@ -551,6 +553,68 @@ body {
 
 .tools__all:hover { color: var(--ink); border-color: var(--line-strong); }
 .tools__all:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ========================== section tiles ========================== */
+
+/*
+ * One tile per section, under the search field and above the hero: 96x96
+ * rounded photographs in a horizontal scrolling row, each with the section
+ * name (English and Amharic) on a dark strip. A section without a photograph
+ * is a quiet tinted tile instead. Tapping a tile scrolls to that section.
+ * The compact chips stay in the sticky bar above; this is the picture
+ * shortcut beside them.
+ */
+.tiles {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-1) var(--gutter) var(--space-3);
+  max-width: var(--content-width);
+  margin-inline: auto;
+}
+.tiles::-webkit-scrollbar { display: none; }
+.tiles[hidden] { display: none; }
+
+.tile {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  border-radius: var(--card-radius);
+  overflow: hidden;
+  background: var(--chalk-deep);
+  position: relative;
+  cursor: pointer;
+}
+.tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.tile--tinted img { display: none; }
+
+.tile__strip {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 5px 7px;
+  background: color-mix(in srgb, var(--ink) 72%, transparent);
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.6875rem;
+  line-height: 1.25;
+  text-align: center;
+  overflow: hidden;
+}
+.tile__en { display: block; }
+.tile__am { display: block; font-size: 0.625rem; color: color-mix(in srgb, var(--paper) 78%, transparent); }
+
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile:active { background: var(--petrol-tint); }
 
 /* ============================== hero card =========================== */
 

@@ -7,7 +7,8 @@
       "name": {
         "en": "Ethiopian",
         "am": "ኢትዮጵያ"
-      }
+      },
+      "photo": "/assets/photos/shiro-v3.webp"
     },
     {
       "id": "pizza-pasta",
@@ -15,7 +16,8 @@
       "name": {
         "en": "Pizza & Pasta",
         "am": "ፓዝዛና ፓስታ"
-      }
+      },
+      "photo": "/assets/photos/margherita-pizza-v2.webp"
     },
     {
       "id": "burgers-wraps",
@@ -23,7 +25,8 @@
       "name": {
         "en": "Burgers & Wraps",
         "am": "በርገሮችና ሸዋርማ"
-      }
+      },
+      "photo": "/assets/photos/beef-burger-v2.webp"
     },
     {
       "id": "grill-fish",
@@ -31,7 +34,8 @@
       "name": {
         "en": "Grill & Fish",
         "am": "የተጠበሰና የስጋ ምግቦች"
-      }
+      },
+      "photo": "/assets/photos/chicken-kabab-v2.webp"
     },
     {
       "id": "drinks",
@@ -39,7 +43,8 @@
       "name": {
         "en": "Drinks",
         "am": "መጠጦች"
-      }
+      },
+      "photo": "/assets/photos/orange-juice-v2.webp"
     },
     {
       "id": "desserts",
@@ -47,7 +52,8 @@
       "name": {
         "en": "Desserts",
         "am": "ስኩናቶች"
-      }
+      },
+      "photo": "/assets/photos/mini-torta-cake-v2.webp"
     }
   ],
   "items": [
@@ -64,7 +70,7 @@
       },
       "price": 650,
       "available": true,
-      "photo": "/assets/photos/beef-tibs-v1.webp"
+      "photo": "/assets/photos/beef-tibs-v2.webp"
     },
     {
       "id": 21,
@@ -79,7 +85,7 @@
       },
       "price": 200,
       "available": true,
-      "photo": "/assets/photos/shiro-v2.webp"
+      "photo": "/assets/photos/shiro-v3.webp"
     },
     {
       "id": 6,
@@ -94,7 +100,7 @@
       },
       "price": 250,
       "available": true,
-      "photo": "/assets/photos/sudan-full-v2.webp"
+      "photo": "/assets/photos/sudan-full-v3.webp"
     },
     {
       "id": 48,
@@ -109,7 +115,7 @@
       },
       "price": 500,
       "available": true,
-      "photo": "/assets/photos/margherita-pizza-v1.webp"
+      "photo": "/assets/photos/margherita-pizza-v2.webp"
     },
     {
       "id": 49,
@@ -124,7 +130,7 @@
       },
       "price": 750,
       "available": true,
-      "photo": "/assets/photos/chicken-pizza-v2.webp"
+      "photo": "/assets/photos/chicken-pizza-v3.webp"
     },
     {
       "id": 46,
@@ -139,7 +145,7 @@
       },
       "price": 943,
       "available": true,
-      "photo": "/assets/photos/chef-style-pizza-v2.webp",
+      "photo": "/assets/photos/chef-style-pizza-v3.webp",
       "featured": true
     },
     {
@@ -155,7 +161,7 @@
       },
       "price": 500,
       "available": true,
-      "photo": "/assets/photos/spaghetti-with-bolognese-v1.webp"
+      "photo": "/assets/photos/spaghetti-with-bolognese-v2.webp"
     },
     {
       "id": 66,
@@ -170,7 +176,7 @@
       },
       "price": 500,
       "available": true,
-      "photo": "/assets/photos/beef-burger-v1.webp"
+      "photo": "/assets/photos/beef-burger-v2.webp"
     },
     {
       "id": 71,
@@ -185,7 +191,7 @@
       },
       "price": 900,
       "available": true,
-      "photo": "/assets/photos/double-burger-v2.webp"
+      "photo": "/assets/photos/double-burger-v3.webp"
     },
     {
       "id": 60,
@@ -200,7 +206,7 @@
       },
       "price": 550,
       "available": true,
-      "photo": "/assets/photos/chicken-club-sandwich-v2.webp"
+      "photo": "/assets/photos/chicken-club-sandwich-v3.webp"
     },
     {
       "id": 89,
@@ -215,7 +221,7 @@
       },
       "price": 500,
       "available": true,
-      "photo": "/assets/photos/beef-shawarma-v1.webp"
+      "photo": "/assets/photos/beef-shawarma-v2.webp"
     },
     {
       "id": 74,
@@ -230,7 +236,7 @@
       },
       "price": 600,
       "available": true,
-      "photo": "/assets/photos/chicken-kabab-v1.webp"
+      "photo": "/assets/photos/chicken-kabab-v2.webp"
     },
     {
       "id": 77,
@@ -245,7 +251,7 @@
       },
       "price": 550,
       "available": true,
-      "photo": "/assets/photos/beef-steak-v1.webp"
+      "photo": "/assets/photos/beef-steak-v2.webp"
     },
     {
       "id": 79,
@@ -260,7 +266,7 @@
       },
       "price": 2300,
       "available": true,
-      "photo": "/assets/photos/whole-chicken-roasted-v2.webp"
+      "photo": "/assets/photos/whole-chicken-roasted-v3.webp"
     },
     {
       "id": 86,
@@ -275,7 +281,7 @@
       },
       "price": 600,
       "available": true,
-      "photo": "/assets/photos/finger-fish-v1.webp"
+      "photo": "/assets/photos/finger-fish-v2.webp"
     },
     {
       "id": 109,
@@ -290,7 +296,7 @@
       },
       "price": 300,
       "available": true,
-      "photo": "/assets/photos/orange-juice-v1.webp"
+      "photo": "/assets/photos/orange-juice-v2.webp"
     },
     {
       "id": 108,
@@ -305,7 +311,7 @@
       },
       "price": 300,
       "available": true,
-      "photo": "/assets/photos/avocado-juice-v1.webp"
+      "photo": "/assets/photos/avocado-juice-v2.webp"
     },
     {
       "id": 111,
@@ -320,7 +326,7 @@
       },
       "price": 300,
       "available": true,
-      "photo": "/assets/photos/mango-juice-v1.webp"
+      "photo": "/assets/photos/mango-juice-v2.webp"
     },
     {
       "id": 110,
@@ -335,7 +341,7 @@
       },
       "price": 300,
       "available": true,
-      "photo": "/assets/photos/strawberry-juice-v1.webp"
+      "photo": "/assets/photos/strawberry-juice-v2.webp"
     },
     {
       "id": 138,
@@ -350,7 +356,7 @@
       },
       "price": 150,
       "available": true,
-      "photo": "/assets/photos/cappuccino-v1.webp"
+      "photo": "/assets/photos/cappuccino-v2.webp"
     },
     {
       "id": 152,
@@ -365,7 +371,7 @@
       },
       "price": 400,
       "available": true,
-      "photo": "/assets/photos/mini-torta-cake-v1.webp"
+      "photo": "/assets/photos/mini-torta-cake-v2.webp"
     },
     {
       "id": 150,
@@ -380,7 +386,7 @@
       },
       "price": 200,
       "available": true,
-      "photo": "/assets/photos/small-ice-cream-v1.webp"
+      "photo": "/assets/photos/small-ice-cream-v2.webp"
     }
   ]
 }

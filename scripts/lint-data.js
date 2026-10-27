@@ -342,9 +342,10 @@ function photoTooHeavy(value) {
  * object-fit: cover crops it on the way in. The bytes are paid for in full and
  * then thrown away.
  *
- * So the venue is asked for one file, sized to the frame - 4:3, and no wider than
- * PHOTO_MAX_WIDTH - rather than for a ladder of sizes the browser would choose
- * between. That is the deliberate alternative to srcset and to derivatives, and
+ * So the venue is asked for one file per size - the card photograph at
+ * 480x360 and the large photograph at 1024x768, both 4:3 - rather than for a
+ * ladder of sizes the browser would choose between. That is the deliberate
+ * alternative to srcset and to derivatives, and
  * it is a product decision rather than a technical limit: three files per dish
  * for a 64px box is a filing system every white-label client has to maintain by
  * hand forever, and every one of those files would need its own existence check,
@@ -378,23 +379,46 @@ const PHOTO_DIR = join(PUBLIC_DIR, 'assets', 'photos');
  * cover hides the difference completely. Beyond that the venue has picked a
  * different shape and should hear about it before the first guest does.
  */
-const PHOTO_MAX_WIDTH = 256;
+/*
+ * The two photograph sizes the menu ships, and which frame each fills.
+ *
+ * The card photograph (480 x 360) is what dish cards show. The large photograph
+ * (1024 x 768) fills the hero and the dish sheet. Both are 4:3, so
+ * object-fit: cover has almost nothing to cut, and both are derived from the
+ * same original so they stay in step. A venue export may be a pixel or two off
+ * either dimension, which the slack below absorbs.
+ */
+const PHOTO_CARD = { width: 480, height: 360, label: 'card photograph' };
+const PHOTO_LARGE = { width: 1024, height: 768, label: 'large photograph' };
+const PHOTO_SIZES = [PHOTO_CARD, PHOTO_LARGE];
+
 const PHOTO_ASPECT = 4 / 3;
 const PHOTO_ASPECT_SLACK = 0.02;
 
 /*
- * The size ceiling in BYTES, which is the other half of "no wider than 256 px".
+ * Derive the large (hero / dish sheet) photograph path from the card photograph
+ * path: /assets/photos/shiro-v3.webp -> /assets/photos/shiro-v3-lg.webp.
+ * Both are versioned under /assets/ and immutable for a year, so they share the
+ * version marker. Returns null when there is no card photograph.
+ */
+function largePhotoPath(small) {
+  if (typeof small !== 'string' || !small.startsWith(PHOTO_PREFIX)) return null;
+  return small.replace(/\.webp$/, '-lg.webp');
+}
+
+/*
+ * The size ceiling in BYTES, applied to each photograph independently.
  *
- * The rule above catches a photograph exported at camera resolution; this one
- * catches the photograph that is correctly shaped but expensive - and it exists
- * because a shape check cannot see it. 256x192 is tiny, and a real 256x192 WebP
- * is normally 5-20 KB, so the ceiling sits an order of magnitude above anything
- * the frame can legitimately cost. That headroom is deliberate: the number is
- * not trying to tune the encoder, it is a cliff. A file sitting under 120 KB is
- * one a venue's own camera, phone or export tool produced; a file over it is
+ * The dimension rule above catches a photograph exported at camera resolution;
+ * this one catches the photograph that is correctly shaped but expensive - and
+ * it exists because a shape check cannot see it. A real 480x360 WebP is
+ * normally well under this, so the ceiling sits an order of magnitude above
+ * anything a card can legitimately cost. That headroom is deliberate: the
+ * number is not trying to tune the encoder, it is a cliff. A file under 120 KB
+ * is one a venue's own camera, phone or export tool produced; a file over it is
  * usually a JPEG that was renamed to .webp without being re-encoded, or a
  * photograph with an alpha channel where none was needed, and both of those are
- * a guest's data allowance spent on a 64px box.
+ * a guest's data allowance spent on a box no larger than the card frame.
  *
  * 120 * 1024 rather than the round 120000, so the message and the arithmetic
  * agree on what "120 KB" means.
@@ -482,37 +506,33 @@ function webpDimensions(buf) {
   }
 }
 
-/** The size rule itself, on a canvas it has been handed. Pure. */
-function photoSizeProblem({ width, height }) {
+/** The size rule itself, on a canvas it has been handed, against one expected size. Pure. */
+function photoSizeProblem({ width, height }, expected) {
   if (!(width > 0) || !(height > 0)) {
     return `the header claims a ${width}x${height} image, which is not one`;
   }
-  if (width > PHOTO_MAX_WIDTH) {
+  const dimOff = Math.abs(width - expected.width) > 2 || Math.abs(height - expected.height) > 2;
+  const aspectOff = Math.abs(width / height - PHOTO_ASPECT) > PHOTO_ASPECT * PHOTO_ASPECT_SLACK;
+  if (dimOff || aspectOff) {
     return (
-      `it is ${width} px wide, and the frame is 64 CSS px - a dish photograph must be no wider than ` +
-      `${PHOTO_MAX_WIDTH} px. 192x144 is what a phone at 3x needs; 256x192 is the ceiling.`
-    );
-  }
-  if (Math.abs(width / height - PHOTO_ASPECT) > PHOTO_ASPECT * PHOTO_ASPECT_SLACK) {
-    return (
-      `it is ${width}x${height} (${(width / height).toFixed(2)}:1) and the frame is 4:3 - export the ` +
-      'photograph at 4:3 and let object-fit: cover crop it'
+      `it is ${width}x${height} (${(width / height).toFixed(2)}:1), but the ${expected.label} should be ` +
+      `${expected.width}x${expected.height} (4:3)`
     );
   }
   return null;
 }
 
 /**
- * The whole rule, on bytes: read the canvas, then hold it to the size rule.
+ * The whole rule, on bytes: read the canvas, then hold it to one expected size.
  *
  * Kept separate from the file-reading below so the rule can be driven by a
  * hand-built buffer - this repository holds no photograph and is not going to
  * grow a fake one to satisfy a test.
  */
-function photoBytesProblem(buf) {
+function photoBytesProblem(buf, expected = PHOTO_CARD) {
   const canvas = webpDimensions(buf);
   if (canvas.why) return canvas.why;
-  return photoSizeProblem(canvas);
+  return photoSizeProblem(canvas, expected);
 }
 
 /**
@@ -525,7 +545,7 @@ function photoBytesProblem(buf) {
  * that cannot be believed, comes back as a reason string, because a linter that
  * crashes on the venue's data is a linter nobody runs.
  */
-function photoDimensionsProblem(value) {
+function photoDimensionsProblem(value, expected = PHOTO_CARD) {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') return 'photo must be a path string';
   if (!value.trim()) return 'photo is an empty string - remove the key, or give it the file it names';
@@ -562,7 +582,7 @@ function photoDimensionsProblem(value) {
     return `it could not be read (${err?.code ?? 'unknown error'}) - it must be a readable file on disk`;
   }
 
-  const why = photoBytesProblem(buf);
+  const why = photoBytesProblem(buf, expected);
   return why ? `${value}: ${why}` : null;
 }
 
@@ -630,30 +650,49 @@ for (const item of menu.items ?? []) {
      * complaint about a file nobody can read - and a dish with no photo never
      * arrives here at all, which is the answer most venues will give.
      */
+
+    /* The card photograph: must be the card size (480x360, 4:3) and under the ceiling. */
     const sizeWhy = photoDimensionsProblem(item.photo);
     if (sizeWhy) {
       problems.push(
         `photo size      item ${item.id} (${item.name?.en}): ${sizeWhy}. ` +
-          'One file per dish, exported at 4:3 and no wider than 256 px - 192x144 or 256x192.'
+          'Card photographs are exported at 480x360, 4:3.'
       );
     }
-
-    /*
-     * The bytes, which is a different mistake from the shape and is reported
-     * independently of it: a file can be perfectly 4:3 and 256 px wide and still
-     * be far too heavy, and that is the one that costs a guest real data.
-     *
-     * Not an `else if`, deliberately. Every earlier branch here has already
-     * established that this path is a local /assets/photos/ string with a real
-     * file behind it, so photoTooHeavy() is safe to call on any file that gets
-     * this far - and a photograph that is both misshapen and oversized should be
-     * described as both, because fixing one of them will not fix the other.
-     */
     const heavyWhy = photoTooHeavy(item.photo);
     if (heavyWhy) {
       problems.push(
         `photo weight    item ${item.id} (${item.name?.en}): ${item.photo}: ${heavyWhy}`
       );
+    }
+
+    /*
+     * The large photograph (hero and dish sheet) is derived from the card path:
+     * /assets/photos/shiro-v3.webp -> /assets/photos/shiro-v3-lg.webp. It is
+     * optional: when the file is missing the card photograph is the fallback,
+     * so a missing large photograph is not an error. When it is present it must
+     * be the large size (1024x768, 4:3) and under the ceiling.
+     */
+    const large = largePhotoPath(item.photo);
+    if (large) {
+      const full = join(PHOTO_DIR, large.slice(PHOTO_PREFIX.length));
+      let largeExists = false;
+      try { largeExists = statSync(full).isFile(); } catch { /* not on disk */ }
+      if (largeExists) {
+        const largeSizeWhy = photoDimensionsProblem(large, PHOTO_LARGE);
+        if (largeSizeWhy) {
+          problems.push(
+            `photo size      item ${item.id} (${item.name?.en}) [large]: ${largeSizeWhy}. ` +
+              'Large photographs are exported at 1024x768, 4:3.'
+          );
+        }
+        const largeHeavyWhy = photoTooHeavy(large);
+        if (largeHeavyWhy) {
+          problems.push(
+            `photo weight    item ${item.id} (${item.name?.en}) [large]: ${large}: ${largeHeavyWhy}`
+          );
+        }
+      }
     }
   }
   if (item.photoNote != null && typeof item.photoNote !== 'string') {
@@ -701,12 +740,16 @@ for (const item of menu.items ?? []) {
  * the first thing would send the person to add a `photo` key that lint will then
  * refuse.
  */
-const referencedPhotos = new Set(
-  (menu.items ?? [])
-    .map((i) => i.photo)
-    .filter((p) => typeof p === 'string' && p.startsWith(PHOTO_PREFIX))
-    .map((p) => p.slice(PHOTO_PREFIX.length))
-);
+const referencedPhotos = new Set();
+for (const i of menu.items ?? []) {
+  const p = i.photo;
+  if (typeof p === 'string' && p.startsWith(PHOTO_PREFIX)) {
+    const rel = p.slice(PHOTO_PREFIX.length);
+    referencedPhotos.add(rel);                       // the card photograph
+    const large = largePhotoPath(p);                 // the large (hero / sheet) derivative
+    if (large) referencedPhotos.add(large.slice(PHOTO_PREFIX.length));
+  }
+}
 
 let photoFilesOnDisk = [];
 try {
@@ -1160,53 +1203,53 @@ const vp8l = (w, h) => webpHeader('VP8L', (b) => {
 });
 
 const SIZE_CASES = [
-  // [label, bytes, should the rule accept them, a phrase the reason must contain]
-  ['VP8X 192x144 - what a phone at 3x actually needs', vp8x(192, 144), true],
-  ['VP8X 256x192 - exactly the ceiling, and it must pass', vp8x(256, 192), true],
-  ['VP8 256x192 - the lossy form cwebp writes by default', vp8(256, 192), true],
-  ['VP8L 192x144 - lossless, or lossy with alpha', vp8l(192, 144), true],
-  ['VP8X 64x48 - the frame at 1x, small but correctly shaped', vp8x(64, 48), true],
-  ['VP8X 250x188 - 1.33:1, inside the tolerance and cropped identically', vp8x(250, 188), true],
+  // [label, bytes, expected size, should the rule accept them, a phrase the reason must contain]
+  ['VP8X 480x360 - card photograph at the intended size', vp8x(480, 360), PHOTO_CARD, true],
+  ['VP8X 1024x768 - large photograph for the hero and sheet', vp8x(1024, 768), PHOTO_LARGE, true],
+  ['VP8 480x360 - the lossy form cwebp writes by default, card size', vp8(480, 360), PHOTO_CARD, true],
+  ['VP8L 1024x768 - lossless, or lossy with alpha, large size', vp8l(1024, 768), PHOTO_LARGE, true],
+  ['VP8X 478x358 - within the pixel slack of the card size', vp8x(478, 358), PHOTO_CARD, true],
+  ['VP8X 1026x770 - within the pixel slack of the large size', vp8x(1026, 770), PHOTO_LARGE, true],
 
-  ['VP8X 257x192 - one pixel over the ceiling', vp8x(257, 192), false, 'px wide'],
-  ['VP8X 1600x1200 - straight off a camera, 4:3 and far too big', vp8x(1600, 1200), false, 'px wide'],
-  ['VP8 1024x768 - 4:3 at four times the frame', vp8(1024, 768), false, 'px wide'],
-  ['VP8L 200x200 - square, which is the tempting export from a phone', vp8l(200, 200), false, '4:3'],
-  ['VP8X 300x300 - square and too big; the width rule answers first', vp8x(300, 300), false, 'px wide'],
-  ['VP8X 256x144 - 16:9, the shape every screenshot arrives in', vp8x(256, 144), false, '4:3'],
-  ['VP8X 256x184 - 1.39:1, just outside the tolerance', vp8x(256, 184), false, '4:3'],
-  ['VP8X 256x128 - 2:1, a banner crop', vp8x(256, 128), false, '4:3'],
+  ['VP8X 483x360 - three pixels over the card width', vp8x(483, 360), PHOTO_CARD, false, 'card photograph'],
+  ['VP8X 1028x768 - four pixels over the large width', vp8x(1028, 768), PHOTO_LARGE, false, 'large photograph'],
+  ['VP8X 1600x1200 - straight off a camera, 4:3 but neither shipped size', vp8x(1600, 1200), PHOTO_CARD, false, 'card photograph'],
+  ['VP8X 256x192 - the old card size, superseded by 480x360', vp8x(256, 192), PHOTO_CARD, false, 'card photograph'],
+  ['VP8X 480x270 - 16:9, the shape every screenshot arrives in, card size', vp8x(480, 270), PHOTO_CARD, false, '4:3'],
+  ['VP8X 1024x576 - 16:9 at the large size', vp8x(1024, 576), PHOTO_LARGE, false, '4:3'],
+  ['VP8X 480x480 - square at the card size', vp8x(480, 480), PHOTO_CARD, false, '4:3'],
+  ['VP8X 1024x1024 - square at the large size', vp8x(1024, 1024), PHOTO_LARGE, false, '4:3'],
 
-  ['an empty file', Buffer.alloc(0), false, 'truncated'],
-  ['a header cut off after the signature', vp8x(192, 144).subarray(0, 20), false, 'truncated'],
-  ['a header cut off inside the canvas fields', vp8x(192, 144).subarray(0, 27), false, 'truncated'],
-  ['a file of zeroes - right length, nothing in it', Buffer.alloc(WEBP_HEADER_BYTES), false, 'signature'],
-  ['a RIFF container that is not WebP - an .avi renamed to .webp', riffNotWebp(), false, 'signature'],
-  ['a WebP whose first chunk is neither VP8X, VP8 nor VP8L', webpHeader('JUNK', () => {}), false, 'unrecognised'],
+  ['an empty file', Buffer.alloc(0), PHOTO_CARD, false, 'truncated'],
+  ['a header cut off after the signature', vp8x(192, 144).subarray(0, 20), PHOTO_CARD, false, 'truncated'],
+  ['a header cut off inside the canvas fields', vp8x(192, 144).subarray(0, 27), PHOTO_CARD, false, 'truncated'],
+  ['a file of zeroes - right length, nothing in it', Buffer.alloc(WEBP_HEADER_BYTES), PHOTO_CARD, false, 'signature'],
+  ['a RIFF container that is not WebP - an .avi renamed to .webp', riffNotWebp(), PHOTO_CARD, false, 'signature'],
+  ['a WebP whose first chunk is neither VP8X, VP8 nor VP8L', webpHeader('JUNK', () => {}), PHOTO_CARD, false, 'unrecognised'],
   ['a VP8 frame with no start code', webpHeader('VP8 ', (b) => {
     b.writeUInt16LE(192, 26);
     b.writeUInt16LE(144, 28);
-  }), false, 'start code'],
+  }), PHOTO_CARD, false, 'start code'],
   ['a VP8 frame flagged as a non-key frame', webpHeader('VP8 ', (b) => {
     b[23] = 0x9d;
     b[24] = 0x01;
     b[25] = 0x2a;
     b.writeUInt16LE(0xc000 | 192, 26);
     b.writeUInt16LE(144, 28);
-  }), false, 'non-key'],
+  }), PHOTO_CARD, false, 'non-key'],
   ['a VP8L bitstream with the wrong signature byte', webpHeader('VP8L', (b) => {
     b[20] = 0x2e;
     b.writeUInt32LE(((144 - 1) & 0x3fff) << 14 | ((192 - 1) & 0x3fff), 21);
-  }), false, 'signature byte'],
+  }), PHOTO_CARD, false, 'signature byte'],
   ['a VP8L bitstream declaring an unknown version', webpHeader('VP8L', (b) => {
     b[20] = 0x2f;
     b.writeUInt32LE(((((0x1c << 28) >>> 0) | ((144 - 1) & 0x3fff) << 14 | ((192 - 1) & 0x3fff)) >>> 0), 21);
-  }), false, 'version'],
+  }), PHOTO_CARD, false, 'version'],
   ['a VP8X header claiming an impossible canvas', webpHeader('VP8X', (b) => {
     b[20] = 0x10;
     b.writeUIntLE(0xffffff, 24, 3);
     b.writeUIntLE(0xffffff, 27, 3);
-  }), false, 'impossible'],
+  }), PHOTO_CARD, false, 'impossible'],
   /*
    * A zero dimension is the one case arithmetic alone would wave through: 0/0 is
    * NaN, and every comparison against NaN is false, so a header claiming a 0x0
@@ -1218,13 +1261,13 @@ const SIZE_CASES = [
     b[25] = 0x2a;
     b.writeUInt16LE(0, 26);
     b.writeUInt16LE(0, 28);
-  }), false, 'not one']
+  }), PHOTO_CARD, false, 'not one']
 ];
 
-for (const [label, bytes, shouldPass, mustMention] of SIZE_CASES) {
+for (const [label, bytes, expected, shouldPass, mustMention] of SIZE_CASES) {
   let verdict;
   try {
-    verdict = photoBytesProblem(bytes);
+    verdict = photoBytesProblem(bytes, expected);
   } catch (err) {
     photoCaseFailures++;
     problems.push(`photo size       ${label}: the check threw (${err?.message ?? 'unknown error'}) - it must never throw`);
@@ -1373,7 +1416,7 @@ for (const [label, value, shouldPass, mustMention] of [
  * scripts/e2e.js uses when it lifts itemFigure() out of the served guest.js.
  */
 const lintSource = readFileSync(fileURLToPath(import.meta.url), 'utf8');
-if (!/const why = photoBytesProblem\(buf\);/.test(lintSource)) {
+if (!/const why = photoBytesProblem\(buf,/.test(lintSource)) {
   photoCaseFailures++;
   problems.push(
     'photo size       photoDimensionsProblem() no longer reads the header bytes it validates - the size rule is not wired to the menu'
@@ -1480,8 +1523,10 @@ console.log(
   `  Photograph contract: ${photoRefs} item(s) reference a photo, ${photosOnFile} file(s) in public/assets/photos/`
 );
 console.log(
-  `    every referenced photograph is measured: 4:3, at most ${PHOTO_MAX_WIDTH} px wide, at most ${PHOTO_MAX_BYTES / 1024} KB; ` +
-    `every file in the directory is checked against the ${orphaned.length === 0 ? 'menu' : `${orphaned.length} unreferenced file(s) found in`}`
+  `    every referenced photograph is measured: card 480x360 and large 1024x768, both 4:3, ` +
+  `at most ${PHOTO_MAX_BYTES / 1024} KB each; the large photograph is derived from the card path ` +
+  `(-lg.webp) and is not orphaned when its card photograph is referenced; ` +
+  `every file in the directory is checked against the ${orphaned.length === 0 ? 'menu' : `${orphaned.length} unreferenced file(s) found in`}`
 );
 console.log(`  Amharic names: checked against the Ethiopic blocks, digits, spaces and punctuation`);
 console.log(`  Featured dishes: ${featuredOnes.length === 0

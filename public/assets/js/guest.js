@@ -197,6 +197,7 @@ async function boot() {
 
   renderMenu();
   renderRail();
+  renderTiles();
   wire();
   measureTools();
   startSpy();
@@ -340,6 +341,7 @@ function renderChrome() {
     // rebuilt. The search query stays: a guest who typed "kitfo" and switched to
     // Amharic should not lose their search.
     renderRail();
+    renderTiles();
     renderMenu();
     applySearch();
     if (!$('review').hidden) renderReview();
@@ -522,6 +524,23 @@ function featuredItem() {
   return hero && hero.image_url ? hero : null;
 }
 
+/*
+ * The large photograph for the hero and the dish sheet, derived from the card
+ * photograph the API returns. Both files sit beside each other under /assets/
+ * and are immutable for a year: shiro-v3.webp (the card, 480x360) and
+ * shiro-v3-lg.webp (the hero / sheet, 1024x768) share the version marker, so the
+ * large URL is the card URL with "-lg" inserted before ".webp".
+ *
+ * The large file is optional: when it is missing - an older deploy, or a dish
+ * whose only photograph is the card size - the card photograph is the fallback,
+ * so a hero or sheet never leaves a hole where a picture should be.
+ */
+function largeImageUrl(item) {
+  const small = item.image_url;
+  if (!small) return null;
+  return small.replace(/\.webp$/, '-lg.webp');
+}
+
 function renderHeroHtml() {
   const item = featuredItem();
   state.hero = item;
@@ -534,7 +553,7 @@ function renderHeroHtml() {
 
   return `<article class="hero" id="hero" data-item="${item.id}">
     <div class="hero__frame">
-      ${itemFigure(item)}
+      ${heroFigure(item)}
       <div class="hero__action">${heroActionHtml(item)}</div>
     </div>
     <div class="hero__body">
@@ -544,6 +563,24 @@ function renderHeroHtml() {
     </div>
     <span class="price hero__price">${priceLabel(item.price)}</span>
   </article>`;
+}
+
+/*
+ * The hero's photograph: the large file first, with the card photograph as the
+ * fallback when the large file is missing. Markup mirrors itemFigure() - which
+ * scripts/e2e.js lifts verbatim - but targets .hero__figure and names the card
+ * photograph in data-fallback so onBadImage() can fall back instead of hiding
+ * the hero outright.
+ */
+function heroFigure(item) {
+  const small = item.image_url;
+  const large = largeImageUrl(item);
+  if (!large && !small) return '';
+  const src = large ?? small;
+  const fb = large ? ` data-fallback="${escapeHtml(small)}"` : '';
+  return `<figure class="hero__figure">
+    <img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async"${fb}>
+  </figure>`;
 }
 
 /**
@@ -1152,6 +1189,47 @@ function onRailKey(e) {
   else if (e.key === 'End') { e.preventDefault(); rail.scrollTo({ left: rail.scrollWidth, behavior: railScroll() }); }
 }
 
+/* ------------------------------------------------- section tiles ------------------------------------------------ */
+
+/*
+ * One tile per section, under the search field and above the hero: a 96x96
+ * rounded photograph with the section name (English and Amharic) on a dark
+ * strip. A section with no photograph is a quiet tinted tile instead. Tapping
+ * a tile scrolls to its section. The compact chips stay in the sticky bar
+ * above; this row is the picture shortcut beside them.
+ */
+function renderTiles() {
+  const { menu, i18n } = state;
+  const tiles = $('tiles');
+  if (!tiles) return;
+  tiles.innerHTML = '';
+  for (const cat of menu.categories ?? []) {
+    const dish = (menu.items ?? []).find((i) => i.category === cat.id && i.image_url);
+    const photo = dish ? dish.image_url : null;
+    const en = i18n.pick(cat.name);
+    const am = i18n.secondaryOf(cat.name);
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'tile' + (photo ? '' : ' tile--tinted');
+    tile.dataset.cat = cat.id;
+    tile.setAttribute('aria-label', en + (am ? ' ' + am : ''));
+    tile.innerHTML = photo
+      ? `<img src="${escapeHtml(photo)}" alt="" loading="lazy" decoding="async">`
+      : '';
+    if (!photo) {
+      tile.style.color = 'var(--ink-mute)';
+    }
+    tile.innerHTML +=
+      `<div class="tile__strip">
+        <span class="tile__en">${escapeHtml(en)}</span>
+        ${am ? `<span class="tile__am">${escapeHtml(am)}</span>` : ''}
+      </div>`;
+    tile.addEventListener('click', () => scrollToSection(cat.id));
+    tiles.append(tile);
+  }
+  tiles.hidden = !(menu.categories ?? []).length;
+}
+
 /* ------------------------------------------------- all sections, as a sheet */
 
 /**
@@ -1275,9 +1353,15 @@ function renderDishSheet(item) {
   const altLang = i18n.secondaryLanguage;
 
   const photo = $('dishPhoto');
-  photo.innerHTML = item.image_url
-    ? `<figure class="bsheet__figure"><img src="${escapeHtml(item.image_url)}" alt="" decoding="async"></figure>`
-    : '';
+  const small = item.image_url;
+  const large = largeImageUrl(item);
+  if (large || small) {
+    const src = large ?? small;
+    const fb = large ? ` data-fallback="${escapeHtml(small)}"` : '';
+    photo.innerHTML = `<figure class="bsheet__figure"><img src="${escapeHtml(src)}" alt="" decoding="async"${fb}></figure>`;
+  } else {
+    photo.innerHTML = '';
+  }
   photo.hidden = !item.image_url;
 
   $('dishTitle').textContent = i18n.pick(item.name);
@@ -2202,21 +2286,19 @@ function updateToTop() {
  * only the photograph goes, and the sheet closes over it.
  */
 function onBadImage(img) {
-  /*
-   * Asked BEFORE dropBrokenPhoto(), not after, and that ordering is the whole
-   * subtlety here: dropBrokenPhoto() removes the figure, and removing a figure
-   * removes the <img> inside it, so by the time it returns the image is detached
-   * and closest() walks no ancestors at all. Asked afterwards it always answers
-   * "not in a hero" - which is a bug that looks like it works, because the grid
-   * cards genuinely do not need this line.
-   */
+  const fallback = img?.getAttribute?.('data-fallback');
+  if (fallback && !img.dataset.fallbackTried) {
+    img.dataset.fallbackTried = '1';
+    img.src = fallback;
+    return;
+  }
   const wasHero = !!img?.closest?.('.hero__frame');
   const inSheet = !!img?.closest?.('.bsheet__photo');
   dropBrokenPhoto(img);
   if (wasHero) $('hero').hidden = true;
   // The wrapper goes rather than just the figure, so the sheet is not left
   // holding a 4:3 block of page tint where the plate was.
-  if (inSheet) $('dishPhoto').hidden = true;
+  if (inSheet) document.getElementById('dishPhoto').hidden = true;
 }
 
 boot();

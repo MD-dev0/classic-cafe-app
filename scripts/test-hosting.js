@@ -547,7 +547,7 @@ test('unversioned fonts are no-cache too; only versioned photos may be immutable
     assert.equal(font.status, 200, 'a font is served');
     assert.equal(font.headers.get('cache-control'), 'no-cache', 'an unversioned font is not immutable');
 
-    const photo = await fetch(`http://127.0.0.1:${server.port}/assets/photos/beef-burger-v1.webp`);
+    const photo = await fetch(`http://127.0.0.1:${server.port}/assets/photos/beef-burger-v2.webp`);
     assert.equal(photo.status, 200, 'a versioned photo is served');
     assert.equal(photo.headers.get('cache-control'), 'public, max-age=31536000, immutable',
       'a versioned photo may be immutable');
