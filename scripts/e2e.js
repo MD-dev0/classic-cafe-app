@@ -1288,7 +1288,7 @@ group('5. One-page menu contract');
    */
   const renderBody = staffJs.text.match(/function render\(\)\s*\{[\s\S]*?\n}/)?.[0] ?? '';
   check('the Delivered today tab stays on screen and says when the filter has nothing',
-    /const showServedOnly = state\.tab === 'delivered'/.test(renderBody) &&
+    /const showServedOnly = state\.lane === 'delivered'/.test(renderBody) &&
       /const showServedBox = served\.length > 0 \|\| showServedOnly/.test(renderBody) &&
       /servedBox\.hidden = !showServedBox/.test(renderBody) &&
       /servedList'\)\.innerHTML = served\.length/.test(renderBody) &&

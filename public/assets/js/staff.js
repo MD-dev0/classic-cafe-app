@@ -636,8 +636,8 @@ function paintStock() {
   $('menuTitle').textContent = i18n.t('staff.stockOpen');
   $('pauseSwLabel').textContent = i18n.t('staff.pauseOrdering');
   $('pauseExplanation').textContent = i18n.t('staff.pauseExplanation');
-  $('menuSearchLabel').textContent = i18n.t('staff.stockSearch');
-  $('menuSearch').placeholder = i18n.t('staff.stockSearch');
+  $('stockSearchLabel').textContent = i18n.t('staff.stockSearch');
+  $('stockSearch').placeholder = i18n.t('staff.stockSearch');
   paintSwitches();
 }
 
@@ -1277,7 +1277,7 @@ function wire() {
   window.addEventListener('pointerdown', unlockOnce, { once: false });
   window.addEventListener('keydown', unlockOnce, { once: false });
 
-  $('menuSearch').addEventListener('input', (e) => {
+  $('stockSearch').addEventListener('input', (e) => {
     state.stockQuery = e.target.value;
     renderMenuList();
   });
