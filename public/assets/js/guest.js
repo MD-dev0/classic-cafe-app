@@ -626,7 +626,7 @@ function menuFootHtml() {
     ${address ? `<p class="menufoot__line">${escapeHtml(address)}</p>` : ''}
     ${hours ? `<p class="menufoot__line">${escapeHtml(hours)}</p>` : ''}
     ${phone ? `<p class="menufoot__line">${escapeHtml(phone)}</p>` : ''}
-    <a class="menufoot__line menufoot__staff" href="/staff" rel="nofollow">Staff access</a>
+    <p class="menufoot__credit">Powered by Synctect</p>
     ${demo ? `<p class="menufoot__demo">${escapeHtml(demo)}</p>` : ''}
   </footer>`;
 }
