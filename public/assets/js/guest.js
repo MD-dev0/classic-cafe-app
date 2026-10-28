@@ -196,7 +196,6 @@ async function boot() {
   restoreCart();
 
   renderMenu();
-  renderRail();
   renderTiles();
   wire();
   measureTools();
@@ -337,10 +336,9 @@ function renderChrome() {
   i18n.onChange(() => {
     for (const b of bar.children) b.setAttribute('aria-pressed', String(b.lang === i18n.current));
     paintChrome();
-    // The rail and every dish name carry the chosen language, so all of it is
-    // rebuilt. The search query stays: a guest who typed "kitfo" and switched to
-    // Amharic should not lose their search.
-    renderRail();
+    // Every dish name carries the chosen language, so all of it is rebuilt. The
+    // search query stays: a guest who typed "kitfo" and switched to Amharic
+    // should not lose their search.
     renderTiles();
     renderMenu();
     applySearch();
@@ -371,14 +369,8 @@ function paintChrome() {
   $('searchLabel').textContent = i18n.t('guest.search');
   $('search').placeholder = i18n.t('guest.search');
   $('searchClear').setAttribute('aria-label', i18n.t('guest.clearSearch'));
-  $('railPrev').setAttribute('aria-label', i18n.t('guest.prevSection'));
-  $('railNext').setAttribute('aria-label', i18n.t('guest.nextSection'));
-  $('railAll').textContent = i18n.t('guest.allSections');
-  $('sectionsTitle').textContent = i18n.t('guest.allSections');
-  $('sectionsBackLabel').textContent = i18n.t('guest.backToMenu');
-  // The dish sheet's X closes onto the menu, which is the same place the other
-  // two sheets' back controls go, so it takes the same name rather than
-  // inventing a fourth string for a control that already has one.
+  // The dish sheet's X closes onto the menu, so it takes the same name as the
+  // other sheets' back controls rather than inventing a fourth string.
   $('dishCloseLabel').textContent = i18n.t('guest.backToMenu');
   $('nothing').textContent = i18n.t('guest.nothingFound');
 
@@ -458,8 +450,6 @@ function renderMenu() {
       </section>`;
     })
     .join('') + menuFootHtml();
-
-  renderSectionsList();
 
   state.rows.clear();
   for (const li of $('menu').querySelectorAll('li.dish')) {
@@ -636,6 +626,7 @@ function menuFootHtml() {
     ${address ? `<p class="menufoot__line">${escapeHtml(address)}</p>` : ''}
     ${hours ? `<p class="menufoot__line">${escapeHtml(hours)}</p>` : ''}
     ${phone ? `<p class="menufoot__line">${escapeHtml(phone)}</p>` : ''}
+    <a class="menufoot__line menufoot__staff" href="/staff" rel="nofollow">Staff access</a>
     ${demo ? `<p class="menufoot__demo">${escapeHtml(demo)}</p>` : ''}
   </footer>`;
 }
@@ -935,38 +926,6 @@ function clearSearch() {
   $('search').focus();
 }
 
-/* =========================================================== section rail */
-
-function renderRail() {
-  const { menu, i18n } = state;
-  const rail = $('rail');
-  rail.innerHTML = '';
-  for (const cat of menu.categories) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'rail__chip';
-    // Text only. Emoji were removed: they render per device, and a flag is two
-    // letters on Windows.
-    b.textContent = i18n.pick(cat.name);
-    b.dataset.cat = cat.id;
-    b.setAttribute('aria-current', 'false');
-    b.addEventListener('click', () => scrollToSection(cat.id));
-    rail.append(b);
-  }
-  state.section = null;
-  updateRailState();
-}
-
-/**
- * The offset the sticky bar occupies, published so each section can use it as
- * scroll-margin-top. Measured rather than guessed: the bar is two rows on a
- * phone and one on a laptop, and it grows when the result count appears.
- */
-function measureTools() {
-  const h = Math.ceil($('tools').getBoundingClientRect().height);
-  document.documentElement.style.setProperty('--tools-h', `${h}px`);
-}
-
 function scrollToSection(id) {
   const section = $(`sec-${id}`);
   if (!section || section.hidden) return;
@@ -978,225 +937,43 @@ function scrollToSection(id) {
 function setCurrent(id) {
   if (state.section === id) return;
   state.section = id;
-  updateRailState();
+  setActiveTile(id);
 }
 
-function updateRailState() {
-  const rail = $('rail');
-  for (const chip of rail.children) {
-    chip.setAttribute('aria-current', String(chip.dataset.cat === state.section));
+/**
+ * Highlight the category tile that matches the section the guest has reached,
+ * and clear the others. The tiles row is the single category-navigation row, so
+ * this is the only "current" state the guest needs.
+ */
+function setActiveTile(id) {
+  const tiles = $('tiles');
+  if (!tiles) return;
+  for (const tile of tiles.children) {
+    tile.toggleAttribute('data-active', tile.dataset.cat === id);
   }
-  centreChip(state.section);
-  updateArrowState();
 }
 
-/**
- * Keep the active chip on screen.
- *
- * scrollIntoView is deliberately not used: it can also move the page, which
- * would fight the scroll-spy that just fired. The rail's own scrollLeft is moved
- * instead, so only the bar scrolls.
- */
-/**
- * Keep the active chip on screen.
- *
- * scrollIntoView is deliberately not used: it can also move the page, which
- * would fight the scroll-spy that just fired. The rail's own scrollLeft is moved
- * instead, so only the bar scrolls.
- *
- * The two boxes are measured, not subtracted. This used to be
- * `chip.offsetLeft - rail.clientWidth / 2 + chip.offsetWidth / 2`, which is wrong
- * in a way that only shows up sideways: offsetLeft is measured from the nearest
- * POSITIONED ancestor, and the rail is not one - the sticky .tools bar is. So the
- * figure it returned included everything to the left of the rail (the page
- * gutter, and the chevron on a pointer device) and the bar was scrolled that much
- * too far, which pushed the lit chip off the visible end of its own row. A guest
- * then saw a chip that was not the marked one and concluded the spy was a section
- * out, which is exactly what it looked like from the table.
- *
- * Comparing the two rectangles instead cannot be off by the page's own furniture,
- * because the page's furniture is in both numbers.
- *
- * And it is the minimum move, not always the centre: a chip that is already
- * comfortably inside the row is left exactly where it is. Re-centring on every
- * scroll tick slid the bar around under a thumb that was trying to read it.
- */
-function centreChip(id) {
-  if (!id) return;
-  const rail = $('rail');
-  const chip = rail.querySelector(`[data-cat="${CSS.escape(id)}"]`);
-  if (!chip) return;
-
-  const railBox = rail.getBoundingClientRect();
-  const chipBox = chip.getBoundingClientRect();
-  const max = Math.max(0, rail.scrollWidth - rail.clientWidth);
-  /*
-   * The fade is 20px of mask at each edge, so the edge of the rail box is not
-   * the edge of the readable area. Measure it rather than writing 20 here: the
-   * token is the same one the mask uses, and a chip at 2px from the edge is a
-   * chip the guest sees through a fade.
-   */
-  const fade = Number.parseFloat(getComputedStyle(rail).getPropertyValue('--rail-fade')) || 0;
-  const safeLeft = railBox.left + fade;
-  const safeRight = railBox.right - fade;
-
-  let left = rail.scrollLeft;
-  if (chipBox.left < safeLeft) left -= safeLeft - chipBox.left;
-  else if (chipBox.right > safeRight) left += chipBox.right - safeRight;
-
-  const target = Math.min(max, Math.max(0, left));
-  if (Math.abs(target - rail.scrollLeft) < 1) return;
-  rail.scrollTo({ left: target, behavior: railScroll() });
-}
-
-/**
- * Smooth unless the guest has asked us not to animate.
- *
- * Every scroll of the rail goes through here rather than naming a behaviour at
- * each call site, so the reduced-motion answer is in one place and cannot be
- * forgotten on the next one. Matched, not cached: the setting can be changed
- * while the page is open, and reading it costs nothing.
- */
+// Smooth unless the guest has asked us not to animate. Matched, not cached: the
+// setting can be changed while the page is open, and reading it costs nothing.
 const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const railScroll = () => (calmMotion() ? 'auto' : 'smooth');
 
 /**
- * Which chevrons to offer, and which edges to fade.
- *
- * One side at a time, and hidden rather than greyed: a disabled-looking control
- * that cannot do anything still occupies 44px of a phone and still reads as a
- * thing that is broken. So each side appears only while there is genuinely
- * somewhere to go that way, and the edge fade says the same thing about the
- * names underneath it.
- *
- * One thing takes the controls away entirely, and it is a coarse pointer: on a
- * phone the buttons cost more width than they earn, and the rule is the pointer
- * rather than the width, so a touchscreen laptop keeps them and a narrow desktop
- * window keeps them too.
- *
- * The FADE is not part of that. It used to be, which meant the one thing that
- * told a phone guest there were more sections past the end of the row - the chip
- * under the right edge going soft instead of being sliced off - was switched off
- * at exactly the width where the row is most likely to be overflowing and there
- * is no chevron to say so. A clipped chip is not a neutral crop: half a word is
- * read as the whole word, and the guest never learns the section exists.
- *
- * So the chevrons still follow the pointer and the fades follow the scroll: on a
- * phone the row fades at whichever edge has more behind it and nothing else
- * changes, and the two answers can never disagree because both are computed from
- * the same scrollWidth every time.
- *
- * The bar no longer has a "show everything" state to opt out of. It used to
- * unwrap into wrapped chips, which made the sticky bar as tall as the whole
- * section list and then took the chips away from scrolling; every section is
- * behind the "All sections" sheet now, and the bar is always the bar.
+ * The offset the sticky bar occupies, published so each section can use it as
+ * scroll-margin-top. Measured rather than guessed: the bar is now a single
+ * search row, and it grows when the result count appears.
  */
-function updateArrowState() {
-  const rail = $('rail');
-  const coarse = window.matchMedia('(pointer: coarse)').matches;
-  const max = rail.scrollWidth - rail.clientWidth;
-  const canLeft = max > 1 && rail.scrollLeft > 1;
-  const canRight = max > 1 && rail.scrollLeft < max - 1;
-
-  $('railPrev').hidden = !canLeft || coarse;
-  $('railNext').hidden = !canRight || coarse;
-  rail.toggleAttribute('data-fade-l', canLeft);
-  rail.toggleAttribute('data-fade-r', canRight);
+function measureTools() {
+  const h = Math.ceil($('tools').getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--tools-h', `${h}px`);
 }
-
-/**
- * About 70% of the bar per press.
- *
- * Enough that a second press usually lands on the next section, and little
- * enough that the guest can see where they are going before they get there -
- * and that the chip they are aiming at is not the one that just slid under
- * their thumb.
- */
-function scrollRailBy(direction) {
-  const rail = $('rail');
-  const step = Math.max(160, Math.round(rail.clientWidth * 0.7));
-  rail.scrollBy({ left: step * direction, behavior: railScroll() });
-}
-
-/**
- * The wheel, sideways.
- *
- * A vertical wheel over the bar moves the bar, but only while the bar still has
- * somewhere to go. Once it reaches an end the event is left alone so the page
- * keeps scrolling underneath - a rail that steals the wheel at its end traps
- * the guest on a phone-sized bar.
- */
-function onRailWheel(e) {
-  const rail = $('rail');
-  if (rail.hasAttribute('data-all')) return;
-  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-
-  const max = rail.scrollWidth - rail.clientWidth;
-  const atStart = rail.scrollLeft <= 0;
-  const atEnd = rail.scrollLeft >= max - 1;
-  if ((e.deltaY < 0 && atStart) || (e.deltaY > 0 && atEnd)) return;
-
-  e.preventDefault();
-  rail.scrollLeft += e.deltaY;
-}
-
-/** Click and drag, because a laptop has no swipe. */
-function wireRailDrag() {
-  const rail = $('rail');
-  let dragging = false;
-  let startX = 0;
-  let startLeft = 0;
-  let moved = 0;
-
-  rail.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch') return; // the browser already swipes
-    if (e.target.closest('.rail__chip')) return; // let a click on a chip be a click
-    dragging = true;
-    moved = 0;
-    startX = e.clientX;
-    startLeft = rail.scrollLeft;
-    rail.setAttribute('data-dragging', '');
-    rail.setPointerCapture(e.pointerId);
-  });
-
-  rail.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const dx = e.clientX - startX;
-    moved = Math.abs(dx);
-    rail.scrollLeft = startLeft - dx;
-  });
-
-  const end = (e) => {
-    if (!dragging) return;
-    dragging = false;
-    rail.removeAttribute('data-dragging');
-    try { rail.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-  };
-  rail.addEventListener('pointerup', end);
-  rail.addEventListener('pointercancel', end);
-  rail.addEventListener('click', (e) => {
-    // A drag that ended over a chip must not also activate that chip.
-    if (moved > 6) { e.preventDefault(); e.stopPropagation(); }
-    moved = 0;
-  }, true);
-}
-
-function onRailKey(e) {
-  const rail = $('rail');
-  if (e.key === 'ArrowRight') { e.preventDefault(); scrollRailBy(1); }
-  else if (e.key === 'ArrowLeft') { e.preventDefault(); scrollRailBy(-1); }
-  else if (e.key === 'Home') { e.preventDefault(); rail.scrollTo({ left: 0, behavior: railScroll() }); }
-  else if (e.key === 'End') { e.preventDefault(); rail.scrollTo({ left: rail.scrollWidth, behavior: railScroll() }); }
-}
-
-/* ------------------------------------------------- section tiles ------------------------------------------------ */
 
 /*
- * One tile per section, under the search field and above the hero: a 96x96
- * rounded photograph with the section name (English and Amharic) on a dark
- * strip. A section with no photograph is a quiet tinted tile instead. Tapping
- * a tile scrolls to its section. The compact chips stay in the sticky bar
- * above; this row is the picture shortcut beside them.
+ * One tile per section, under the search field and above the hero: a rounded
+ * photograph with the section name (English and Amharic) in a clean label area
+ * beneath it. A section with no photograph is a quiet tinted tile instead.
+ * Tapping a tile scrolls to its section. This row is now the single
+ * category-navigation row: it sits beneath the search field and scrolls
+ * horizontally on narrow phones.
  */
 function renderTiles() {
   const { menu, i18n } = state;
@@ -1212,15 +989,12 @@ function renderTiles() {
     tile.type = 'button';
     tile.className = 'tile' + (photo ? '' : ' tile--tinted');
     tile.dataset.cat = cat.id;
-    tile.setAttribute('aria-label', en + (am ? ' ' + am : ''));
+    tile.setAttribute('aria-label', en + (am ? ' – ' + am : ''));
     tile.innerHTML = photo
-      ? `<img src="${escapeHtml(photo)}" alt="" loading="lazy" decoding="async">`
-      : '';
-    if (!photo) {
-      tile.style.color = 'var(--ink-mute)';
-    }
+      ? `<img class="tile__img" src="${escapeHtml(photo)}" alt="" loading="lazy" decoding="async">`
+      : `<div class="tile__img"></div>`;
     tile.innerHTML +=
-      `<div class="tile__strip">
+      `<div class="tile__label">
         <span class="tile__en">${escapeHtml(en)}</span>
         ${am ? `<span class="tile__am">${escapeHtml(am)}</span>` : ''}
       </div>`;
@@ -1232,64 +1006,8 @@ function renderTiles() {
 
 /* ------------------------------------------------- all sections, as a sheet */
 
-/**
- * Every section, one per row, in a sheet over the menu.
- *
- * This used to unwrap the category bar into wrapped chips. That was the wrong
- * shape twice over: seventeen chips wrapping inside a STICKY bar made the bar as
- * tall as the whole section list, so it stood in front of a screenful of dishes,
- * and once unwrapped there was nothing left to scroll, so the bar stopped being
- * a bar. Neither half of that survives a guest closing the thing and scrolling
- * back up.
- *
- * A list in its own sheet is the same information in a form that does not resize
- * anything behind it, and it is the shape a phone actually wants for seventeen
- * destinations: one 56px row each, the whole list visible at once, one tap.
- *
- * The sheet is built on open rather than kept in the document, for the same
- * reason the staff board builds its switches on open: a search that hid every
- * section would otherwise leave the sheet offering taps to headings that are not
- * there.
- */
-function renderSectionsList() {
-  const { i18n } = state;
-  const list = $('sectionsList');
-  if (!list) return;
-  list.innerHTML = '';
-  for (const cat of state.menu?.categories ?? []) {
-    const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'seclist__item';
-    b.dataset.cat = cat.id;
-    b.textContent = i18n.pick(cat.name);
-    b.addEventListener('click', () => {
-      closeSections();
-      scrollToSection(cat.id);
-    });
-    li.append(b);
-    list.append(li);
-  }
-}
-
-function openSections() {
-  renderSectionsList();
-  $('sections').hidden = false;
-  document.body.style.overflow = 'hidden';
-  $('sectionsBack').focus({ preventScroll: true });
-}
-
-function closeSections() {
-  const sheet = $('sections');
-  if (sheet.hidden) return;
-  sheet.hidden = true;
-  // Only another open sheet owns the scroll lock after this point. Ordering the
-  // two the other way round would let closing this sheet unlock a review sheet
-  // that is still open.
-  if ($('review').hidden && $('dish').hidden) document.body.style.overflow = '';
-}
-
 /* ============================================================== dish sheet */
+
 
 /*
  * One dish, opened from its card or from the hero.
@@ -1335,7 +1053,7 @@ function closeDishSheet() {
   if (!sheet || sheet.hidden) return;
   sheet.hidden = true;
   delete sheet.dataset.item;
-  if ($('review').hidden && $('sections').hidden) document.body.style.overflow = '';
+  if ($('review').hidden) document.body.style.overflow = '';
 }
 
 /**
@@ -1860,7 +1578,7 @@ async function refreshService() {
 function closeReview() {
   $('review').hidden = true;
   // Any other sheet still open owns the scroll lock from here.
-  if ($('dish').hidden && $('sections').hidden) document.body.style.overflow = '';
+  if ($('dish').hidden) document.body.style.overflow = '';
 }
 
 function renderReview() {
@@ -1901,6 +1619,7 @@ function renderReview() {
           <span class="line__name">${escapeHtml(i18n.pick(item.name))}</span>
           ${out}
           ${i18n.secondaryOf(item.name) ? `<span class="line__alt" lang="${altLang}">${escapeHtml(i18n.secondaryOf(item.name))}</span>` : ''}
+          <span class="line__unit">${priceLabel(item.price)}</span>
         </div>
         <div class="line__qty">
           <button class="step" type="button" data-act="dec" data-id="${item.id}" aria-label="${escapeHtml(i18n.t('guest.decrease'))}">&minus;</button>
@@ -2041,14 +1760,6 @@ function toast(message, tone = 'ok') {
 function wire() {
   $('search').addEventListener('input', onSearchInput);
   $('searchClear').addEventListener('click', clearSearch);
-  $('railPrev').addEventListener('click', () => scrollRailBy(-1));
-  $('railNext').addEventListener('click', () => scrollRailBy(1));
-  $('railAll').addEventListener('click', openSections);
-  $('sectionsBack').addEventListener('click', closeSections);
-  $('rail').addEventListener('wheel', onRailWheel, { passive: false });
-  $('rail').addEventListener('keydown', onRailKey);
-  $('rail').addEventListener('scroll', updateArrowState, { passive: true });
-  wireRailDrag();
 
   window.addEventListener('resize', () => {
     measureTools();
@@ -2062,7 +1773,6 @@ function wire() {
     // How much of the bar is showing is a fact about the width, so a narrower
     // window can bring a chevron back or take it away. Recomputed here rather
     // than trusted from the last scroll, which may have been at another size.
-    updateArrowState();
   });
 
   /*
@@ -2197,7 +1907,6 @@ function wire() {
       // Topmost sheet first. The dish sheet is the one most likely to be open,
       // because it is the one a guest opens from the middle of scrolling.
       if (!$('dish').hidden) closeDishSheet();
-      else if (!$('sections').hidden) closeSections();
       else if (!$('review').hidden) closeReview();
       else if (state.query) clearSearch();
     }

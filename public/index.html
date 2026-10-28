@@ -97,40 +97,6 @@
     </div>
     <p class="tools__count" id="resultCount" hidden aria-live="polite"></p>
 
-    <div class="tools__nav">
-      <!--
-        Drawn, not typed. The old controls were the ‹ character and a right
-        single quote mark, which are font-dependent punctuation: one rendered as
-        a faint glyph, the other as something that is simply not a chevron. A
-        pair of single-stroke paths is the same mark in every font on every
-        device, and it costs one element and no request.
-      -->
-      <button class="arrow" type="button" id="railPrev" aria-label="Previous sections" tabindex="-1">
-        <svg class="arrow__chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false">
-          <path d="M14.5 5 8 12l6.5 7"></path>
-        </svg>
-      </button>
-
-      <nav class="rail" id="rail" aria-label="Menu sections" tabindex="0"></nav>
-
-      <button class="arrow" type="button" id="railNext" aria-label="Next sections" tabindex="-1">
-        <svg class="arrow__chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false">
-          <path d="M9.5 5 16 12l-6.5 7"></path>
-        </svg>
-      </button>
-
-      <!--
-        Opens the sheet listing every section. It used to unwrap this bar into
-        wrapped chips instead, which made a STICKY bar as tall as the whole
-        section list and then took the chips away from scrolling. One list, in
-        its own sheet, resizes nothing behind it.
-      -->
-      <button class="tools__all" type="button" id="railAll" aria-haspopup="dialog"></button>
-    </div>
   </div>
 
   <!-- ========================= section tiles ========================= -->
@@ -194,34 +160,6 @@
       <path d="m5.5 11.5 6.5-6.5 6.5 6.5"></path>
     </svg>
   </button>
-</div>
-
-<!-- ========================= all sections ========================== -->
-<!--
-  Every section of the menu, one per row, over the menu. The category bar beside
-  the search field is the shortcut; this is the list behind it, and it is a sheet
-  rather than a second row of chips because seventeen chips wrapping inside a
-  sticky bar would stand in front of a screenful of dishes.
-
-  Built by renderSectionsList() on open and never kept in the document: a search
-  that hid every section would otherwise leave it offering taps to headings that
-  are not on screen.
--->
-<div class="sheet" id="sections" hidden aria-modal="true" role="dialog" aria-labelledby="sectionsTitle">
-  <div class="sheet__inner">
-    <header class="sheet__head">
-      <button class="sheet__back" type="button" id="sectionsBack">
-        <svg class="sheet__backmark" viewBox="0 0 24 24" width="15" height="15" fill="none"
-             stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false">
-          <path d="M14.5 5 8 12l6.5 7"></path>
-        </svg>
-        <span class="visually-hidden" id="sectionsBackLabel"></span>
-      </button>
-      <h2 id="sectionsTitle"></h2>
-    </header>
-    <ul class="seclist" id="sectionsList"></ul>
-  </div>
 </div>
 
 <!-- ============================= dish sheet ============================ -->

@@ -135,11 +135,8 @@
   /*
    * How far the category row's edge fade reaches in.
    *
-   * A layout constant rather than a spacing step, like the 44px target and the
-   * card gutter: no step on the 8px scale is the width over which a chip stops
-   * reading as cut off. 20px is about a third of a chip's own width, which is
-   * where the eye reads "softened" rather than "cropped". Named so the four fade
-   * rules below cannot drift apart from each other.
+   * Kept as a named token so any future edge treatment can reference it, but the
+   * category row is now a simple horizontal scroll of tiles with no edge mask.
    */
   --rail-fade: 20px;
 }
@@ -284,14 +281,12 @@ body {
 /*
  * Sticky, on the page ground, closed by one hairline. The box is full-bleed so
  * the ground runs to both edges of the phone, and each child is capped at
- * --content-width so the search field, the chips and the menu all start at the
- * same x.
+ * --content-width so the search field and the menu start at the same x.
  *
- * 104px, and that is a budget rather than a preference. It is 8 of padding, a
- * 44px field, and a 44px row of chips - the smallest that keeps every control
- * in here a 44px target. The bar is sticky, so every pixel of it is a pixel of
- * a dish row it is standing in front of; guest.js measures the result into
- * --tools-h, which is what puts a tapped section heading clear underneath it.
+ * The bar is now a single search row beneath the brand header; the image-based
+ * category tiles live just under it and scroll horizontally on narrow phones.
+ * guest.js measures the bar's height into --tools-h, which is what puts a
+ * tapped section heading clear underneath it.
  */
 .tools {
   position: sticky;
@@ -303,8 +298,7 @@ body {
 }
 
 .tools__search,
-.tools__count,
-.tools__nav {
+.tools__count {
   width: 100%;
   max-width: var(--content-width);
   margin-inline: auto;
@@ -383,190 +377,22 @@ body {
   padding-top: var(--space-1);
 }
 
-/* --------------------------- section rail --------------------------- */
-
-/*
- * The row, not the scroller: the rail inside is the one that scrolls
- * horizontally, so that the "all sections" control can stay pinned at the
- * right edge instead of sliding away with the chips.
- *
- * No padding of its own. The chips inside are already 44px, so a rail padded
- * by a step above and below would be 60px of sticky bar holding 44px of
- * control - eight pixels of nothing, eight times over, on every screen.
- *
- * One horizontal row, always. This used to have a second state in which it
- * unwrapped into wrapped chips and grew to the height of the whole section
- * list - inside a STICKY bar, so it stood in front of the dishes behind it.
- * There is no wrapping state any more and no flex-wrap rule to allow one: every
- * section is one tap away in the sheet #railAll opens, and the bar is always
- * exactly one row tall whatever the venue's menu looks like.
- */
-.tools__nav {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-bottom: 8px;
-}
-
-.rail {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-behavior: smooth;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  -webkit-overflow-scrolling: touch;
-  /*
-   * The fade is a mask over the first and last 20px, so the chips must never
-   * come to rest inside it. Padding the row puts the first and last chip one
-   * fade-width in from the edges at either end of the scroll; centreChip()
-   * keeps the same clearance in the middle. Without this, a centred chip could
-   * still sit under the fade and read as half-cut.
-   */
-  padding-block: 0;
-  padding-inline: var(--rail-fade);
-}
-
-.rail::-webkit-scrollbar { display: none; }
-.rail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/*
- * Edge fades, drawn with a mask rather than a painted fill. See the note in
- * e2e.js - the reason is a rule, not a preference.
- *
- * Four states, not two, and that is the fix. Two rules - one for the left edge and
- * one for the right - cannot both be true on one element: they set the same
- * property, so the one written second wins and the other edge is hard-clipped
- * again. updateArrowState() sets both attributes at once whenever the row
- * overflows at both ends, which is the normal state of a six-section row on a
- * 390px phone, so the pair below is the case that actually happens.
- *
- * 20px rather than the 8px it was, for the same reason: at 8px a chip reads as
- * sliced rather than as faded, and on a phone - where the chevrons are hidden and
- * the fade is the only thing left saying there is more of this row - that
- * difference is the whole message.
- */
-.rail[data-fade-l][data-fade-r] {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 calc(100% - var(--rail-fade)), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 calc(100% - var(--rail-fade)), transparent 100%);
-}
-
-.rail[data-fade-l]:not([data-fade-r]) {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 100%);
-  mask-image: linear-gradient(to right, transparent 0, #000 var(--rail-fade), #000 100%);
-}
-
-.rail[data-fade-r]:not([data-fade-l]) {
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
-}
-
-@media (prefers-reduced-motion: reduce) { .rail { scroll-behavior: auto; } }
-
-/* Chevrons. A pointer device only, so they are a convenience rather than a
-   target; they are 44px anyway because the rule is not worth breaking for the
-   one device that never sees them. */
-.arrow {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  color: var(--ink-soft);
-  border-radius: var(--radius);
-  background: transparent;
-}
-
-.arrow__chev { display: block; }
-
-.arrow:hover { color: var(--ink); background: var(--paper); }
-.arrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.arrow[hidden] { display: none; }
-
-@media (pointer: coarse) { .arrow { display: none; } }
-
-/* Rail chips: pills, 44px, quiet until one is current. */
-.rail__chip {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper);
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 0.8125rem;
-  line-height: 1.3;
-  color: var(--ink-soft);
-  white-space: nowrap;
-  transition: color var(--quick) var(--ease), background var(--quick) var(--ease), border-color var(--quick) var(--ease);
-}
-
-.rail__chip:hover { color: var(--ink); background: var(--paper); border-color: var(--line-strong); }
-
-/*
- * The current section, on the brass tint with petrol text rather than a filled
- * green pill. Brass on this cream is a rule colour and not a text colour, so the
- * text stays petrol - which is the same pairing the Send button uses, and the
- * one this stylesheet already had a contrast note for.
- */
-.rail__chip[aria-current='true'] {
-  background: var(--accent);
-  color: var(--primary);
-  border-color: var(--accent);
-}
-
-.rail__chip[aria-current='true']:hover {
-  background: var(--accent);
-  color: var(--primary);
-  border-color: var(--accent);
-}
-
-.rail__chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.rail[data-dragging] { scroll-behavior: auto; cursor: grabbing; }
-.rail[data-dragging] .rail__chip { pointer-events: none; }
-
-/* A pill to match the chips it sits beside, and 44px like them. It opens the
-   section sheet rather than changing this bar, so there is no pressed state to
-   style: it is a button that opens something, and it is never "on". */
-.tools__all {
-  flex-shrink: 0;
-  margin-left: var(--space-1);
-  min-height: 44px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 0.75rem;
-  color: var(--ink-soft);
-  white-space: nowrap;
-}
-
-.tools__all:hover { color: var(--ink); border-color: var(--line-strong); }
-.tools__all:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
 /* ========================== section tiles ========================== */
 
 /*
- * One tile per section, under the search field and above the hero: 96x96
- * rounded photographs in a horizontal scrolling row, each with the section
- * name (English and Amharic) on a dark strip. A section without a photograph
- * is a quiet tinted tile instead. Tapping a tile scrolls to that section.
- * The compact chips stay in the sticky bar above; this is the picture
- * shortcut beside them.
+ * One tile per section, under the search field and above the hero: a rounded
+ * photograph with the section name (English and Amharic) in a clean label area
+ * beneath it. A section without a photograph is a quiet tinted tile instead.
+ * Tapping a tile scrolls to its section. This row is now the single
+ * category-navigation row: it sits beneath the search field and scrolls
+ * horizontally on narrow phones.
+ *
+ * The photograph stays clear and unobstructed - there is no overlay or strip on
+ * top of it. The name lives in the label area beneath, in high-contrast ink.
  */
 .tiles {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-2);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -579,39 +405,69 @@ body {
 .tiles::-webkit-scrollbar { display: none; }
 .tiles[hidden] { display: none; }
 
+/*
+ * Each tile is a single tap target: photograph on top, category name beneath.
+ * Wide enough to identify the dish at a glance, but not so wide that the row
+ * loses its horizontal-scrolling character on a narrow phone.
+ */
 .tile {
   flex: 0 0 auto;
-  width: 96px;
-  height: 96px;
+  width: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   border-radius: var(--card-radius);
-  overflow: hidden;
-  background: var(--chalk-deep);
-  position: relative;
+  border: 1px solid var(--line);
+  background: var(--paper);
   cursor: pointer;
+  padding: 0 0 var(--space-2) 0;
+  transition: border-color var(--quick) var(--ease), background var(--quick) var(--ease);
 }
-.tile img {
+.tile:hover { border-color: var(--line-strong); }
+
+.tile__img {
   width: 100%;
-  height: 100%;
+  height: 110px;
+  border-radius: var(--card-radius) var(--card-radius) 0 0;
   object-fit: cover;
   display: block;
+  background: var(--chalk-deep);
 }
-.tile--tinted img { display: none; }
+.tile--tinted .tile__img { background: var(--chalk-deep); }
 
-.tile__strip {
-  position: absolute;
-  left: 0; right: 0; bottom: 0;
-  padding: 5px 7px;
-  background: color-mix(in srgb, var(--ink) 72%, transparent);
-  color: var(--paper);
+/*
+ * The label area beneath the photograph: clean, high-contrast, never obscuring
+ * the photo itself.
+ */
+.tile__label {
+  text-align: center;
+  padding-top: var(--space-1);
+  line-height: 1.3;
+}
+.tile__en {
+  display: block;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.6875rem;
-  line-height: 1.25;
-  text-align: center;
-  overflow: hidden;
+  font-size: 0.875rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
-.tile__en { display: block; }
-.tile__am { display: block; font-size: 0.625rem; color: color-mix(in srgb, var(--paper) 78%, transparent); }
+.tile__am {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The section the guest is currently scrolled to, highlighted with the brand's
+ * accent rule so the single navigation row stays synchronized with the menu.
+ */
+.tile[data-active] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--paper));
+}
+.tile[data-active] .tile__en { color: var(--primary); }
 
 .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile:active { background: var(--petrol-tint); }
@@ -1617,6 +1473,24 @@ body {
   overflow-wrap: break-word;
 }
 
+/* Discreet path for the venue operator to reach the staff sign-in page.
+   It links only to the login screen and never bypasses authentication. */
+.menufoot__staff {
+  margin-top: var(--space-2);
+  color: var(--primary);
+}
+.menufoot__staff:hover,
+.menufoot__staff:focus-visible {
+  color: var(--petrol-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.menufoot__staff:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 .menufoot__demo {
   margin-top: var(--space-2);
   font-size: 0.625rem;
@@ -1835,14 +1709,14 @@ body {
     "name  total"
     "qty   qty";
   column-gap: var(--space-2);
-  row-gap: var(--space-2);
+  row-gap: var(--space-1);
   align-items: center;
-  padding: var(--space-2);
+  padding: var(--space-1);
   background: var(--paper);
   border: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   border-radius: var(--card-radius);
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-1);
 }
 
 .line--photo {
@@ -1887,6 +1761,16 @@ body {
   overflow-wrap: break-word;
 }
 
+/* The unit price, printed small and quiet beneath the name so the quantity,
+   unit price and line total stay in one unambiguous relationship. */
+.line__unit {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+  overflow-wrap: break-word;
+}
+
 .line__alt {
   display: block;
   margin-top: 3px;
@@ -1906,8 +1790,8 @@ body {
   justify-self: start;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1);
+  gap: var(--space-0);
+  padding: var(--space-0);
   border-radius: var(--radius);
   background: var(--chalk-deep);
 }

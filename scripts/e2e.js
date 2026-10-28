@@ -533,20 +533,15 @@ group('5. One-page menu contract');
     ['search', 'a search box'],
     ['searchClear', 'a clear button'],
     ['resultCount', 'a result count'],
-    ['rail', 'the category bar'],
-    ['railPrev', 'a previous arrow'],
-    ['railNext', 'a next arrow'],
-    ['railAll', 'an "all sections" button'],
+    ['tiles', 'the category tiles'],
     ['nothing', 'the empty-results message'],
     ['orderbar', 'the order bar']
   ]) {
     check(`  ...${what} is present`, page.text.includes(`id="${id}"`));
   }
 
-  check('the category bar is a real list with keyboard access',
-    page.text.includes('tabindex="0"'));
-  check('the arrow buttons are outside the keyboard tab order, as scroll controls',
-    (page.text.match(/id="rail(Prev|Next)"[^>]*tabindex="-1"/g) ?? []).length === 2);
+  check('the category tiles are real buttons with keyboard access',
+    page.text.includes('id="tiles"') && /<button[^>]*data-cat=/.test(page.text));
 
   /* Search: matches names in every language and the price, hides a section with
      nothing in it, and never leaves a bare heading behind. */
@@ -561,15 +556,15 @@ group('5. One-page menu contract');
   check('the empty state uses the exact requested wording',
     guestCfg.copy?.guest?.nothingFound?.en === 'Nothing found. Ask your waiter.');
 
-  /* Category navigation: every section in the menu has an anchor, the bar is
-     built from the same list, and the sticky offset is applied so a tap cannot
-     land a heading behind the bar. */
+  /* Category navigation: the image tiles row is the single category-navigation
+     system, built from the same category list, and the sticky offset is applied
+     so a tap cannot land a heading behind the bar. */
   const cats = (await call('/api/menu')).json?.categories ?? [];
   check('every section is given an anchor id built from its own id',
     guestJs.text.includes('id="sec-') && guestJs.text.includes('data-section='));
-  check('the category bar is built from the same category list',
+  check('the category tiles are built from the same category list',
     guestJs.text.includes('for (const cat of menu.categories)'));
-  check('tapping a section scrolls to it', guestJs.text.includes('scrollIntoView'));
+  check('tapping a category scrolls to its section', guestJs.text.includes('scrollIntoView'));
   check('  ...with smooth behaviour', /scrollIntoView\(\{[^}]*behavior:\s*'smooth'/.test(guestJs.text));
   check('sections reserve room for the sticky bar, so a tap cannot hide a heading',
     guestCss.text.includes('scroll-margin-top') && guestCss.text.includes('--tools-h'));
@@ -578,57 +573,20 @@ group('5. One-page menu contract');
   check('the spy tracks the section at the bar', guestJs.text.includes('spyUpdate'));
   /*
    * The active chip must be brought into view by moving the rail's own
-   * scrollLeft, never by scrollIntoView - which would also move the page and
-   * fight the spy that just fired. Checked against the function body rather
-   * than a window of text, because the two are neighbours in the file, and with
-   * the comments stripped out of it, because centreChip() now explains in prose
-   * exactly why it does not use scrollIntoView, and an assertion that cannot tell
-   * a rule from a comment about it fails the moment that explanation is written.
-   */
-  const centreChipBody = stripComments(guestJs.text.match(/function centreChip\([^)]*\)\s*{[\s\S]*?\n}/)?.[0] ?? '');
-  check('the active chip is kept in view without moving the page',
-    centreChipBody.length > 0 &&
-    /rail\.scrollTo/.test(centreChipBody) &&
-    !/scrollIntoView/.test(centreChipBody),
-    centreChipBody ? 'moves rail.scrollLeft, never scrollIntoView' : 'centreChip body not found');
   /*
-   * The mask fades the first and last 20px of the rail, so a chip at the edge is
-   * a chip the guest reads through a fade. The row is padded by one fade width,
-   * and a chip centred in the middle is clamped against the same two edges -
-   * otherwise the fix for the ends would not reach the chip the spy actually lit.
+   * The active tile is highlighted as the guest scrolls, so the single
+   * navigation row stays synchronised with the visible section.
    */
-  check('the lit chip is kept one fade width clear of both rail edges',
-    /\.rail\s*\{[^}]*padding-inline:\s*var\(--rail-fade\)/.test(guestCss.text) &&
-      /const safeLeft = railBox\.left \+ fade/.test(centreChipBody) &&
-      /const safeRight = railBox\.right - fade/.test(centreChipBody) &&
-      /Math\.min\(max, Math\.max\(0, left\)\)/.test(centreChipBody),
-    'the row is padded by the mask width and a centred chip is clamped inside the same edges');
-  check('the wheel only scrolls the bar while the bar has somewhere to go',
-    guestJs.text.includes('onRailWheel') && guestJs.text.includes('atEnd'));
-  check('the bar can be dragged with a pointer', guestJs.text.includes('wireRailDrag'));
-  /*
-   * "All sections" used to unwrap this bar into wrapped chips. It opens a list
-   * sheet instead, and the reason is in the stylesheet: unwrapping made a STICKY
-   * bar as tall as the whole section list and then took the chips away from
-   * scrolling. So this no longer asserts the old behaviour - it asserts the new
-   * one, and specifically that the bar cannot grow, because "one horizontal row"
-   * is only true while nothing is allowed to wrap it.
-   */
-  check('"all sections" opens a sheet of sections rather than unwrapping the bar',
-    guestJs.text.includes('openSections') &&
-      guestJs.text.includes('closeSections') &&
-      guestJs.text.includes('renderSectionsList') &&
-      !guestJs.text.includes('toggleAllSections'),
-    'a list in its own sheet; the unwrapping state is gone');
-  check('  ...and the bar still cannot wrap, so it stays one row whatever the menu',
-    /\.rail\s*\{[^}]*}/.test(guestCss.text) &&
-      !/flex-wrap:\s*wrap/.test(guestCss.text.split('.rail')[1]?.split('}')[0] ?? '') &&
-      !guestCss.text.includes('[data-all]'),
-    'no flex-wrap: wrap and no data-all rule anywhere in guest.css');
-  check('  ...and the sheet is a real dialog with one row per section',
-    page.text.includes('id="sections"') && page.text.includes('role="dialog"') &&
-      page.text.includes('id="sectionsList"') && guestCss.text.includes('.seclist__item'));
-  check('a drag over a chip does not also press it', guestJs.text.includes('moved > 6'));
+  check('the active category tile is highlighted as the guest scrolls',
+    guestJs.text.includes('setActiveTile') && guestJs.text.includes('data-active'));
+  check('the tiles row scrolls horizontally on narrow phones',
+    /\.tiles\s*\{[^}]*overflow-x:\s*auto/.test(guestCss.text));
+  check('there is only one category-navigation row (no text pill row)',
+    !guestJs.text.includes('rail__chip') && !guestCss.text.includes('.rail') &&
+    !guestJs.text.includes('renderRail'));
+  check('no dark overlay darkens the category photographs',
+    !guestCss.text.includes('tile__strip'));
+  void cats;
 
   /* Look: no emoji, and none of the things a template ships with. */
   const style = baseCss.text + guestCss.text;
