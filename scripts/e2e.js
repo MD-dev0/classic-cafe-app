@@ -540,8 +540,20 @@ group('5. One-page menu contract');
     check(`  ...${what} is present`, page.text.includes(`id="${id}"`));
   }
 
-  check('the category tiles are real buttons with keyboard access',
-    page.text.includes('id="tiles"') && /<button[^>]*data-cat=/.test(page.text));
+  /* The tile container is in the static page; the tiles themselves are built by
+     renderTiles() after boot, so they are not in index.html's markup. */
+  check('the guest page holds the category tile container',
+    page.text.includes('id="tiles"'));
+  check('renderTiles() builds real buttons',
+    guestJs.text.includes("document.createElement('button')"));
+  check('each button is a plain button, not a link or a div',
+    guestJs.text.includes("tile.type = 'button'"));
+  check('each button carries its category identifier',
+    guestJs.text.includes("tile.dataset.cat = cat.id"));
+  check('the buttons are appended into the tile container',
+    guestJs.text.includes('tiles.append(tile)'));
+  check('tapping a tile scrolls to its own section',
+    guestJs.text.includes("scrollToSection(cat.id)"));
 
   /* Search: matches names in every language and the price, hides a section with
      nothing in it, and never leaves a bare heading behind. */
@@ -562,8 +574,8 @@ group('5. One-page menu contract');
   const cats = (await call('/api/menu')).json?.categories ?? [];
   check('every section is given an anchor id built from its own id',
     guestJs.text.includes('id="sec-') && guestJs.text.includes('data-section='));
-  check('the category tiles are built from the same category list',
-    guestJs.text.includes('for (const cat of menu.categories)'));
+  check('the category tiles are built from the menu category list (the nullish fallback is allowed)',
+    /for\s*\(const\s+cat\s+of\s+menu\.categories\s*(\?\?\s*\[\])?\s*\)/.test(guestJs.text));
   check('tapping a category scrolls to its section', guestJs.text.includes('scrollIntoView'));
   check('  ...with smooth behaviour', /scrollIntoView\(\{[^}]*behavior:\s*'smooth'/.test(guestJs.text));
   check('sections reserve room for the sticky bar, so a tap cannot hide a heading',
@@ -594,19 +606,21 @@ group('5. One-page menu contract');
     !EMOJI.test(style) && !EMOJI.test(guestJs.text));
   check('no drop shadows on the menu', !/box-shadow/.test(guestCss.text));
   /*
-   * No gradient on any surface. One exception, and it is deliberate: the
-   * category bar's edge fade is a mask, not a background, and it is the "soft
-   * fade at the edges" the bar was asked for. It is allowed here so that adding
-   * a gradient wash anywhere else still fails.
+   * No gradient on any surface. The category bar used to have an edge fade, but
+   * it was deliberately removed: the row scrolls, the photographs stay clear and
+   * unobstructed, and the labels sit beneath them. No gradient mask is required
+   * or allowed, so any gradient wash anywhere still fails.
    */
-  const withoutMasks = guestCss.text
-    .replace(/-?(?:webkit-)?mask-image\s*:[^;]+;/g, '')
-    .replace(/-?(?:webkit-)?mask\s*:[^;]+;/g, '');
-  check('no gradient on any surface (the bar edge fade is a mask, and is allowed)',
-    !/linear-gradient|radial-gradient|conic-gradient/.test(withoutMasks),
-    (withoutMasks.match(/[^;{}]*linear-gradient[^;]*/) ?? [''])[0].trim().slice(0, 60));
-  check('  ...and the edge fade is a mask on the bar, not a painted background',
-    /mask-image\s*:\s*linear-gradient/.test(guestCss.text) && !/background[^;]*linear-gradient/.test(guestCss.text));
+  /* The edge mask is gone by design: the row scrolls, the photographs stay
+     clear and unobstructed, and the labels sit beneath them in high-contrast
+     ink. Nothing here requires a gradient mask. */
+  check('no edge mask remains on the category row',
+    !/-?(webkit-)?mask-image\s*:/.test(guestCss.text) &&
+    !/-?(webkit-)?mask\s*:/.test(guestCss.text));
+  check('no gradient is painted as a bar edge fade',
+    !/linear-gradient|radial-gradient|conic-gradient/.test(guestCss.text));
+  check('category names are legible beneath the photograph',
+    /\.tile__label/.test(guestCss.text));
   /*
    * The grid and the card. Both halves of this used to be about ONE column of
    * list rows and neither survives: the grid is two equal columns, and a card is
