@@ -16,7 +16,7 @@ import { applyTheme, renderLogo, escapeHtml } from './theme.js';
  * i18n.js rather than here, because the history panel reads the same stored
  * columns through the same helpers.
  */
-import { makeI18n, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate, isoDate } from './i18n.js';
+import { makeI18n, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate, createdClock, isoDate } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -77,6 +77,7 @@ const state = {
   lastUpdated: null,
   historyFilter: 'all',
   historyLoaded: false,
+  historyOrders: [],
   codesRendered: false,
   /*
    * Sound.
@@ -921,8 +922,10 @@ function renderHistoryRows() {
   const summary = $('historySummary');
 
   const delivered = orders.filter((o) => !!o.delivered_at);
-  const tooks = delivered.map((o) => fulfilment(o, i18n)).filter((t) => t !== null);
-  const average = tooks.length ? tooks.reduce((a, b) => a + b, 0) / tooks.length : null;
+  const tookMs = delivered
+    .map((o) => o.delivered_at && o.created_at ? new Date(o.delivered_at).getTime() - new Date(o.created_at).getTime() : null)
+    .filter((t) => t != null && Number.isFinite(t));
+  const average = tookMs.length ? tookMs.reduce((a, b) => a + b, 0) / tookMs.length : null;
 
   summary.hidden = false;
   $('historySummary').innerHTML =
