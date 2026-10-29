@@ -142,7 +142,7 @@ async function boot() {
 }
 
 function fetchConfig() {
-  return fetchWithRetry('/api/config', true);
+  return fetchWithRetry('/api/config', true).then((res) => res.json());
 }
 
 /*

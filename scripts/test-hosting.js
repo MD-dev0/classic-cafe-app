@@ -658,3 +658,22 @@ test('guest.js retries config and menu on failure with a timeout and backoff', (
   assert.match(guest, /Waking up, one moment…/, 'the waking message is shown');
   assert.match(guest, /id="retryBtn"/, 'a Retry button is shown');
 });
+
+test('staff.js parses /api/config into an object instead of storing the raw Response', () => {
+  const staff = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+  assert.match(staff, /function fetchConfig\(\)/, 'fetchConfig is defined');
+  assert.match(staff, /\.then\s*\(\s*\(res\)\s*=>\s*res\.json\(\)\s*\)/, 'fetchConfig parses the JSON body');
+  assert.doesNotMatch(staff, /return fetchWithRetry\('\.\/api\/config'\);/, 'fetchConfig does not return the raw Response');
+});
+
+test('the config endpoint returns the brand the staff login paints', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    const config = await getJson(server.port, '/api/config');
+    assert.equal(config.status, 200, '/api/config is reachable');
+    assert.equal(typeof config.body.brand?.name?.en, 'string', 'brand.name.en is a string');
+    assert.ok(config.body.brand.name.en.trim(), 'brand.name.en is non-empty');
+  } finally {
+    await stopServer(server.child);
+  }
+});
