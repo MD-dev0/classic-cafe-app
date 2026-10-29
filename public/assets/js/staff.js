@@ -474,6 +474,15 @@ function render() {
   const { i18n } = state;
   const orders = visibleOrders(state.orders);
 
+  /* Only the active panel is ever visible. Three of the four panels carry the
+     HTML `hidden` attribute by default, and nothing else in the app ever toggles
+     it, so without this the board, menu, history and codes panels all stay hidden
+     no matter which tab is selected. Keep them in step with state.tab on every
+     render so switching tabs always shows the matching panel. */
+  for (const panel of ['orders', 'menu', 'history', 'codes']) {
+    $(`panel-${panel}`).hidden = panel !== state.tab;
+  }
+
   if (state.tab === 'orders') {
     renderTabs(orders);
     renderPlaces(state.orders);
