@@ -1204,7 +1204,10 @@
 
   /* ------------------------------- cards ------------------------------ */
 
-  .lanes { gap: 12px; padding: 12px var(--gutter) 40px; }
+  .lanes {
+    gap: 12px;
+    padding: 12px var(--gutter) max(78px, env(safe-area-inset-bottom, 0));
+  }
 
   /* The left padding grows with the 6px status edge rather than sitting at 14px:
      the figure beside it is the lane colour, and the text should start where
@@ -1293,6 +1296,8 @@
     border-top: 1px solid var(--line);
     border-bottom: 0;
     padding: 0;
+    /* Lift the bar above a phone's home indicator so it is never clipped. */
+    padding-bottom: env(safe-area-inset-bottom, 0);
   }
   .lanes { padding-bottom: 78px; }
 }

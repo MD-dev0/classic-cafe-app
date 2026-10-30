@@ -75,6 +75,11 @@ const state = {
   backoffIndex: 0,
   failCount: 0,
   lastUpdated: null,
+  /*
+   * True until the first poll has picked the lane to open on. A phone should
+   * open on the first lane that actually has orders, not always on "To confirm".
+   */
+  initialLane: true,
   historyFilter: 'all',
   historyLoaded: false,
   historyOrders: [],
@@ -387,6 +392,16 @@ async function refresh() {
   }
 
   state.orders = orders;
+  /*
+   * Open on the first lane that has orders, so a phone does not land on an empty
+   * "To confirm" lane while Preparing / Ready have work. Only on the very first
+   * poll - a waiter's own lane choice is respected after that.
+   */
+  if (state.initialLane) {
+    state.initialLane = false;
+    const picked = LANES.find((lane) => orders.some((o) => o.status === lane));
+    if (picked) state.lane = picked;
+  }
   paintOffline();
   render();
   state.pollInFlight = false;
@@ -852,6 +867,7 @@ function renderHistoryPanel() {
   head('hhCreated', 'staff.sinceSent');
   head('hhDelivered', 'staff.deliveredAt');
   head('hhTook', 'staff.fulfilment');
+  head('hhWait', 'staff.waiting');
   head('hhPlace', 'staff.historyFilterPlace');
   head('hhItems', 'guest.items');
   head('hhStatus', 'staff.delivered');
@@ -929,7 +945,7 @@ function renderHistoryRows() {
 
   summary.hidden = false;
   $('historySummary').innerHTML =
-    `<strong>${escapeHtml(delivered.length)}</strong> ${escapeHtml(i18n.t(delivered.length === 1 ? 'guest.item' : 'guest.items'))} ${escapeHtml(i18n.t('staff.summaryDelivered'))}  •  ` +
+    `<strong>${escapeHtml(delivered.length)}</strong> ${escapeHtml(i18n.t('staff.summaryDelivered'))}  •  ` +
     `<strong>${escapeHtml(average === null ? i18n.t('staff.notRecorded') : Math.round(average / 60000) + ' min')}</strong> ${escapeHtml(i18n.t('staff.summaryAverage'))}`;
 
   $('hEmpty').hidden = orders.length > 0;
