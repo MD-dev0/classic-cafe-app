@@ -70,6 +70,20 @@ const RETIRED_IDS = (() => {
   }
 })();
 
+/* Which dishes the floor has marked sold out, independent of the file.
+   Read from the database so the availability contract below can account for
+   the floor state rather than assuming the file and the API always agree. */
+const SOLD_OUT_IDS = (() => {
+  try {
+    const db = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+    const rows = db.prepare('SELECT id FROM MENU_ITEMS WHERE sold_out = 1 AND retired = 0 ORDER BY id').all();
+    db.close();
+    return new Set(rows.map((r) => r.id));
+  } catch {
+    return new Set();
+  }
+})();
+
 /* Which languages the switcher actually offers. */
 function cfg_offer() {
   const c = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
@@ -246,13 +260,28 @@ group('2. Branding and menu come from data');
   check('  ...photo paths are the ones in the file',
     items.every((i) => (i.image_url ?? null) === (data.items.find((d) => d.id === i.id)?.photo ?? null)));
 
-  /* The menu is live: an item marked unavailable stays listed and is refused. */
+  /* The menu is live: an item marked unavailable stays listed and is refused.
+     Availability on the API is the file's `available` flag AND the floor's
+     `sold_out` state folded together (db.readMenu): `available ===
+     (file.available !== false) && !soldOut`. The file and the floor are
+     independent, so neither alone predicts the API once the floor has marked a
+     dish. Verify the folded contract for every listed item instead of assuming
+     the file and the API always agree. */
   const soldOut = data.items.filter((i) => i.available === false);
-  if (soldOut.length) {
-    check('  ...unavailable items are still listed', items.filter((i) => !i.available).length === soldOut.length);
-  } else {
-    check('  ...nothing is marked unavailable today (none in the file)', items.every((i) => i.available));
+  const byId = new Map(items.map((i) => [i.id, i]));
+  let availabilityOk = true;
+  let availabilityDetail = '';
+  for (const it of data.items) {
+    const expected = it.available !== false && !SOLD_OUT_IDS.has(it.id);
+    const actual = byId.get(it.id)?.available === true;
+    if (expected !== actual) {
+      availabilityOk = false;
+      availabilityDetail = `${it.id} ${it.name?.en ?? ''}: expected available=${expected}, got ${actual}`;
+      break;
+    }
   }
+  check('  ...each listed item\u2019s availability is the file flag and the floor\u2019s sold-out state folded together',
+    availabilityOk, availabilityDetail);
 
   /*
    * Items for the ordering test, taken from the file so they cannot go stale.
