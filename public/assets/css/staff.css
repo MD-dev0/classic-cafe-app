@@ -268,6 +268,13 @@
 
 .navlink[aria-current='page']:hover { border-bottom-color: var(--brass-light); }
 
+/* The speaker is an icon button, not a text target: keep it a fixed-size box
+   so it never stretches with the header row on a phone. The slash shows while
+   new-order sound is off; the filled speaker shows while it is on. */
+.shead__actions .navlink#sheadSound { flex: 0 0 auto; }
+.shead__speaker [data-slash] { display: none; }
+.shead__actions .navlink#sheadSound[aria-pressed='false'] .shead__speaker [data-slash] { display: block; }
+
 /* Sign out sits at the end of the row and is the one destructive control in it, so
    it is set apart by weight rather than by a filled plate or a red field. */
 .navlink--out { font-weight: 400; }
@@ -1290,6 +1297,7 @@
 @media (max-width: 899px) {
   .apptabs {
     position: fixed;
+    top: auto;
     bottom: 0;
     left: 0;
     right: 0;
@@ -1299,7 +1307,7 @@
     /* Lift the bar above a phone's home indicator so it is never clipped. */
     padding-bottom: env(safe-area-inset-bottom, 0);
   }
-  .lanes { padding-bottom: 78px; }
+  .lanes { padding-bottom: max(78px, env(safe-area-inset-bottom, 0)); }
 }
 
 /* Panels. Only one is ever visible. */

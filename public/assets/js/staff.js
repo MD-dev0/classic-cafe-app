@@ -93,7 +93,12 @@ const state = {
   audio: null,
   soundOn: false,
   soundTimer: null,
-  wakeLock: null
+  wakeLock: null,
+  /*
+   * Orders that have already been chimed, so an order is announced at most once
+   * and an order already on the board at sign-in is never announced.
+   */
+  chimed: new Set()
 };
 
 /* ------------------------------------------------------------------ fetch */
@@ -231,7 +236,10 @@ function enterApp(staff) {
   $('sheadMark').innerHTML = renderLogo(state.config, { size: 24, tone: 'brassLight' });
   $('profileName').textContent = staff.name;
   $('profileRole').textContent = staff.role;
+  state.soundOn = soundLoad();
   $('profileBtn').textContent = state.i18n.t('staff.profile');
+  $('sheadSound').setAttribute('aria-pressed', String(state.soundOn));
+  paintProfile();
   paintTabs();
   tickClock();
   render();
@@ -240,6 +248,18 @@ function enterApp(staff) {
   startSoundLoop();
   updateWakeLock();
   gotoTabFromHash();
+}
+
+/*
+ * Profile sheet copy. Set once at sign-in and repainted whenever the language
+ * changes, so every label and button is readable in the venue's language.
+ */
+function paintProfile() {
+  const { i18n } = state;
+  $('profileLanguageLabel').textContent = i18n.t('staff.language');
+  $('chimeSwLabel').textContent = i18n.t('staff.chime');
+  $('testSoundBtn').textContent = i18n.t('staff.testSound');
+  $('signOutBtn').textContent = i18n.t('staff.signOut');
 }
 
 function paintTabs() {
@@ -271,6 +291,7 @@ function renderLangbar() {
     if (!$('app').hidden) {
       paintTabs();
       render();
+      paintProfile();
       if (state.tab === 'menu') {
         paintStock();
         if (state.menu) renderMenuList();
@@ -375,7 +396,10 @@ async function refresh() {
 
   // Anything not seen before gets the one-off arrival flash.
   if (state.first) {
-    for (const o of orders) state.known.add(o.id);
+    for (const o of orders) {
+      state.known.add(o.id);
+      state.chimed.add(o.id); // already on the board: never announced
+    }
     state.first = false;
   } else {
     state.fresh = new Set(orders.filter((o) => !state.known.has(o.id)).map((o) => o.id));
@@ -385,10 +409,15 @@ async function refresh() {
   /*
    * One chime per order that has just appeared, not one per poll. The first poll
    * after signing in is silent, or the board would ring for every order on it.
+   * Silent while sound is off.
    */
-  if (!state.first && state.settings.chime && state.fresh?.size) {
+  if (!state.first && state.soundOn && state.fresh?.size) {
     let n = 0;
-    for (const id of state.fresh) chime(n++);
+    for (const id of state.fresh) {
+      if (state.chimed.has(id)) continue;
+      state.chimed.add(id);
+      chime(n++);
+    }
   }
 
   state.orders = orders;
@@ -666,13 +695,26 @@ function paintStock() {
   paintSwitches();
 }
 
+/*
+ * Shared sound toggle used by the Profile switch and the header speaker.
+ * Persists to localStorage (off by default, enabled only by a tap) and keeps
+ * the switch, banner and wake lock in step.
+ */
+function toggleSound(on) {
+  state.soundOn = on;
+  soundSave(on);
+  paintSwitches();
+  updateWakeLock();
+  if (on) unlockAudio();
+}
+
 /** Reflect the settings we hold. Both the menu panel switch and the profile
  *  sheet switch are painted from the same aria-pressed state. */
 function paintSwitches() {
   const pauseSw = $('pauseSw');
   const chimeSw = $('chimeSw');
   if (pauseSw) pauseSw.setAttribute('aria-pressed', String(state.settings.orderingPaused));
-  if (chimeSw) chimeSw.setAttribute('aria-pressed', String(state.settings.chime));
+  if (chimeSw) chimeSw.setAttribute('aria-pressed', String(state.soundOn));
   paintPauseBar();
   paintOffline();
   soundBanner();
@@ -1063,6 +1105,30 @@ async function renderCodesPanel() {
 /* -------------------------------------------------------------- the chime */
 
 /*
+ * Sound on/off is a client preference kept in localStorage so it survives a
+ * reload without a server round trip. It defaults to off and is enabled only by
+ * a tap on the header speaker or the Profile switch. All reads/wraps are
+ * try/catch so private mode or a blocked quota never breaks the board.
+ */
+const SOUND_KEY = 'gara.staffsound';
+
+function soundLoad() {
+  try {
+    return localStorage.getItem(SOUND_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function soundSave(on) {
+  try {
+    localStorage.setItem(SOUND_KEY, on ? '1' : '0');
+  } catch {
+    /* silent: storage unavailable or quota full */
+  }
+}
+
+/*
  * Synthesised, not loaded: three sine tones climbing a major chord, each with a
  * soft attack and a tail, at full gain. No audio file to fetch.
  */
@@ -1120,8 +1186,12 @@ function startSoundLoop() {
   if (state.soundTimer) return;
   state.soundTimer = setInterval(() => {
     if (!state.soundOn || state.tab !== 'orders') return;
-    if (!state.orders.some((o) => o.status === 'new')) return;
-    chime();
+    const due = state.orders.filter((o) => o.status === 'new' && !state.chimed.has(o.id));
+    if (!due.length) return;
+    for (const o of due) {
+      state.chimed.add(o.id);
+      chime();
+    }
     if (navigator.vibrate) navigator.vibrate([200]);
   }, CHIME_REPEAT_MS);
 }
@@ -1263,7 +1333,13 @@ function wire() {
     setSetting('orderingPaused', false);
   });
   $('chimeSw').addEventListener('click', () => {
-    setSetting('chime', $('chimeSw').getAttribute('aria-pressed') !== 'true');
+    toggleSound($('chimeSw').getAttribute('aria-pressed') !== 'true');
+  });
+
+  $('sheadSound').addEventListener('click', () => {
+    const on = $('sheadSound').getAttribute('aria-pressed') !== 'true';
+    $('sheadSound').setAttribute('aria-pressed', String(on));
+    toggleSound(on);
   });
 
   $('profileBtn').addEventListener('click', openProfile);
