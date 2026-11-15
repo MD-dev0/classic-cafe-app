@@ -25,10 +25,10 @@ no order fixtures. For that reason the live customer-ordering switch lands in
 Slice 3, together with the kitchen and availability work. The final V1 state has
 customer ordering off. Nothing is deployed before V1 is done.
 
-The existing status value `delivered` is proposed to stay in the database for V1,
-but every staff-facing label becomes **Completed**. This avoids rewriting the
-history and delivery-time logic that already works. If the owner wants the database
-value renamed too, that becomes a separate migration and is a decision below.
+The existing status value `delivered` will stay in the database for V1, but every
+staff-facing label becomes **Completed**. This avoids rewriting the history and
+delivery-time logic that already works. If the owner later wants the database
+value renamed, that is a separate migration.
 
 ---
 
@@ -50,91 +50,107 @@ when customer ordering is switched off.
 
 ## 3. Decisions needed before Slice 1
 
-These are proposed defaults. The owner must confirm or change them. Nothing below
-is approved merely because it is written here.
+These defaults were **confirmed by the owner on 2026-11-15**, with the changes
+recorded below. They are the baseline for the slices.
 
-### D1. Role matrix
+### D1. Role matrix (confirmed)
 
-Proposed: canonical roles `waiter`, `kitchen`, `manager`, `owner`, using the matrix
-in `AGENTS.md` §4. In short: waiter creates orders and marks Ready → Completed;
-kitchen moves New → Preparing → Ready and sets availability; manager does all
-operational work; owner reads the summary only.
+Canonical roles `waiter`, `kitchen`, `manager`, `owner`, using the matrix in
+`AGENTS.md` §4. A waiter sees **all active orders** and may mark **any** Ready
+order Completed, not only one they created. Waiters cannot edit or void any order.
+Kitchen moves New → Preparing → Ready and sets availability; manager does all
+operational work; owner reads the summary only. Only manager and owner see sales
+totals.
 
-Legacy `role` strings in the live config need mapping. Proposed: `Head waiter` →
-`manager`; `waiter`/`Waiter` → `waiter`; `kitchen`/`Kitchen` → `kitchen`;
+Legacy `role` strings in the live config need mapping: `Head waiter` → `manager`;
+`waiter`/`Waiter` → `waiter`; `kitchen`/`Kitchen` → `kitchen`;
 `owner`/`Owner` → `owner`; anything unknown → no access. The mapping must be
 visible in code and tested.
 
-### D2. Customer-ordering switch
+### D2. Customer-ordering switch (confirmed)
 
-Proposed: add `service.customerOrdering` to the venue config, defaulting to
-`false` when absent. Classic Café's live `data/config.json` gets `false`. The guest
-menu still loads, but all add/stepper/send controls are replaced by a short
-“menu only — please order with staff” note, and `POST /api/orders` returns a clear
-refusal. The existing temporary “ordering paused” switch remains for staff use but
-cannot re-enable customer ordering.
+Add `service.customerOrdering` to the venue config, defaulting to `false` when
+absent. Classic Café's live `data/config.json` gets `false`. The guest menu still
+loads, but all add/stepper/send controls are replaced by a short “menu only —
+please order with staff” note. The server must return a clear refusal from
+`POST /api/orders` when the flag is false, even if the browser is bypassed or the
+cart UI is hand-edited. A test must call the API directly and prove the rejection.
+The existing temporary “ordering paused” switch remains for staff use but cannot
+re-enable customer ordering.
 
-Alternative: reuse the existing `orderingPaused` setting and leave it permanently
-on. This is less clear because staff could accidentally resume customer ordering.
+### D3. Completed status (confirmed)
 
-### D3. Completed status
+Keep database status `delivered` and `delivered_at`; treat `delivered` as the
+fourth kitchen status. Rename **every** staff-facing label, receipt line, and
+history wording to **Completed**. No new status value in V1. The mapping is
+recorded in `AGENTS.md` so a future session does not “fix” the database name.
 
-Proposed: keep database status `delivered` and `delivered_at`; change every
-staff-facing label to **Completed** and treat `delivered` as the fourth kitchen
-status. No new status value in V1. This preserves existing history and timing.
-
-Alternative: migrate the status value to `completed` and add `completed_at`. That
-touches old orders, history, tests, and every query, so it is a larger slice.
-
-### D4. Void/edit rules
-
-Proposed:
+### D4. Void/edit rules (confirmed)
 
 - Only the manager can void or edit.
 - A reason of 3–200 characters is required.
 - The actor's username and display name come from the session, never from the
   request body.
-- Void an order at any point before it is voided; the row stays and is shown as
-  voided in history. It is excluded from the board and from sales.
+- Void any non-voided order, including a **Completed** order. The row stays and
+  is shown as voided in history. It is excluded from the board and from sales.
 - Edit is allowed only before Completed and only for place, note, and line
   quantities. Existing line prices stay as they were; newly added lines use the
-  current menu price. The before/after values go into the audit entry.
+  current menu price. The audit entry stores the **before and after values**, not
+  just “edited”.
 - There is no DELETE route for orders.
 
-Alternative: allow edit after Completed, or allow waiters to request a void. Both
-need an approval flow and are larger than V1 needs.
-
-### D5. Sales definition and reports
-
-Proposed:
+### D5. Sales definition and reports (confirmed)
 
 - “Sales today” means the total of **completed, non-voided** orders whose
-  completion time (`delivered_at`) falls inside the venue's local calendar day.
+  **creation time** falls inside the venue's local calendar day.
 - “Orders today” uses the same set.
+- Show **“N orders still open”** next to sales. Open means non-voided orders
+  created today with status `new`, `preparing`, or `ready`.
 - “Top dishes today” and “top dishes this week” are ranked by quantity sold on
-  completed, non-voided orders. The week starts Monday local time.
+  completed, non-voided orders, using the same local creation-time window. The
+  week starts Monday local time.
 - Expenses are dated `YYYY-MM-DD` local. The summary line is
   **“Sales minus recorded expenses”**. The word “profit” does not appear in UI
   copy, API field names, or comments.
 - Owner and manager can see the summary. Only the manager can enter expenses.
 
-### D6. Nightly backup
+### D6. Nightly backup (confirmed)
 
-Proposed: add `scripts/nightly.js` and `npm run nightly`. It takes the existing
-consistent backup, then runs the existing restore check against the exact folder
-it just wrote, and exits non-zero if either step fails. Scheduling uses Windows
-Task Scheduler at 02:00 local time (CMD instructions in the slice). No timer inside
-the web server, so a server restart cannot silently skip or double-run the backup.
+Add `scripts/nightly.js` and `npm run nightly`. It takes the existing consistent
+backup, runs the existing restore check against the exact folder it just wrote,
+and then copies the backup to the configured USB folder. It exits non-zero if any
+step fails. The local backup is still valid if the USB copy fails, but the failure
+must be visible.
 
-Alternative: an in-process 02:00 timer in `server.js`. That only works while the
-server is running and needs extra state to avoid double runs after a restart.
+Schedule with Windows Task Scheduler. The run time, local backup folder, USB copy
+folder, and missed-run behaviour come from config, not hard-coded values. Document
+the Task Scheduler **“Run task as soon as possible after a scheduled start is
+missed”** option. No timer inside the web server.
 
-### D7. Expense corrections
+### D7. Expense corrections (confirmed)
 
-Proposed for V1: expenses are add-only. A wrong expense is corrected by recording a
-negative adjustment with a note, not by deleting a row. If the owner prefers
-edit-with-reason for expenses, that is a small addition but must be stated before
-Slice 5.
+Expenses are add-only. A wrong expense is corrected by recording a negative
+adjustment with a note, not by deleting a row. Only the manager can add an
+expense. Every row is stamped with the manager's username, display name, and
+creation time.
+
+### D8. First-login password setup (required)
+
+Accounts are created by `scripts/add-staff.js`; there is no add-account screen in
+V1. The script creates the account with a one-time setup code stored only as a
+hash and `mustChangePassword: true`. The first sign-in with that code opens a
+restricted session that can only change the password or sign out. The person then
+sets their own password, the flag is cleared, and the setup code stops working.
+There is no shared venue password. The temporary code and the chosen password are
+never written to logs or the audit log.
+
+### D9. Failed-login lockout (required)
+
+Proposed: five failed attempts for one username from one address within fifteen
+minutes locks that username/address pair for fifteen minutes. The error message
+stays generic so it cannot be used to discover valid usernames. Every success and
+failure is audited without recording the password. The exact threshold is shown
+in the Slice 1 plan for approval.
 
 ---
 
@@ -146,6 +162,8 @@ Slice 5.
 - Each slice adds a section to that file, and `npm test` runs it.
 - Role tests call the API directly with each role. Hiding a tab is never accepted
   as proof.
+- Audit tests check the required events, the actor name, and before/after values.
+  They also prove the audit table cannot be updated or deleted.
 - Existing `scripts/test-hosting.js` and `scripts/e2e.js` will need fixture updates
   when customer ordering is switched off. Those updates are part of Slice 3, not a
   reason to weaken the tests.
@@ -157,60 +175,99 @@ Slice 5.
 
 ## 5. Slice 1 — Access, accounts and server-side roles
 
-**Goal:** a real person signs in with their own account, and the server decides
-what that role may do.
+**Goal:** a real person signs in with their own account, sets their own password,
+and the server decides what that role may do. The audit foundation and login
+protection land in this slice.
 
-**Target time:** about 2 hours.
+**Target time:** about 2 hours 30 minutes, split into 1A/1B/1C. If any step grows
+past about an hour, stop and report before continuing.
 
-### Steps
+### Step 1A — roles, permissions and audit foundation (~1 hour)
 
 1. Add canonical role parsing and a `hasRole` / `requireRole` helper in
    `src/auth.js`. Keep scrypt hashing and the existing session cookie.
-2. Add `scripts/add-staff.js` so a manager/owner can create one fake per-person
-   account with a hashed password and a canonical role. Update
-   `data/config.example.json` with four fictional role examples (placeholder
-   hashes only). Never print the live config.
-3. Add a `roles` list to each protected route in `src/api.js`; enforce it in
+2. Add a `roles` list to each protected route in `src/api.js`; enforce it in
    `handleApi` before the handler runs. Return `403` with a stable code.
+3. Add the append-only `AUDIT_LOG` table and its UPDATE/DELETE-blocking triggers
+   in `src/db.js`. Add a small `audit()` helper. Log login success and failure
+   now; later slices add order, status, availability, void/edit, and expense
+   events. Never put a password or hash in an audit entry.
 4. Update the staff UI to read `/api/session` and show only permitted tabs and
    controls. Handle `403` cleanly. The owner sees a summary placeholder until
-   Slice 5.
-5. Add the role section to `scripts/test-v1.js` and to `npm test`.
+   Slice 5. A waiter sees all active orders and may complete any Ready order; no
+   waiter sees edit/void controls or sales totals.
+
+### Step 1B — account script, first-login password, lockout (~1 hour)
+
+1. Add `scripts/add-staff.js`. It creates one account with a canonical role and a
+   one-time setup code stored only as a scrypt hash, plus
+   `mustChangePassword: true`. There is no add-account screen in V1. The code is
+   shown once locally, never in chat or a commit. Update
+   `data/config.example.json` with four fictional role examples and placeholder
+   hashes only.
+2. Add `/api/auth/change-password`. A first-login session may only change the
+   password or sign out; every other protected route returns `403` until the
+   password is changed. Clear `mustChangePassword` after a successful change.
+3. Remove the shared `STAFF_PASSWORD_HASH` override from `src/config.js` for
+   Classic Café; each account uses its own hash. Update the hosting test that
+   currently asserts the shared override.
+4. Add failed-login lockout: five failures for one username/address pair in
+   fifteen minutes locks that pair for fifteen minutes. The error stays generic.
+   Successful and failed logins are audited. The lockout map is in memory in V1,
+   so a server restart clears it; document that plainly.
+
+### Step 1C — tests and cleanup (~30 minutes)
+
+1. Add the role, first-login, lockout, owner-read-only, and audit sections to
+   `scripts/test-v1.js`, and add that file to `npm test`.
+2. Update the role-aware login pages (`staff`, `history`, `print`) so a
+   first-login session lands on the password-change screen.
+3. Run `npm.cmd test` and the live e2e suite.
 
 ### Files expected
 
-`src/auth.js`, `src/api.js`, `public/staff.html`,
-`public/assets/js/staff.js`, `public/history.html`,
+`src/auth.js`, `src/api.js`, `src/db.js`, `src/config.js`,
+`public/staff.html`, `public/assets/js/staff.js`, `public/history.html`,
 `public/assets/js/history.js`, `public/print.html`, `public/assets/js/print.js`,
 `data/config.example.json`, `scripts/add-staff.js`, `scripts/test-v1.js`,
-`package.json`.
+`scripts/test-hosting.js`, `package.json`.
 
 ### Test that proves it
 
-`npm.cmd test` runs a temporary server with four fake accounts and asserts:
+`npm.cmd test` runs a temporary server with fake accounts and asserts:
 
 - anonymous requests get `401`;
 - each role can sign in and `/api/session` returns the canonical role;
-- waiter can read the board and create orders later, but cannot change settings or
-  availability;
+- waiter sees all active orders and can complete any Ready order, but cannot
+  change settings, availability, or void/edit anything;
 - kitchen can move statuses and change availability, but cannot create orders or
   record expenses;
 - manager can use all operational routes;
-- owner gets `403` on every write route and on the board/history/QR routes;
+- **owner cannot change anything**: every write route returns `403`, and the
+  board/history/QR routes are denied too;
 - an unknown role is denied, not treated as manager;
-- `add-staff.js` writes a scrypt hash, not a plaintext password.
+- a new account signs in with the one-time setup code, is forced to change the
+  password, can use only change-password/logout until then, and the setup code
+  stops working afterwards;
+- the account file contains a scrypt hash and no plaintext password;
+- five failed logins lock that username/address pair, a successful login before
+  the threshold still works, and the lock expires;
+- login success and failure appear in `AUDIT_LOG`, and direct UPDATE/DELETE on
+  `AUDIT_LOG` fails;
+- the shared `STAFF_PASSWORD_HASH` override no longer replaces per-account hashes.
 
 ### Manual phone check
 
-On a phone, sign in as each of the four fake accounts. Confirm the owner cannot
-reach Orders/Menu/History/Codes, the kitchen sees the board and stock controls, a
-waiter sees the board and create-order entry, and the manager sees everything.
-The automated test is what proves the server refuses a hand-made request; the
-phone check proves the UI is honest.
+On a phone, use a newly created account's one-time code. Confirm you are forced to
+set a new password before seeing any board data. Then sign in as each role:
+owner cannot reach Orders/Menu/History/Codes, kitchen sees the board and stock
+controls, a waiter sees all active orders and the create-order entry but no
+edit/void or sales, and the manager sees everything. Try five wrong passwords on a
+test account and confirm the temporary lock message.
 
 ### Commit
 
-`v1 slice 1: add per-person roles and server-side permissions`
+`v1 slice 1: add accounts, first-login passwords, lockout and server-side roles`
 
 ---
 
@@ -228,13 +285,16 @@ shows the order number, items, total, and the staff member's name.
    snapshot). Backfill existing rows from configured locations. Guest orders keep
    no staff stamp.
 2. Add `POST /api/staff/orders`, allowed for waiter and manager. It reuses
-   `nextOrderId`, validates the location or takeaway, rejects finished dishes,
-   copies current menu prices onto the lines, and takes the staff identity from
-   the session. The request body cannot choose the staff name.
+   `nextOrderId`, validates the location or takeaway, rejects finished dishes on
+   the server, copies current menu prices onto the lines, and takes the staff
+   identity from the session. The request body cannot choose the staff name.
+   Every created order writes an `order.created` audit entry with before = none
+   and after = the saved order summary.
 3. Add `GET /api/orders/:id` (staff only, permitted roles) for receipt reprint.
 4. Add a compact “New order” composer to the Orders tab: table/takeaway choice,
    dish search, quantities, note, total, send. Add a receipt view with a print
-   action and large, readable totals.
+   action and large, readable totals. Every staff-facing status and receipt
+   wording says **Completed**, never Delivered.
 5. Add the section to `scripts/test-v1.js`.
 
 ### Files expected
@@ -253,7 +313,11 @@ shows the order number, items, total, and the staff member's name.
 - the receipt payload contains order number, items, total, staff name, and place;
 - kitchen and owner get `403` when they try to create an order;
 - an unknown table, empty cart, or finished dish is refused with a stable code;
-- the order appears on the board as New.
+  the finished check is on the server, not only in the composer;
+- two logged-in staff create orders **at the same time**; both are saved, both
+  have different order numbers, and each row carries the correct creator;
+- the order appears on the board as New, and an `order.created` audit entry
+  exists for each order.
 
 ### Manual phone check
 
@@ -280,7 +344,8 @@ Ready → Completed; each dish is available, low, or finished.
    Set Classic Café's live config to `false` through a small script, without
    printing the file.
 2. Refuse `POST /api/orders` with `403 CUSTOMER_ORDERING_OFF` when the setting is
-   false. Keep the handler and all ordering code in place.
+   false. Keep the handler and all ordering code in place. Add an explicit test
+   that calls the API directly, not through the guest page.
 3. In `guest.js`, hide the add buttons, steppers, order bar, and send flow when
    the flag is off; show a short “menu only — please order with staff” note.
 4. Update `scripts/e2e.js` and `scripts/test-hosting.js` fixtures to create orders
@@ -294,9 +359,10 @@ Ready → Completed; each dish is available, low, or finished.
    fourth status is **Completed**.
 2. Enforce status permissions: kitchen and manager can move New → Preparing and
    Preparing → Ready; waiter, kitchen, and manager can move Ready → Completed.
-   Owner cannot move anything.
+   Owner cannot move anything. Every status change writes an audit entry with the
+   previous status and the new status.
 3. Keep the existing back-step for correcting a mis-tap, but require the same
-   role rules.
+   role rules and audit it too.
 
 ### Step 3C — item availability (~1 hour)
 
@@ -305,7 +371,8 @@ Ready → Completed; each dish is available, low, or finished.
    flag remains the venue-list flag.
 2. Add an availability endpoint for kitchen/manager and return the three states to
    staff and guests. Keep the old sold-out endpoint as a compatibility wrapper
-   mapping true → finished, false → available.
+   mapping true → finished, false → available. Every change writes an audit entry
+   with the old and new state.
 3. Replace the binary sold-out switch with a three-state control in the Menu tab.
    Finished blocks a staff order; low warns but allows it.
 4. Show clear badges on the guest menu: Low and Finished. No ordering controls
@@ -355,15 +422,17 @@ correction is attributable.
 ### Steps
 
 1. Add `voided_at`, `voided_by`, `voided_by_name`, and `void_reason` to `ORDERS`.
-   Add an append-only `AUDIT_LOG` table with time, actor username, actor display
-   name, action, entity, entity id, reason, and JSON details.
-2. Add database triggers that refuse UPDATE and DELETE on `AUDIT_LOG`, so
-   append-only is a database rule, not only an API convention.
-3. Add `POST /api/orders/:id/void` and `PATCH /api/orders/:id`, manager only. Both
-   require a reason. The actor name comes from the session. There is no DELETE
-   route.
+   Reuse the append-only `AUDIT_LOG` created in Slice 1.
+2. Add `POST /api/orders/:id/void` and `PATCH /api/orders/:id`, manager only. Both
+   require a reason. The actor name comes from the session. Void is allowed even
+   when the order is Completed. There is no DELETE route.
+3. For an edit, write the full before and after order values to the audit entry,
+   not just “edited”. Preserve existing line prices; price only newly added lines
+   at the current menu price.
 4. Hide voided orders from the board and sales; show them in history with the
-   void marker, name, and reason. Add a manager-only audit list to the History tab.
+   void marker, name, and reason. Add a manager-only audit list to the History tab
+   and prove the audit trail covers login, order created, status, availability,
+   void, and edit.
 5. Add the section to `scripts/test-v1.js`.
 
 ### Files expected
@@ -379,20 +448,23 @@ correction is attributable.
 
 - manager voids with a reason; the `ORDERS` row count is unchanged and the row is
   marked voided with the manager's username and name;
+- manager can void an order that is already Completed;
 - missing/blank reason returns `400`; waiter, kitchen, and owner get `403`;
-- edit writes before/after details to the audit log and preserves existing line
-  prices;
+- edit writes the full before and after values to the audit log and preserves
+  existing line prices;
 - direct UPDATE/DELETE on `AUDIT_LOG` fails at the database level;
 - `DELETE /api/orders/:id` is not a route (404);
 - voided orders disappear from the board and from sales totals but remain in
-  history.
+  history;
+- one audit query shows entries for login success, login failure, order created,
+  status change, availability change, void, and edit, each with the actor name.
 
 ### Manual phone check
 
-As manager, void an order with a reason. Confirm it is still in History, marked
-voided, with your name and the reason. Open the audit list and see the same entry.
-Confirm there is no delete button anywhere. As a waiter, confirm void/edit actions
-are absent.
+As manager, void an order with a reason, then void a second order that is already
+Completed. Confirm both are still in History, marked voided, with your name and
+the reason. Open the audit list and see the entries. Confirm there is no delete
+button anywhere. As a waiter, confirm void/edit actions are absent.
 
 ### Commit
 
@@ -411,31 +483,42 @@ and a backup is taken and proved every night.
 
 1. Add an `EXPENSES` table: local date, amount in minor units, note, creator
    username/name, created time. Add-only in V1; corrections are negative
-   adjustments with a note.
-2. Add `GET /api/summary` for owner and manager: orders today, sales today, top
-   dishes today, top dishes this week, expenses today, and sales minus recorded
-   expenses. Use local calendar boundaries, completed non-voided orders, and
-   quantity ranking.
-3. Add a Summary tab visible to owner and manager. Owner sees it read-only. Manager
+   adjustments with a note. Each row is stamped with the manager's name and time.
+2. Add `GET /api/summary` for owner and manager: orders today, sales today,
+   **N orders still open**, top dishes today, top dishes this week, expenses today,
+   and sales minus recorded expenses.
+3. Count **completed, non-voided** orders by the order's **creation time** in the
+   venue's local calendar day. The week starts Monday local. Top dishes rank by
+   quantity from the same set. Open means `new`, `preparing`, or `ready`, created
+   today, not voided.
+4. Add a Summary tab visible to owner and manager. Owner sees it read-only. Manager
    also gets the expense entry form and today's expense list. The line is labelled
-   **“Sales minus recorded expenses”** everywhere.
-4. Add the section to `scripts/test-v1.js`.
+   **“Sales minus recorded expenses”** everywhere. Every expense add writes an
+   audit entry.
+5. Add the section to `scripts/test-v1.js`, including a seeded test day with known
+   orders whose sales and count match a hand-calculated total.
 
 ### Step 5B — nightly backup and restore check (~45 min)
 
 1. Add `scripts/nightly.js`: run the existing `scripts/backup.js` with the label
-   `nightly`, then run `scripts/restore-check.js` against that exact new folder.
-   Exit non-zero if either step fails.
-2. Add `npm run nightly`. Document the Windows Task Scheduler command at 02:00
-   local time in `README.md`. No in-server timer.
-3. Add a test that runs `nightly.js` against a temporary `DATA_DIR` and
-   `BACKUP_ROOT`, then confirms the backup opens and restore-check passes.
+   `nightly`, then run `scripts/restore-check.js` against that exact new folder,
+   then copy the verified backup to the configured USB folder. Exit non-zero if
+   any step fails; the local backup remains valid if only the USB copy fails.
+2. Read the run time, local backup folder, and USB folder from config, not
+   hard-coded values. Add `scripts/install-nightly-backup.js` to register a
+   Windows Task Scheduler entry at the configured time; support `--dry-run` so the
+   command can be inspected without changing Windows. Document the Task
+   Scheduler **“Run task as soon as possible after a scheduled start is missed”**
+   option in `README.md`. No in-server timer.
+3. Add `npm run nightly`. Test against a temporary `DATA_DIR`, `BACKUP_ROOT`, and
+   USB folder; confirm the restore check passes and the USB copy exists.
 
 ### Files expected
 
 `src/db.js`, `src/api.js`, `public/staff.html`,
 `public/assets/js/staff.js`, `public/assets/css/staff.css`,
-`public/assets/js/i18n.js`, `scripts/nightly.js`, `scripts/backup.js`,
+`public/assets/js/i18n.js`, `scripts/nightly.js`,
+`scripts/install-nightly-backup.js`, `scripts/backup.js`,
 `scripts/restore-check.js`, `package.json`, `README.md`,
 `scripts/test-v1.js`.
 
@@ -444,23 +527,35 @@ and a backup is taken and proved every night.
 `npm.cmd test` asserts:
 
 - owner and manager read the summary; waiter and kitchen get `403`;
-- owner cannot POST an expense; manager can;
-- a completed order today counts once; a voided order counts zero; a low/finished
-  dish can still have sold quantities from before it was marked;
+- owner cannot POST an expense; manager can, and the expense row carries the
+  manager's username, name, and creation time;
+- adding an expense writes an audit entry with the actor and before = none,
+  after = the saved expense;
+- a completed order created today counts once; a voided order counts zero; a
+  low/finished dish can still have sold quantities from before it was marked;
+- the seeded test day's sales and order count match a hand-calculated total;
+- **N orders still open** counts only non-voided `new`/`preparing`/`ready` orders
+  created today;
 - the summary line uses “Sales minus recorded expenses” and the UI/API never uses
   “profit”;
-- top dishes today/week rank by quantity and respect the local week boundary;
-- `npm run nightly` writes a `data-backup-*` folder and the restore check exits 0
-  against it;
-- a deliberately corrupt backup makes the restore check fail non-zero.
+- top dishes today/week rank by quantity and respect the local creation-time week
+  boundary;
+- `npm run nightly` writes a configurable `data-backup-*` folder, passes the
+  restore check, and copies the verified backup to the configured USB folder;
+- the nightly installer's dry run builds the scheduled command from the
+  configured time and folders without changing Windows;
+- a deliberately corrupt backup makes the restore check fail non-zero;
+- a missing USB folder produces a visible non-zero failure while the local backup
+  remains readable.
 
 ### Manual phone check
 
-As owner, open the Summary tab on a phone: orders today, sales today, top dishes
-today and this week, and sales minus recorded expenses must be visible with no
-edit controls. As manager, add today's expense and confirm the line updates. Next
-morning, confirm a new `data-backup-*` folder exists and `npm run restore-check`
-says it opens and reads.
+As owner, open the Summary tab on a phone: orders today, sales today, **N orders
+still open**, top dishes today and this week, and sales minus recorded expenses
+must be visible with no edit controls. As manager, add today's expense and confirm
+the line updates and the row shows your name and the time. On the PC, run
+`npm run nightly` once and confirm the backup, restore check, and USB copy. Next
+morning, confirm the Task Scheduler run happened at the configured time.
 
 ### Commit
 

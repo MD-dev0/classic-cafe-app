@@ -34,7 +34,10 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
 6. **Fake data only.** Use clearly fictional staff names, test orders, and test
    expenses. Do not import a real venue's data into this copy.
 7. **Hash passwords.** Use the existing scrypt implementation in `src/auth.js`.
-   Never store or log a plaintext password.
+   Never store or log a plaintext password. There is **no shared venue password**:
+   every account has its own hash, and each person sets their own password at
+   first login. Do not use `STAFF_PASSWORD_HASH` for Classic Café; it replaces
+   every account's hash with one shared credential.
 8. **Check permissions on the server.** Hiding a tab in the browser is not access
    control. Every protected route must check the signed-in role in `src/api.js`
    (or a helper it calls) before doing work.
@@ -43,7 +46,11 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
    committed example), not hard-coded in pages.
 10. **Never delete an order.** Void and edit are additive: keep the row, record a
     reason, and record who did it.
-11. **The audit log is append-only.** No update or delete of audit entries.
+11. **The audit log is append-only.** No update or delete of audit entries. It
+    must cover: order created, every status change, void, edit, availability
+    change, expense added, and login success and failure. Edits store before and
+    after values, not just “edited”. Never record a password or password hash in
+    the audit log.
 12. **Call it “sales minus recorded expenses”, never profit.** This includes UI
     copy, API field names, tests, and comments.
 13. **Run tests after every change.** At minimum `npm.cmd test`. Run
@@ -60,30 +67,41 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
 V1 is exactly:
 
 - Per-person staff accounts with roles: **waiter, kitchen, manager, owner
-  (view-only)**.
+  (view-only)**. Accounts are created by a script, not an in-app screen. Each
+  person sets their own password at first login; there is no shared password.
+  Repeated failed logins lock the account temporarily.
+- Customer ordering is **off** through `service.customerOrdering: false`; the
+  server must reject guest order submissions even if the cart UI is bypassed.
 - Staff create orders, table or takeaway, stamped with the staff member's name.
 - A receipt showing order number, items, total, and staff name.
 - Kitchen statuses: **New → Preparing → Ready → Completed**.
 - Item availability: **available / low / finished**.
 - Void or edit only with a reason and a name; never delete.
-- An audit log.
+- An audit log covering every event listed in rule 11.
 - Owner view-only summary: orders today, sales today, top dishes today and this
-  week.
-- Manager daily expenses, shown as **sales minus recorded expenses**.
-- Nightly backup plus a restore check.
+  week, and **N orders still open** next to sales.
+- Manager daily expenses, shown as **sales minus recorded expenses**; every row
+  is stamped with the manager's name and time.
+- Nightly backup plus a restore check that runs right after each backup. Time,
+  backup folder, and USB copy folder are configurable; a missed run can be
+  documented to start as soon as possible.
+
+Status mapping: the database keeps `delivered` and `delivered_at`; every
+staff-facing label, receipt line, and history wording says **Completed**.
 
 Out of scope for V1: customer ordering, customer accounts, customer data,
 payments, delivery, loyalty, stock counts, supplier purchasing, multi-venue,
 printing hardware integration, real deployment.
 
-## 4. Roles (proposed — confirm before Slice 1)
+## 4. Roles (confirmed)
 
-Roles are canonical lowercase keys, not display strings. Proposed matrix:
+Roles are canonical lowercase keys, not display strings. Confirmed matrix:
 
 | Action | Waiter | Kitchen | Manager | Owner |
 |---|---|---|---|---|
 | Sign in | yes | yes | yes | yes |
-| View live board | yes | yes | yes | no |
+| View all active orders | yes | yes | yes | no |
+| View sales totals | no | no | yes | yes |
 | Create table/takeaway order | yes | no | yes | no |
 | Move New → Preparing | no | yes | yes | no |
 | Move Preparing → Ready | no | yes | yes | no |
@@ -97,9 +115,11 @@ Roles are canonical lowercase keys, not display strings. Proposed matrix:
 | Change venue settings | no | no | yes | no |
 | Print QR sheet | no | no | yes | no |
 
-The owner must never receive a write permission. The server must reject owner
-writes even if a request is sent by hand. Legacy free-text roles such as
-`Head waiter` need a documented mapping; unknown roles get no access.
+Any waiter may mark **any** Ready order Completed, not only one they created.
+Waiters cannot edit or void any order. Sales totals are visible only to the
+manager and owner. The owner must never receive a write permission. The server
+must reject owner writes even if a request is sent by hand. Legacy free-text roles
+such as `Head waiter` need a documented mapping; unknown roles get no access.
 
 ## 5. Commands (Windows CMD)
 
@@ -131,16 +151,22 @@ value into chat, a file, or a commit.
 - `public/history.html`, `public/assets/js/history.js` — standalone history page.
 - `public/print.html`, `public/assets/js/print.js` — printable QR sheet.
 - `public/index.html`, `public/assets/js/guest.js` — guest menu/ordering.
-- `scripts/backup.js`, `scripts/restore-check.js` — backup and restore proof.
+- `data/config.json`, `scripts/add-staff.js` — per-person accounts created by
+  script; the live config is never printed.
+- `scripts/backup.js`, `scripts/restore-check.js`, `scripts/nightly.js`,
+  `scripts/install-nightly-backup.js` — backup, restore proof, scheduled wrapper,
+  and the Task Scheduler installer.
 - `scripts/e2e.js`, `scripts/test-hosting.js`, `scripts/test-v1.js` — tests.
 
 ## 7. Definition of done for V1
 
 V1 is done only when all five slices in `PROGRESS.md` are ticked, `npm.cmd test`
-passes, the live end-to-end suite passes, and the owner has done each slice's
-manual phone check. No slice is “done” because the code looks right.
+passes, the live end-to-end suite passes, the audit log covers every required
+event, and the owner has done each slice's manual phone check. No slice is “done”
+because the code looks right.
 
-## 8. Open decisions
+## 8. Decisions and next step
 
-See `docs/V1_PLAN.md` §3. Do not start Slice 1 until those defaults are confirmed
-or changed by the owner.
+The owner confirmed the planning defaults on 2026-11-15 with the changes recorded
+in `docs/V1_PLAN.md` §3. Slice 1 code has not started. The owner must approve the
+Slice 1 plan before any code changes.
