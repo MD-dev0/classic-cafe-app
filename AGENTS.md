@@ -77,6 +77,20 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     person chooses a new password at their next sign-in. A manager's own reset is
     done on the café PC with `scripts/set-password.js`. Every reset and unlock is
     audited: who did it, for whom, and when.
+19. **Passwords are simple and never expire.** A password is at least 8
+    characters. There are no complexity rules, no forced rotation and no expiry.
+    The minimum is checked on the server, not only in the form.
+20. **Temporary passwords expire.** A temporary password from
+    `scripts/add-staff.js` or from a manager reset stops working as soon as the
+    person sets their own password, and also expires after 7 days whether it has
+    been used or not. It is shown once, stored only as a scrypt hash, and never
+    written to a log, the audit log, or a commit.
+21. **Nothing goes live before the Slice 3A flip.** The app must not be exposed
+    to the café network, deployed, or shown to the café or the company until 3A
+    is done and checked: `service.customerOrdering` is `false`, the guest order
+    endpoint refuses every caller, and the guest page has no cart and no send
+    button. Until then this copy runs on a development machine only. The flip
+    stays in 3A for exactly this reason.
 
 ## 3. V1 scope — nothing more
 
@@ -200,6 +214,7 @@ because the code looks right.
 
 ## 8. Decisions and next step
 
-The owner confirmed the planning defaults on 2026-11-15 with the changes recorded
-in `docs/V1_PLAN.md` §3. Slice 1 code has not started. The owner must approve the
-Slice 1 plan before any code changes.
+The owner confirmed the planning defaults on 2026-11-15, and approved the Slice 1
+plan the same day with the additions recorded in `docs/V1_PLAN.md` §3 (simple
+passwords, 7-day temporary passwords, the 3A go-live rule). Slice 1 work is in
+progress; `PROGRESS.md` records which sub-step is done.

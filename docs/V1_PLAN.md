@@ -84,6 +84,9 @@ the flag is off. Only a signed-in staff account whose role allows it can create 
 order, through the staff endpoint. The temporary “ordering paused” switch remains
 for staff use and cannot re-enable customer ordering.
 
+Until this flip is done and checked, the app is not exposed to the café network,
+not deployed, and not shown to the café or the company (`AGENTS.md` rule 21).
+
 ### D3. Completed status (confirmed)
 
 Keep database status `delivered` and `delivered_at`; treat `delivered` as the
@@ -140,10 +143,13 @@ adjustment with a note, not by deleting a row. Only the manager can add an
 expense. Every row is stamped with the manager's username, display name, and
 creation time.
 
-### D8. Passwords: self-change, first login and resets (required)
+### D8. Passwords: self-change, first login and resets (confirmed)
 
 Anyone signed in can change their own password by entering the current one. There
 is no email or phone recovery, because V1 collects no personal data.
+
+The password rule is simple: **at least 8 characters**, no complexity rules, no
+forced rotation and no expiry. The server enforces the minimum, not only the form.
 
 Accounts are created by `scripts/add-staff.js`; there is no add-account screen in
 V1. The script creates the account with a one-time temporary password stored only
@@ -157,10 +163,16 @@ password, shows it **once** on screen, stores only its hash, and sets
 the temporary password is never written to a log, the audit log, or a commit. The
 same mechanism serves first login and resets; there is no second code path.
 
+A temporary password — from `scripts/add-staff.js` or from a manager reset — stops
+working when the person sets their own password, and **expires after 7 days**
+whether it was used or not. Expiry is checked on the server.
+
 A manager's own account is reset with `scripts/set-password.js` on the café PC,
 which writes a new hash and clears any lock. There is no shared venue password.
 
-### D9. Failed-login lockout and manager unlock (proposed)
+### D9. Failed-login lockout and manager unlock (confirmed)
+
+Approved by the owner on 2026-11-15 exactly as written below.
 
 Five failed attempts for one username within fifteen minutes locks that username
 for fifteen minutes, whatever address they come from. The error message stays
