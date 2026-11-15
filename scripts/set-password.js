@@ -1,25 +1,25 @@
 /*
- * Writes a scrypt hash for a staff password into data/config.json.
+ * Writes a new scrypt password for a staff account in the STAFF table.
  *
  *   node scripts/set-password.js headwaiter "the new password"
  *   STAFF_PASSWORD=... node scripts/set-password.js headwaiter      (POSIX)
  *
- * The username must already exist under `staff` in config.json; this only
- * replaces its passwordHash. Nothing is stored in plain text, not even in the
- * showcase config.
+ * The account must already exist in STAFF. On a database that predates the
+ * table, the same one-time import the server uses runs first, so an account
+ * that was listed in the old config.json is found. Nothing is stored in plain
+ * text, and the password is never printed.
  *
  * The password is read from an argument or the environment rather than an
  * interactive prompt on purpose: a hidden-input prompt needs a real TTY, and
  * this has to work the same way on Windows and on a server. Take it from a
  * secret store in anything but local development.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { DATA_DIR } from '../src/config.js';
-import { hashPassword, verifyPassword } from '../src/auth.js';
+import { db, nowIso } from '../src/db.js';
+import {
+  hashPassword, verifyPassword, findStaff, listStaff, importLegacyStaff
+} from '../src/auth.js';
 
 const [, , username, ...rest] = process.argv;
-const file = join(DATA_DIR, 'config.json');
 
 /*
  * The password is read from STAFF_PASSWORD in preference to the command line.
@@ -40,7 +40,8 @@ if (!username) {
     STAFF_PASSWORD=<password> node scripts/set-password.js <username>
     node scripts/set-password.js <username> "<password>"
 
-  The username must already be listed under "staff" in data/config.json.
+  The username must already be listed in the STAFF table. Accounts are created
+  with scripts/add-staff.js, or imported once from the old config.json on boot.
 `);
   process.exit(1);
 }
@@ -59,13 +60,14 @@ if (password !== password.trim()) {
   process.exit(1);
 }
 
-const raw = readFileSync(file, 'utf8');
-const config = JSON.parse(raw);
-const account = (config.staff ?? []).find((s) => s.username === username);
+/* A fresh database may still hold its accounts only in the old config.json.
+   Run the same one-time import the server runs, so the account is found. */
+importLegacyStaff();
 
+const account = findStaff(username);
 if (!account) {
-  console.error(`  No staff account called "${username}" in data/config.json.`);
-  console.error(`  Known accounts: ${(config.staff ?? []).map((s) => s.username).join(', ') || 'none'}`);
+  console.error(`  No staff account called "${username}" in the STAFF table.`);
+  console.error(`  Known accounts: ${listStaff().map((s) => s.username).join(', ') || 'none'}`);
   process.exit(1);
 }
 
@@ -77,22 +79,18 @@ if (!verifyPassword(password, candidate)) {
   process.exit(1);
 }
 
-account.passwordHash = candidate;
-delete account._note;
+db.prepare('UPDATE STAFF SET password_hash = ?, updated_at = ? WHERE username = ?')
+  .run(candidate, nowIso(), username);
 
-writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
-
-/* Read the file back, so what is confirmed is what is on disk. */
-const written = JSON.parse(readFileSync(file, 'utf8'))
-  .staff.find((s) => s.username === username);
-if (!written || !verifyPassword(password, written.passwordHash)) {
-  console.error('  Written, but the value on disk does not verify. Restoring the previous hash.');
-  const restore = JSON.parse(raw);
-  const back = (restore.staff ?? []).find((s) => s.username === username);
-  if (back) back.passwordHash = account.passwordHash;
-  writeFileSync(file, `${JSON.stringify(restore, null, 2)}\n`);
+/* Read the row back, so what is confirmed is what is stored. */
+const written = findStaff(username);
+if (!written || !verifyPassword(password, written.password_hash)) {
+  console.error('  Written, but the stored value does not verify. Restoring the previous hash.');
+  db.prepare('UPDATE STAFF SET password_hash = ? WHERE username = ?')
+    .run(account.password_hash, username);
   process.exit(1);
 }
+db.close();
 
 console.log(`\n  Password updated for ${username} (${account.name ?? username}).`);
 console.log('  Stored as a scrypt hash with a random salt, and verified by reading it back.');

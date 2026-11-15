@@ -6,8 +6,9 @@
     "colours.*   -> every colour used anywhere in the guest app and staff app",
     "name.*      -> the business name in the four languages it trades in",
     "locations[] -> the QR targets. Each one gets its own printed code.",
-    "staff[]     -> login accounts. Passwords here are development-only; see",
-    "               scripts/set-password.js to store a real scrypt hash."
+    "",
+    "Staff accounts are not in this file. They live in the STAFF table in",
+    "orders.db; create one with scripts/add-staff.js."
   ],
   "brand": {
     "id": "gara-house",
@@ -830,6 +831,30 @@
         "am": "ተሽጧል: {name}",
         "af": "Xumuramee: {name}",
         "so": "Waa dhammaaday: {name}"
+      },
+      "profile": {
+        "en": "Profile",
+        "am": "ፕሮፋይል",
+        "af": "Profiili",
+        "so": "Profiili"
+      },
+      "language": {
+        "en": "Language",
+        "am": "ቋንቋ",
+        "af": "Afaan",
+        "so": "Lugha"
+      },
+      "testSound": {
+        "en": "Test sound",
+        "am": "ድምፅ ይሰማ",
+        "af": "Sagalee eega",
+        "so": "Sawirka dhawaaqso"
+      },
+      "signOutConfirm": {
+        "en": "Sign out? You won't get new-order alerts on this device.",
+        "am": "ውጣን? በዚያ ስልክ አዲስ ትዕዛዝ ድምፆች አይገኙም።",
+        "af": "Ba'i? Koodiin bilbil dalabya cusub sagalaa hin jiru?",
+        "so": "Ka bax? Dalabyo cusub oo agar waa la heli karin."
       }
     },
     "_languagePolicy": "Which languages the menu data must cover. This is wider than what the switcher offers: Oromo and Somali copy is written and kept, but a language is not shown to guests until its entry in copy.languages has no visible:false. Widen itemNameLanguages when you widen the menu, and lint-data.js will start requiring the extra names."
@@ -990,13 +1015,5 @@
     "_note": "Only for pitching on a laptop. When false, opening the site with no table in the link shows nothing - the guest must arrive by QR code. The example leaves this on so a fresh clone can open the menu; turn it off before shipping to a client.",
     "allowUnscannedDemo": true
   },
-  "staff": [
-    {
-      "username": "headwaiter",
-      "name": "Selam Bekele",
-      "role": "Head waiter",
-      "passwordHash": "REPLACE_WITH_SCRYPT_HASH"
-    }
-  ],
-  "_exampleNote": "Committed first-start template. On first start the server copies this file to data/config.json. Replace staff[].passwordHash with `npm run set-password`, set qr.baseUrl to the venue's public address, and turn demo.allowUnscannedDemo off before serving real guests."
+  "_exampleNote": "Committed first-start template. On first start the server copies this file to data/config.json. Staff accounts live in the STAFF table in orders.db, not here: create them with scripts/add-staff.js. Set qr.baseUrl to the venue's public address, and turn demo.allowUnscannedDemo off before serving real guests. An existing config.json with a staff[] list is imported into STAFF once, on the next start; that import never changes the file."
 }

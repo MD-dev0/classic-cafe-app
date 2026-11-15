@@ -96,6 +96,33 @@ CREATE TABLE IF NOT EXISTS VENUE_SETTINGS (
 `);
 
 /*
+ * Staff accounts.
+ *
+ * These live in the database, not in data/config.json, because a password
+ * changes while the server is running and because the venue file is venue data
+ * only. `role` holds a canonical role or NULL when the stored value is not one
+ * this product knows; auth.js normalises again on every read, so an unknown role
+ * is denied everywhere rather than accidentally trusted.
+ *
+ * must_change_password, failed_attempts and locked_until are part of the table
+ * from the start. The one-time import leaves them at their defaults; the
+ * password-reset and lockout work fills them in.
+ */
+db.exec(`
+CREATE TABLE IF NOT EXISTS STAFF (
+  username             TEXT PRIMARY KEY,
+  name                 TEXT NOT NULL,
+  role                 TEXT,
+  password_hash        TEXT NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
+  failed_attempts      INTEGER NOT NULL DEFAULT 0,
+  locked_until         TEXT,
+  created_at           TEXT NOT NULL,
+  updated_at           TEXT NOT NULL
+);
+`);
+
+/*
  * The audit log.
  *
  * Append-only is a property of the database, not a promise in a comment: the two

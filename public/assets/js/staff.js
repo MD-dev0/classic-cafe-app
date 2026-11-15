@@ -238,7 +238,7 @@ function paintLogin() {
   $('userLabel').textContent = i18n.t('staff.username');
   $('passLabel').textContent = i18n.t('staff.password');
   $('loginBtn').textContent = i18n.t('staff.signIn');
-  $('loginHint').innerHTML = 'Demo account <b>headwaiter</b>. Set your own with <code>node scripts/set-password.js</code>.';
+
 }
 
 function showLogin() {

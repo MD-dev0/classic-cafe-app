@@ -2,6 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypt
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR, config } from './config.js';
+import { db, nowIso } from './db.js';
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
 
@@ -85,14 +86,88 @@ export function staffFromRequest(req) {
   if (!token) return null;
   const session = readSession(token);
   if (!session) return null;
-  const account = (config().staff ?? []).find((s) => s.username === session.username);
+  /*
+   * The session names a username; the account is read from the database on
+   * every request. A deleted account therefore loses its session immediately,
+   * and a role changed by a manager takes effect on the next click rather than
+   * at the next restart.
+   */
+  const account = findStaff(session.username);
   if (!account) return null;
   /*
-   * The role reaches every route check already canonical. A legacy value such as
-   * `Head waiter` is mapped here, once; an unknown role becomes null and is
-   * denied everywhere rather than being passed through as a display string.
+   * The role reaches every route check already canonical. An unknown stored
+   * value becomes null and is denied everywhere rather than being passed
+   * through as a display string.
    */
   return { username: account.username, name: account.name, role: normalizeRole(account.role) };
+}
+
+/* --------------------------------------------------------------- accounts */
+
+/** One account row by username, or undefined. The hash stays server-side. */
+export function findStaff(username) {
+  return db.prepare('SELECT * FROM STAFF WHERE username = ?').get(String(username ?? '').trim());
+}
+
+/** Every account, without its password hash. Used by the café-PC scripts. */
+export function listStaff() {
+  return db.prepare(`
+    SELECT username, name, role, must_change_password, failed_attempts, locked_until,
+           created_at, updated_at
+    FROM STAFF
+    ORDER BY username
+  `).all();
+}
+
+/**
+ * Copy accounts from the old `config.staff` list into STAFF, once.
+ *
+ * The venue file held accounts before the database did. This runs at boot and
+ * does three things on purpose:
+ *
+ *   - it never writes config.json, so the one-time import cannot damage the
+ *     venue's own file;
+ *   - it returns a count only, so no username, hash or password is printed;
+ *   - it does nothing at all once STAFF has a single row, so a password changed
+ *     in the database is never overwritten by the old file on the next restart.
+ *
+ * A role is stored canonical. A role this build does not know is stored as NULL,
+ * which is how "no access" survives a restart honestly.
+ */
+export function importLegacyStaff(accounts = config()?.staff ?? []) {
+  const existing = db.prepare('SELECT COUNT(*) AS n FROM STAFF').get().n;
+  if (existing > 0) return 0;
+  if (!Array.isArray(accounts) || accounts.length === 0) return 0;
+
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO STAFF
+      (username, name, role, password_hash, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const at = nowIso();
+  let imported = 0;
+
+  db.exec('BEGIN');
+  try {
+    for (const account of accounts) {
+      const username = String(account?.username ?? '').trim();
+      if (!username) continue;
+      const result = insert.run(
+        username,
+        String(account.name ?? username),
+        normalizeRole(account.role),
+        String(account.passwordHash ?? ''),
+        at,
+        at
+      );
+      imported += Number(result.changes);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return imported;
 }
 
 /* ---------------------------------------------------------------- roles */

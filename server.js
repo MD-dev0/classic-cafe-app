@@ -5,7 +5,7 @@ import { networkInterfaces } from 'node:os';
 import { config, qrBaseUrl, qrBaseUrlSource, PUBLIC_DIR, ROOT } from './src/config.js';
 import { seed, checkpointWAL } from './src/db.js';
 import { handleApi } from './src/api.js';
-import { parseCookies, sweepSessions } from './src/auth.js';
+import { parseCookies, sweepSessions, importLegacyStaff } from './src/auth.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 /* How many consecutive ports to try before giving up. A demo handed to someone
@@ -250,6 +250,17 @@ console.log(`\n  ${c.brand?.name?.en ?? 'QR Ordering'} — ${c.brand?.descriptor
 console.log(`  ${tagline}\n`);
 console.log('  Loading the menu…');
 seed();
+
+/*
+ * One-time move of the old config.json account list into STAFF. Count only: the
+ * import never prints a username, password or hash, and never writes the venue
+ * file. Once STAFF has a row it does nothing, so a password changed later is
+ * never overwritten by the old file on the next restart.
+ */
+const importedStaff = importLegacyStaff();
+if (importedStaff > 0) {
+  console.log(`  Imported ${importedStaff} staff account(s) from config.json into the database.`);
+}
 
 /*
  * Fold any write-ahead log left behind by the previous run into orders.db before

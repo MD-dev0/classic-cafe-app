@@ -26,8 +26,9 @@ const EXAMPLE_CONFIG = join(SOURCE_DATA_DIR, 'config.example.json');
  * committed example.
  *
  * The example is deliberately the only copy of the brand file in version
- * control: config.json holds staff password hashes, so the live file stays out
- * of git and is created once, on the first start, with demo-safe values.
+ * control: config.json is venue-specific, so the live file stays out of git and
+ * is created once, on the first start, with demo-safe values. Staff accounts are
+ * not part of this file; they live in the STAFF table in orders.db.
  */
 export function ensureData() {
   mkdirSync(DATA_DIR, { recursive: true });
@@ -86,25 +87,13 @@ function live(file, fallback) {
   return value;
 }
 
-/**
- * Environment overrides applied to the config as it is read.
- *
- * STAFF_PASSWORD_HASH lets a host keep the password out of the mounted config
- * file entirely. It replaces the hash on every account: there is one shared
- * venue password today, and the usernames and roles remain data.
+/*
+ * Venue data only. There is no environment override for staff credentials:
+ * accounts live in the database and each one has its own hash, so a single
+ * shared STAFF_PASSWORD_HASH would be the wrong shape as well as the wrong
+ * place. PUBLIC_BASE_URL, QR_BASE_URL, DATA_DIR and DEMO_MODE remain below.
  */
-function withEnv(c) {
-  if (!c) return c;
-  const hash = String(process.env.STAFF_PASSWORD_HASH ?? '').trim();
-  if (!hash) return c;
-  const staff = c.staff ?? [];
-  return {
-    ...c,
-    staff: staff.map((account) => ({ ...account, passwordHash: hash }))
-  };
-}
-
-export const config = () => withEnv(live('config.json', null));
+export const config = () => live('config.json', null);
 export const menu = () => live('menu.json', { categories: [], items: [] });
 
 /** Whether this boot is a demo. Careful: only the exact string "1" is on. */

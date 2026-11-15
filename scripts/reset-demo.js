@@ -8,9 +8,8 @@
  * this file, so a typo must not be able to empty a live kitchen.
  *
  * What it deletes: ORDER_ITEMS and ORDERS. Nothing else. The menu, the settings,
- * the venue's config and its staff password hashes are deliberately out of
- * scope - this script is for clearing demonstration tickets, not for resetting
- * a venue.
+ * the venue's config and the staff accounts are deliberately out of scope - this
+ * script is for clearing demonstration tickets, not for resetting a venue.
  *
  * What it preserves: a complete backup, taken before the first row is removed.
  * The backup is the ordinary scripts/backup.js snapshot, so it can be restored

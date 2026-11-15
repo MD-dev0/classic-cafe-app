@@ -22,6 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { OrderLimiter, ORDER_LIMIT, ORDER_WINDOW_MS } from '../src/limits.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -42,7 +43,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function cleanEnv(extra = {}) {
   const env = { ...process.env };
   for (const key of [
-    'DATA_DIR', 'DEMO_MODE', 'PUBLIC_BASE_URL', 'QR_BASE_URL', 'STAFF_PASSWORD_HASH',
+    'DATA_DIR', 'DEMO_MODE', 'PUBLIC_BASE_URL', 'QR_BASE_URL',
     'BACKUP_ROOT', 'TRUST_PROXY'
   ]) {
     delete env[key];
@@ -235,7 +236,8 @@ test('first start creates a demo-safe config from the committed example', () => 
   assert.equal(example.demo.allowUnscannedDemo, true);
   assert.equal(example.qr.baseUrl, 'https://example.com');
   assert.ok(!JSON.stringify(example).includes('qr.garahouse.et'), 'the example carries no production host');
-  assert.ok(example.staff.every((account) => account.passwordHash === 'REPLACE_WITH_SCRYPT_HASH'));
+  assert.equal(example.staff, undefined, 'the example carries no accounts; they live in STAFF');
+  assert.match(JSON.stringify(example._readme), /STAFF table/, 'the readme says where accounts live');
   for (const key of ['demoOrderNote', 'rateLimited', 'tooManyOpen']) {
     for (const lang of ['en', 'am', 'af', 'so']) {
       assert.ok(example.copy.guest[key]?.[lang], `${key}.${lang} is written`);
@@ -243,7 +245,7 @@ test('first start creates a demo-safe config from the committed example', () => 
   }
 });
 
-test('DATA_DIR, PUBLIC_BASE_URL, QR_BASE_URL and STAFF_PASSWORD_HASH override the file', () => {
+test('DATA_DIR, PUBLIC_BASE_URL and QR_BASE_URL override the file', () => {
   const dataDir = mkdtempSync(join(TEMP_ROOT, 'overrides-'));
   const example = readExample();
   writeFileSync(join(dataDir, 'config.json'), `${JSON.stringify(example, null, 2)}\n`);
@@ -254,17 +256,18 @@ test('DATA_DIR, PUBLIC_BASE_URL, QR_BASE_URL and STAFF_PASSWORD_HASH override th
     console.log(JSON.stringify({
       qr: qrBaseUrl(c),
       source: qrBaseUrlSource(),
-      allHashesReplaced: (c.staff ?? []).every((s) => s.passwordHash === process.env.STAFF_PASSWORD_HASH)
+      hasStaff: Object.prototype.hasOwnProperty.call(c, 'staff')
     }));
   `;
-  const hash = 'scrypt$hostingtest$notarealhash';
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
     cwd: ROOT,
     env: cleanEnv({
       DATA_DIR: dataDir,
       PUBLIC_BASE_URL: 'https://public.example.test',
       QR_BASE_URL: 'https://legacy.example.test',
-      STAFF_PASSWORD_HASH: hash
+      /* The variable is gone from src/config.js. Setting it here proves a
+         leftover from an old deployment cannot add a shared account. */
+      STAFF_PASSWORD_HASH: 'scrypt$hostingtest$notarealhash'
     }),
     encoding: 'utf8'
   });
@@ -272,7 +275,7 @@ test('DATA_DIR, PUBLIC_BASE_URL, QR_BASE_URL and STAFF_PASSWORD_HASH override th
   const result = JSON.parse(run.stdout);
   assert.equal(result.qr, 'https://public.example.test', 'PUBLIC_BASE_URL wins over QR_BASE_URL');
   assert.equal(result.source, 'PUBLIC_BASE_URL');
-  assert.equal(result.allHashesReplaced, true, 'every configured account receives the env hash');
+  assert.equal(result.hasStaff, false, 'a shared env hash adds no account');
 
   const legacy = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
     cwd: ROOT,
@@ -283,7 +286,7 @@ test('DATA_DIR, PUBLIC_BASE_URL, QR_BASE_URL and STAFF_PASSWORD_HASH override th
   assert.equal(JSON.parse(legacy.stdout).qr, 'https://legacy.example.test');
 
   const onDisk = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8'));
-  assert.ok(onDisk.staff.every((account) => account.passwordHash !== hash), 'the env hash is not written to the file');
+  assert.equal(onDisk.staff, undefined, 'no account is written to the file');
 });
 
 test('a fresh clone starts with one command and opens the menu', async () => {
@@ -331,6 +334,17 @@ test('a fresh clone starts with one command and opens the menu', async () => {
 
     assert.equal(existsSync(join(clone, 'data', 'config.json')), true, 'first start created the config');
     assert.equal(existsSync(join(clone, 'data', 'orders.db')), true, 'the database lives in data/');
+
+    const freshDb = new DatabaseSync(join(clone, 'data', 'orders.db'), { readOnly: true });
+    try {
+      assert.equal(
+        freshDb.prepare('SELECT COUNT(*) AS n FROM STAFF').get().n,
+        0,
+        'a fresh clone has no accounts until scripts/add-staff.js runs'
+      );
+    } finally {
+      freshDb.close();
+    }
   } finally {
     await stopServer(server.child);
   }

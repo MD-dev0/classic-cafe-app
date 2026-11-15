@@ -6,7 +6,7 @@ import { config, qrBaseUrl, demoMode } from './config.js';
 import { qrToSVG } from './qr.js';
 import {
   verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE,
-  normalizeRole, hasRole
+  normalizeRole, hasRole, findStaff
 } from './auth.js';
 import { clientIp, orderLimiter, OPEN_ORDER_LIMIT } from './limits.js';
 
@@ -430,9 +430,11 @@ const routes = [
     handle: async (req, res) => {
       const body = await readBody(req);
       const username = String(body.username ?? '').trim().slice(0, 64);
-      const account = (config().staff ?? []).find((s) => s.username === username);
+      /* Accounts live in STAFF, not config.json. Same message either way, so the
+         form cannot be used to enumerate accounts. */
+      const account = findStaff(username);
       // Same message either way, so the form cannot be used to enumerate accounts.
-      if (!account || !verifyPassword(String(body.password ?? ''), account.passwordHash)) {
+      if (!account || !verifyPassword(String(body.password ?? ''), account.password_hash)) {
         /*
          * A failure is audited with the attempted username and nothing else: no
          * password, no hash, and no hint about whether the account exists. The

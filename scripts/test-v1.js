@@ -47,6 +47,7 @@ let port = 0;
 let serverOutput = '';
 let tableId = '';
 let itemId = '';
+let configText = '';
 const cookies = {};
 
 const base = () => `http://127.0.0.1:${port}`;
@@ -87,7 +88,7 @@ function hashAccounts() {
     const passwords = JSON.parse(process.argv[1]);
     const out = {};
     for (const [username, password] of Object.entries(passwords)) out[username] = hashPassword(password);
-    console.log(JSON.stringify(out));
+    console.log('HASHES:' + JSON.stringify(out));
   `;
   const passwords = Object.fromEntries(ACCOUNTS.map((a) => [a.username, a.password]));
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(passwords)], {
@@ -96,7 +97,9 @@ function hashAccounts() {
     encoding: 'utf8'
   });
   assert.equal(run.status, 0, run.stderr);
-  return JSON.parse(run.stdout);
+  const marked = run.stdout.split(/\r?\n/).find((line) => line.startsWith('HASHES:'));
+  assert.ok(marked, 'the child reported its hashes');
+  return JSON.parse(marked.slice('HASHES:'.length));
 }
 
 async function waitForServer(child, timeoutMs = 20000) {
@@ -180,7 +183,8 @@ before(async () => {
     role: a.role,
     passwordHash: hashes[a.username]
   }));
-  writeFileSync(join(DATA_DIR, 'config.json'), `${JSON.stringify(example, null, 2)}\n`);
+  configText = `${JSON.stringify(example, null, 2)}\n`;
+  writeFileSync(join(DATA_DIR, 'config.json'), configText);
 
   port = await freePort();
   server = spawn(process.execPath, ['server.js'], {
@@ -247,6 +251,36 @@ test('every role signs in and /api/session returns a canonical role', async () =
     assert.equal(session.body.staff.username, username);
     assert.equal(session.body.staff.role, role, `${username} is ${role}`);
   }
+});
+
+test('the one-time import fills STAFF with canonical roles and leaves config.json alone', () => {
+  const db = new DatabaseSync(DB_FILE, { readOnly: true });
+  const rows = db.prepare(`
+    SELECT username, name, role, password_hash, must_change_password,
+           failed_attempts, locked_until
+    FROM STAFF ORDER BY username
+  `).all();
+  db.close();
+
+  assert.equal(rows.length, ACCOUNTS.length, 'every old config account was imported');
+  const byName = Object.fromEntries(rows.map((row) => [row.username, row]));
+  assert.equal(byName.makeda.role, 'manager', 'Head waiter is stored canonical');
+  assert.equal(byName.winta.role, 'waiter');
+  assert.equal(byName.kebede.role, 'kitchen');
+  assert.equal(byName.omar.role, 'owner');
+  assert.equal(byName.bekele.role, null, 'an unknown role is stored as no access');
+  for (const row of rows) {
+    assert.match(row.password_hash, /^scrypt\$/, `${row.username} keeps only a hash`);
+    assert.equal(row.must_change_password, 0, 'the import does not force a reset');
+    assert.equal(row.failed_attempts, 0, 'the import does not invent failures');
+    assert.equal(row.locked_until, null, 'the import does not lock anybody');
+  }
+
+  assert.equal(
+    readFileSync(join(DATA_DIR, 'config.json'), 'utf8'),
+    configText,
+    'the import never rewrites or reformats config.json'
+  );
 });
 
 test('manager can use the operational routes', async () => {
@@ -396,6 +430,109 @@ test('an unknown role is denied, never treated as manager', async () => {
   assert.equal(session.body.staff.role, null, 'the unrecognised role normalises to null');
   assertDenied(await api('/api/orders', { cookie }), 'unknown role reading the board');
   assertDenied(await api('/api/settings', { cookie }), 'unknown role reading settings');
+});
+
+test('sign-in reads STAFF: a database account works without a config entry, a deleted one stops', async () => {
+  const db = new DatabaseSync(DB_FILE);
+  const winta = db.prepare("SELECT password_hash FROM STAFF WHERE username = 'winta'").get();
+  const at = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO STAFF (username, name, role, password_hash, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('hana', 'Hana Host', 'waiter', winta.password_hash, at, at);
+  db.prepare("DELETE FROM STAFF WHERE username = 'bekele'").run();
+  db.close();
+
+  /* hana exists only in the database; the old config list has never heard of her. */
+  const hana = await signIn('hana', ACCOUNTS.find((a) => a.username === 'winta').password);
+  assert.equal(hana.body.staff.role, 'waiter');
+  assert.equal((await api('/api/orders', { cookie: cookies.hana })).status, 200);
+
+  /* bekele is still in config.json, but the database is the source of truth now. */
+  const gone = await api('/api/auth/login', {
+    method: 'POST',
+    body: { username: 'bekele', password: 'unknown-test-2c9d' }
+  });
+  assert.equal(gone.status, 401, 'an account removed from STAFF cannot sign in');
+});
+
+test('the import runs once and never overwrites a password changed in the database', () => {
+  const importData = join(TEMP_ROOT, 'import-once');
+  mkdirSync(importData, { recursive: true });
+  const example = JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
+  example.staff = [{
+    username: 'testonly', name: 'Test Only', role: 'Head waiter', passwordHash: 'scrypt$aa$bb'
+  }];
+  writeFileSync(join(importData, 'config.json'), `${JSON.stringify(example, null, 2)}\n`);
+
+  const script = `
+    import { importLegacyStaff, findStaff } from './src/auth.js';
+    import { db } from './src/db.js';
+    const first = importLegacyStaff();
+    db.prepare("UPDATE STAFF SET password_hash = 'changed-in-db' WHERE username = 'testonly'").run();
+    const second = importLegacyStaff();
+    const role = db.prepare("SELECT role FROM STAFF WHERE username = 'testonly'").get().role;
+    console.log('IMPORT:' + JSON.stringify({ first, second, role, hash: findStaff('testonly').password_hash }));
+    db.close();
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: importData }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const marked = run.stdout.split(/\r?\n/).find((line) => line.startsWith('IMPORT:'));
+  assert.ok(marked, 'the child reported its import result');
+  const result = JSON.parse(marked.slice('IMPORT:'.length));
+  assert.equal(result.first, 1, 'the first run imports the account');
+  assert.equal(result.role, 'manager', 'the legacy role is stored canonical');
+  assert.equal(result.second, 0, 'a populated table is never imported into again');
+  assert.equal(result.hash, 'changed-in-db', 'the database password is not overwritten');
+});
+
+test('scripts/set-password.js writes STAFF, never config.json, and never prints the password', () => {
+  const pwData = join(TEMP_ROOT, 'set-password');
+  mkdirSync(pwData, { recursive: true });
+  const example = JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
+  example.staff = [{
+    username: 'resetme', name: 'Reset Me', role: 'Waiter', passwordHash: 'scrypt$aa$bb'
+  }];
+  const before = `${JSON.stringify(example, null, 2)}\n`;
+  writeFileSync(join(pwData, 'config.json'), before);
+
+  const password = 'new-password-8';
+  const run = spawnSync(process.execPath, ['scripts/set-password.js', 'resetme', password], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: pwData }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(!`${run.stdout}${run.stderr}`.includes(password), 'the new password is never printed');
+  assert.equal(
+    readFileSync(join(pwData, 'config.json'), 'utf8'),
+    before,
+    'config.json is byte-for-byte unchanged'
+  );
+
+  const script = `
+    import { findStaff, verifyPassword } from './src/auth.js';
+    const row = findStaff('resetme');
+    console.log('VERIFY:' + JSON.stringify({
+      ok: verifyPassword(${JSON.stringify(password)}, row.password_hash),
+      role: row.role
+    }));
+  `;
+  const check = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: pwData }),
+    encoding: 'utf8'
+  });
+  assert.equal(check.status, 0, check.stderr);
+  const marked = check.stdout.split(/\r?\n/).find((line) => line.startsWith('VERIFY:'));
+  assert.ok(marked, 'the child reported the stored hash');
+  const result = JSON.parse(marked.slice('VERIFY:'.length));
+  assert.equal(result.ok, true, 'the stored hash verifies the new password');
+  assert.equal(result.role, 'waiter', 'the legacy role was imported canonical before the reset');
 });
 
 /* ------------------------------------------------------------------ audit */

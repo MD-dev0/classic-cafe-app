@@ -34,8 +34,8 @@ const PASS = process.env.STAFF_PASSWORD;
 if (!PASS) {
   console.error(
     '\n  STAFF_PASSWORD is not set, so the staff checks cannot run.\n' +
-    '  Set it to the staff password in data/config.json, start the server with the\n' +
-    '  same value, and run this again:\n\n' +
+    '  Set it to the password for the headwaiter account in the STAFF table (use\n' +
+    '  scripts/set-password.js to set one), start the server, and run this again:\n\n' +
     "    $env:STAFF_PASSWORD = '<the staff password>'; node scripts/e2e.js\n\n" +
     "  (PowerShell syntax above; in bash: STAFF_PASSWORD='<password>' npm run test:e2e)\n" +
     '  There is no default password on purpose: a silent fallback would sign in as\n' +
