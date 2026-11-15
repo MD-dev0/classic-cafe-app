@@ -96,6 +96,104 @@ CREATE TABLE IF NOT EXISTS VENUE_SETTINGS (
 `);
 
 /*
+ * The audit log.
+ *
+ * Append-only is a property of the database, not a promise in a comment: the two
+ * triggers below make UPDATE and DELETE raise, so no future route - and nobody
+ * with a SQLite browser - can rewrite what was recorded. Every entry names the
+ * actor, the action and the subject, and keeps before/after as JSON text.
+ *
+ * No seed touches this table, and nothing deletes from it.
+ */
+db.exec(`
+CREATE TABLE IF NOT EXISTS AUDIT_LOG (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          TEXT    NOT NULL,
+  actor       TEXT,
+  actor_name  TEXT,
+  role        TEXT,
+  action      TEXT    NOT NULL,
+  subject     TEXT,
+  before_json TEXT,
+  after_json  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_at ON AUDIT_LOG(at);
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update
+BEFORE UPDATE ON AUDIT_LOG
+BEGIN
+  SELECT RAISE(ABORT, 'AUDIT_LOG is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete
+BEFORE DELETE ON AUDIT_LOG
+BEGIN
+  SELECT RAISE(ABORT, 'AUDIT_LOG is append-only');
+END;
+`);
+
+/*
+ * Secret-shaped keys are redacted before an entry is stored, whatever the caller
+ * passed in. The audit writer is server code, so this is a second line of
+ * defence rather than the only one: a handler that spreads a request body into
+ * `after` still cannot put a password or a hash in the log.
+ */
+const AUDIT_SECRET_KEY = /pass(word)?|hash|secret|token/i;
+
+function auditSafe(value, depth = 0) {
+  if (value == null) return value;
+  if (depth > 6) return '[deep]';
+  if (Array.isArray(value)) return value.map((entry) => auditSafe(entry, depth + 1));
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [key, entry] of Object.entries(value)) {
+      out[key] = AUDIT_SECRET_KEY.test(key) ? '[redacted]' : auditSafe(entry, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+const auditInsert = db.prepare(`
+  INSERT INTO AUDIT_LOG (at, actor, actor_name, role, action, subject, before_json, after_json)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`);
+
+/**
+ * Append one audit entry.
+ *
+ * `actor` is the username, `actorName` the display name, and `role` the
+ * canonical role at the time of the action - all three are recorded so a later
+ * role change does not rewrite what somebody was allowed to do yesterday.
+ * `before` and `after` are stored for edits, not just the word "edited".
+ *
+ * There is no update or delete function here, deliberately: the only write this
+ * module offers to AUDIT_LOG is an INSERT.
+ */
+export function audit({
+  actor = null,
+  actorName = null,
+  role = null,
+  action,
+  subject = null,
+  before = null,
+  after = null
+} = {}) {
+  if (!action) throw new Error('audit() needs an action');
+  auditInsert.run(
+    nowIso(),
+    actor == null ? null : String(actor),
+    actorName == null ? null : String(actorName),
+    role == null ? null : String(role),
+    String(action),
+    subject == null ? null : String(subject),
+    before == null ? null : JSON.stringify(auditSafe(before)),
+    after == null ? null : JSON.stringify(auditSafe(after))
+  );
+}
+
+/*
  * Migrations. `CREATE TABLE IF NOT EXISTS` will not add a column to a table that
  * already exists, so a database created by an earlier version keeps the old shape
  * and the seed's INSERT then fails on a missing column. Check the real shape and

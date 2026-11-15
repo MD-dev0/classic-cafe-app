@@ -29,6 +29,13 @@ done the manual phone check. Update this file and commit at the end of every sli
   records daily expenses and sees “sales minus recorded expenses”. Nightly backup
   is followed by an automatic restore check.
 
+## Slice 1 progress
+
+- [x] 1A — roles, server-side route permissions, append-only audit foundation
+- [ ] 1B — accounts in the database
+- [ ] 1C — passwords, resets and unlock
+- [ ] 1D — tests and cleanup
+
 ## Before go-live
 
 The owner checklist before the café uses this app. Every line must be true.
@@ -40,7 +47,12 @@ The owner checklist before the café uses this app. Every line must be true.
 
 ## Notes
 
-- Slice 1 approved by the owner on 2026-11-15; 1A in progress.
+- Slice 1 approved by the owner on 2026-11-15; 1A is committed and 1B has not
+  started.
+- 1A found two pre-existing gaps in `data/config.example.json`: it lacks the
+  `copy.staff` keys `profile`, `language`, `testSound` and `signOutConfirm`
+  (a fresh install shows the key names), and the login hint still names the old
+  demo account. Fix both in 1B when the example file is trimmed.
 - Open decisions are listed in `docs/V1_PLAN.md` §3 and must be confirmed before
   Slice 1.
 - Do not mark a slice complete because code compiles. The test and the phone check

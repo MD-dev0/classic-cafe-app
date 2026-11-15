@@ -1,11 +1,12 @@
 import {
   readMenu, db, nextOrderId, nowIso, readOrders, readHistory, STATUSES, readSettings, writeSettings,
-  setSoldOut, readStock
+  setSoldOut, readStock, audit
 } from './db.js';
 import { config, qrBaseUrl, demoMode } from './config.js';
 import { qrToSVG } from './qr.js';
 import {
-  verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE
+  verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE,
+  normalizeRole, hasRole
 } from './auth.js';
 import { clientIp, orderLimiter, OPEN_ORDER_LIMIT } from './limits.js';
 
@@ -244,6 +245,7 @@ const routes = [
     method: 'GET',
     path: /^\/api\/orders$/,
     staffOnly: true,
+    roles: ['waiter', 'kitchen', 'manager'],
     handle: (req, res, ctx) => {
       const since = ctx.url.searchParams.get('since');
       json(res, 200, { orders: readOrders({ since: since || null }) });
@@ -254,6 +256,7 @@ const routes = [
     method: 'POST',
     path: /^\/api\/orders\/([^/]+)\/status$/,
     staffOnly: true,
+    roles: ['waiter', 'kitchen', 'manager'],
     handle: async (req, res, ctx) => {
       const id = decodeURIComponent(ctx.match[1]);
       const body = await readBody(req);
@@ -264,6 +267,20 @@ const routes = [
       const order = db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id);
       if (!order) return json(res, 404, { error: 'no such order' });
       if (order.status === next) return json(res, 200, { order: hydrate(id) });
+
+      /*
+       * The role matrix decides the move, not the button that sent it. A waiter
+       * may only finish food that is Ready; the kitchen owns New -> Preparing
+       * and Preparing -> Ready; the manager may do both and may step a mis-tap
+       * backwards. A pair that is not listed here - including a jump such as
+       * New -> Delivered invented by hand - is refused.
+       */
+      if (!canMove(ctx.staff.role, order.status, next)) {
+        return json(res, 403, {
+          error: 'your role cannot make that change',
+          code: 'FORBIDDEN'
+        });
+      }
 
       /*
        * The status write, and the delivery stamp beside it.
@@ -303,6 +320,7 @@ const routes = [
     method: 'GET',
     path: /^\/api\/menu\/stock$/,
     staffOnly: true,
+    roles: ['kitchen', 'manager'],
     handle: (req, res) => {
       /*
        * The guest menu with both availability flags spelled out, for the board's
@@ -345,6 +363,7 @@ const routes = [
     method: 'GET',
     path: /^\/api\/history$/,
     staffOnly: true,
+    roles: ['waiter', 'kitchen', 'manager'],
     handle: (req, res, ctx) => {
       const p = ctx.url.searchParams;
       const limit = Math.min(200, Math.max(1, Number(p.get('limit')) || 50));
@@ -363,6 +382,7 @@ const routes = [
     method: 'GET',
     path: /^\/api\/settings$/,
     staffOnly: true,
+    roles: ['waiter', 'kitchen', 'manager'],
     handle: (req, res) => json(res, 200, readSettings())
   },
 
@@ -370,6 +390,7 @@ const routes = [
     method: 'POST',
     path: /^\/api\/settings$/,
     staffOnly: true,
+    roles: ['manager'],
     handle: async (req, res) => {
       const body = await readBody(req);
       /*
@@ -385,6 +406,7 @@ const routes = [
     method: 'POST',
     path: /^\/api\/menu\/items\/([^/]+)\/sold-out$/,
     staffOnly: true,
+    roles: ['kitchen', 'manager'],
     handle: async (req, res, ctx) => {
       const id = Number(decodeURIComponent(ctx.match[1]));
       const body = await readBody(req);
@@ -407,17 +429,36 @@ const routes = [
     path: /^\/api\/auth\/login$/,
     handle: async (req, res) => {
       const body = await readBody(req);
-      const username = String(body.username ?? '').trim();
+      const username = String(body.username ?? '').trim().slice(0, 64);
       const account = (config().staff ?? []).find((s) => s.username === username);
       // Same message either way, so the form cannot be used to enumerate accounts.
       if (!account || !verifyPassword(String(body.password ?? ''), account.passwordHash)) {
+        /*
+         * A failure is audited with the attempted username and nothing else: no
+         * password, no hash, and no hint about whether the account exists. The
+         * audit table is append-only, so this record cannot be tidied away.
+         */
+        audit({ actor: username || null, action: 'auth.login_failed', subject: username || null });
         return json(res, 401, { error: 'That username and password do not match.' });
       }
+      /*
+       * The role is canonical from this point on. A legacy `Head waiter` becomes
+       * manager; an unknown role becomes null, which every protected route
+       * refuses rather than treating as the most powerful role.
+       */
+      const role = normalizeRole(account.role);
+      audit({
+        actor: account.username,
+        actorName: account.name,
+        role,
+        action: 'auth.login_success',
+        subject: account.username
+      });
       const token = createSession(account.username);
       json(
         res,
         200,
-        { staff: { username: account.username, name: account.name, role: account.role } },
+        { staff: { username: account.username, name: account.name, role } },
         { 'set-cookie': sessionCookie(token) }
       );
     }
@@ -443,6 +484,7 @@ const routes = [
     method: 'GET',
     path: /^\/qr\.svg$/,
     staffOnly: true,
+    roles: ['manager'],
     handle: (req, res, ctx) => {
       const target = ctx.url.searchParams.get('target');
       if (!target) return json(res, 400, { error: 'target required' });
@@ -466,6 +508,27 @@ function hydrate(id) {
   return readOrders({ since: '' }).find((o) => o.id === id) ?? null;
 }
 
+/*
+ * Which role may make each adjacent move.
+ *
+ * Forward moves follow the confirmed matrix. A backwards correction is
+ * manager-only until Slice 3B gives the kitchen its own back-step rule. Any pair
+ * not listed - a jump, or an unknown status - is refused for everybody, so a
+ * hand-made request cannot invent a transition.
+ */
+const MOVE_ROLES = {
+  'new>preparing': ['kitchen', 'manager'],
+  'preparing>ready': ['kitchen', 'manager'],
+  'ready>delivered': ['waiter', 'kitchen', 'manager'],
+  'preparing>new': ['manager'],
+  'ready>preparing': ['manager'],
+  'delivered>ready': ['manager']
+};
+
+function canMove(role, from, to) {
+  return (MOVE_ROLES[`${from}>${to}`] ?? []).includes(role);
+}
+
 function estimateWait(openOrders, itemCount) {
   const w = config().service?.waitMinutes ?? { default: 18, preparing: 10, busyFactor: 1.6 };
   const base = w.default ?? 18;
@@ -483,6 +546,15 @@ export async function handleApi(req, res, url, cookies) {
     const staff = staffFromRequest(req);
     if (route.staffOnly && !staff) {
       json(res, 401, { error: 'staff sign-in required', code: 'UNAUTHENTICATED' });
+      return true;
+    }
+    /*
+     * Role check before the handler runs. Hiding a tab is a convenience; this is
+     * the access control. An owner, an unknown role, or a signed-in account with
+     * a role the route does not list gets 403 and the handler never executes.
+     */
+    if (route.roles && !hasRole(staff?.role, route.roles)) {
+      json(res, 403, { error: 'your role does not allow this', code: 'FORBIDDEN' });
       return true;
     }
 

@@ -87,7 +87,53 @@ export function staffFromRequest(req) {
   if (!session) return null;
   const account = (config().staff ?? []).find((s) => s.username === session.username);
   if (!account) return null;
-  return { username: account.username, name: account.name, role: account.role };
+  /*
+   * The role reaches every route check already canonical. A legacy value such as
+   * `Head waiter` is mapped here, once; an unknown role becomes null and is
+   * denied everywhere rather than being passed through as a display string.
+   */
+  return { username: account.username, name: account.name, role: normalizeRole(account.role) };
+}
+
+/* ---------------------------------------------------------------- roles */
+
+/*
+ * The four canonical roles, lowercase, exactly as the matrix in AGENTS.md §4
+ * names them. Nothing outside this file may compare a display string.
+ *
+ * `Head waiter` is the legacy free-text role from the old config: it becomes
+ * manager, because that person ran service and closed the till. Anything not in
+ * the map - including a typo, an empty string, or a role invented later - maps
+ * to null, and null is passed to hasRole() as "no access". A role this file does
+ * not recognise can therefore never be mistaken for a manager.
+ */
+export const ROLES = ['waiter', 'kitchen', 'manager', 'owner'];
+
+const ROLE_MAP = new Map([
+  ['waiter', 'waiter'],
+  ['kitchen', 'kitchen'],
+  ['manager', 'manager'],
+  ['owner', 'owner'],
+  ['head waiter', 'manager'],
+  ['headwaiter', 'manager']
+]);
+
+/** Map a stored or legacy role string to a canonical role, or null. */
+export function normalizeRole(raw) {
+  const key = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return ROLE_MAP.get(key) ?? null;
+}
+
+/**
+ * Whether `role` is one of `allowed`.
+ *
+ * The role is normalised again here rather than trusted, so a caller that hands
+ * over a raw config value still gets the canonical answer. `allowed` is a list
+ * of canonical roles; an empty or missing list means nobody.
+ */
+export function hasRole(role, allowed) {
+  const canonical = normalizeRole(role);
+  return !!canonical && Array.isArray(allowed) && allowed.includes(canonical);
 }
 
 export const SESSION_COOKIE = 'gara_session';

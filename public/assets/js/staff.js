@@ -31,6 +31,22 @@ const LATE_MINS = 15;
 const CHIME_REPEAT_MS = 10000;
 
 const TABS = ['orders', 'menu', 'history', 'codes'];
+/*
+ * Which tabs each canonical role may see. This is convenience, not access
+ * control: the same rules are enforced on the server, and a tab hidden here is
+ * still refused there if somebody calls the route by hand.
+ *
+ * The owner has no board at all in V1: the summary is read-only and arrives in
+ * Slice 5, so the owner gets the placeholder panel until then. A role this list
+ * does not know gets no tabs and the same placeholder, which is the UI side of
+ * "unknown roles get no access".
+ */
+const ROLE_TABS = {
+  waiter: ['orders', 'history'],
+  kitchen: ['orders', 'menu', 'history'],
+  manager: ['orders', 'menu', 'history', 'codes'],
+  owner: []
+};
 const TAB_TITLES = {
   orders: 'staff.title',
   menu: 'staff.stockOpen',
@@ -54,6 +70,8 @@ const state = {
   config: null,
   i18n: null,
   staff: null,
+  /* Filled on sign-in from ROLE_TABS; empty means "no board for this role". */
+  tabs: [],
   orders: [],
   tab: 'orders',
   lane: 'new',
@@ -230,19 +248,33 @@ function showLogin() {
 
 function enterApp(staff) {
   state.staff = staff;
+  state.tabs = ROLE_TABS[staff.role] ?? [];
+  state.tab = state.tabs[0] ?? 'summary';
   $('login').hidden = true;
   $('app').hidden = false;
   $('sheadVenue').textContent = state.config.brand.name.en;
   $('sheadMark').innerHTML = renderLogo(state.config, { size: 24, tone: 'brassLight' });
   $('profileName').textContent = staff.name;
-  $('profileRole').textContent = staff.role;
+  $('profileRole').textContent = staff.role ?? 'no access';
   state.soundOn = soundLoad();
   $('profileBtn').textContent = state.i18n.t('staff.profile');
   $('sheadSound').setAttribute('aria-pressed', String(state.soundOn));
+  /* The speaker and the QR sheet belong to tabs this role may not have. */
+  $('sheadSound').hidden = !state.tabs.includes('orders');
+  $('printLink').hidden = !state.tabs.includes('codes');
   paintProfile();
   paintTabs();
   tickClock();
   render();
+  if (!state.tabs.length) {
+    /*
+     * Owner, or an account whose role is not recognised: there is no live board
+     * to poll and nothing to switch. The placeholder explains the account, and
+     * the profile sheet still offers sign out.
+     */
+    paintSummary();
+    return;
+  }
   startPolling();
   loadSettings();
   startSoundLoop();
@@ -266,10 +298,33 @@ function paintTabs() {
   const { i18n } = state;
   for (const tab of TABS) {
     const b = $(`tab${tab[0].toUpperCase() + tab.slice(1)}`);
+    const allowed = state.tabs.includes(tab);
+    b.hidden = !allowed;
     b.textContent = i18n.t(TAB_TITLES[tab]);
-    b.setAttribute('aria-current', String(tab === state.tab));
+    b.setAttribute('aria-current', String(allowed && tab === state.tab));
   }
-  $('sheadTitle').textContent = i18n.t(TAB_TITLES[state.tab]);
+  $('sheadTitle').textContent = state.tab === 'summary'
+    ? i18n.t('staff.title')
+    : i18n.t(TAB_TITLES[state.tab]);
+  /* A role with no tabs gets no empty bar above the placeholder. */
+  $('apptabs').style.display = state.tabs.length ? '' : 'none';
+}
+
+/*
+ * The owner's read-only placeholder.
+ *
+ * Slice 5 replaces this with orders today, sales today, top dishes and "sales
+ * minus recorded expenses". Until that data exists, the screen says plainly
+ * that the account is read-only rather than showing an empty board. An account
+ * with an unrecognised role gets a different sentence: it has no access at all.
+ */
+function paintSummary() {
+  const name = state.staff?.name ?? '';
+  const owner = state.staff?.role === 'owner';
+  $('summaryTitle').textContent = owner ? 'Owner summary' : 'No access';
+  $('summaryNote').textContent = owner
+    ? `${name}, this account is read-only. Orders today, sales today, top dishes and expenses arrive in Slice 5. Sign out from the profile button when you are done.`
+    : `${name}, this account has no access. Ask the manager to check the role, then sign out and sign in again.`;
 }
 
 function renderLangbar() {
@@ -301,8 +356,9 @@ function renderLangbar() {
 }
 
 function gotoTabFromHash() {
+  if (!state.tabs.length) return;
   const hash = location.hash.replace(/^#/, '');
-  if (TABS.includes(hash)) {
+  if (state.tabs.includes(hash)) {
     state.tab = hash;
     paintTabs();
     render();
@@ -311,7 +367,7 @@ function gotoTabFromHash() {
   }
   window.addEventListener('hashchange', () => {
     const hash = location.hash.replace(/^#/, '');
-    if (!TABS.includes(hash)) return;
+    if (!state.tabs.includes(hash)) return;
     state.tab = hash;
     paintTabs();
     render();
@@ -321,7 +377,7 @@ function gotoTabFromHash() {
 }
 
 function selectTab(tab) {
-  if (!TABS.includes(tab)) return;
+  if (!state.tabs.includes(tab)) return;
   state.tab = tab;
   const url = new URL(location.href);
   url.hash = tab;
@@ -384,6 +440,20 @@ async function refresh() {
     state.pollInFlight = false;
     if (err.status === 401) {
       showLogin();
+      return;
+    }
+    if (err.status === 403) {
+      /*
+       * The server refused the board for this role. Backing off and retrying
+       * cannot change the answer, so drop the tabs and show the placeholder
+       * that explains the account - without pretending the network is down.
+       */
+      state.tabs = [];
+      state.tab = 'summary';
+      state.orders = [];
+      paintTabs();
+      render();
+      toast(err.message, 'bad');
       return;
     }
     state.failCount += 1;
@@ -519,13 +589,17 @@ function render() {
   const { i18n } = state;
   const orders = visibleOrders(state.orders);
 
-  /* Only the active panel is ever visible. Three of the four panels carry the
-     HTML `hidden` attribute by default, and nothing else in the app ever toggles
-     it, so without this the board, menu, history and codes panels all stay hidden
-     no matter which tab is selected. Keep them in step with state.tab on every
-     render so switching tabs always shows the matching panel. */
-  for (const panel of ['orders', 'menu', 'history', 'codes']) {
+  /* Only the active panel is ever visible. The board, menu, history, codes and
+     the owner placeholder all ship hidden, and this loop is the only thing that
+     shows one of them. Keep it in step with state.tab on every render so
+     switching tabs always shows the matching panel and nothing else. */
+  for (const panel of ['orders', 'menu', 'history', 'codes', 'summary']) {
     $(`panel-${panel}`).hidden = panel !== state.tab;
+  }
+
+  if (state.tab === 'summary') {
+    paintSummary();
+    return;
   }
 
   if (state.tab === 'orders') {
@@ -957,6 +1031,9 @@ async function loadHistory() {
       return;
     }
     state.historyOrders = [];
+    if (err.status === 403) toast(err.message, 'bad');
+    renderHistoryRows();
+    return;
   }
   renderHistoryRows();
 }
