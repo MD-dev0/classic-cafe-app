@@ -40,6 +40,16 @@
     <p class="signin__err" id="err" hidden></p>
   </section>
 
+  <!--
+    A signed-in account whose role may not print the sheet. Signing in again
+    would not help, and a worksheet full of refused QR images would look broken
+    rather than forbidden.
+  -->
+  <section class="signin" id="denied" hidden>
+    <p class="signin__text" id="deniedText"></p>
+    <p><a class="plate" href="/staff" id="deniedBack"></a></p>
+  </section>
+
   <section class="pv__sheet" id="sheet" hidden>
     <header class="pv__head">
       <h1 id="sheetTitle"></h1>

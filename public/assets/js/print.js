@@ -28,6 +28,10 @@ const api = async (path, options) => {
 
 const state = { config: null, i18n: null };
 
+/* Only the manager may read /qr.svg (AGENTS.md §4). The page checks the role to
+   choose its screen; the server remains the authority that refuses the image. */
+const PRINT_ROLES = ['manager'];
+
 /* The type word for the second line on a printed card, read from the same copy
    the guest header and the board filter already use (guest.tableLabel /
    guest.roomLabel) rather than from a second table kept in step by hand here.
@@ -91,10 +95,25 @@ async function boot() {
   $('go').textContent = state.i18n.t('staff.signIn');
 
   const { staff } = await api('/api/session').catch(() => ({ staff: null }));
-  if (staff) showSheet();
-  else $('signin').hidden = false;
+  if (!staff) $('signin').hidden = false;
+  else if (!PRINT_ROLES.includes(staff.role)) showDenied(staff);
+  else showSheet();
 
   wire();
+}
+
+/*
+ * A signed-in role that may not print the sheet gets a reason and a way back,
+ * not a page of broken QR images. The `bar` (with its Print button) is hidden
+ * too: offering Print on a forbidden sheet is a dead end.
+ */
+function showDenied(staff) {
+  $('signin').hidden = true;
+  $('sheet').hidden = true;
+  $('bar').hidden = true;
+  $('denied').hidden = false;
+  $('deniedText').textContent = `${staff.name} cannot print QR codes. The QR sheet is for managers.`;
+  $('deniedBack').textContent = 'Back to the service board';
 }
 
 function showSheet() {
@@ -203,7 +222,15 @@ function wire() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? 'That username and password do not match.');
       }
-      showSheet();
+      /*
+       * Read the session the sign-in just created. A waiter or kitchen account
+       * can sign in here, but it still may not print the sheet; say so instead
+       * of loading a sheet whose images the server will refuse.
+       */
+      const body = await res.json().catch(() => ({}));
+      const staff = body.staff ?? null;
+      if (staff && !PRINT_ROLES.includes(staff.role)) showDenied(staff);
+      else showSheet();
     } catch (ex) {
       $('err').textContent = ex.message;
       $('err').hidden = false;

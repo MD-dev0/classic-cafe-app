@@ -37,6 +37,10 @@ const $ = (id) => document.getElementById(id);
    ?limit= does not become an unbounded read. */
 const PAGE_LIMIT = 100;
 
+/* Roles the server allows to read /api/history. Kept here only to choose the
+   right screen; the refusal itself is the server's job. */
+const HISTORY_ROLES = ['waiter', 'kitchen', 'manager'];
+
 const state = {
   config: null,
   i18n: null,
@@ -92,10 +96,30 @@ async function boot() {
   const { staff } = await api('/api/session').catch(() => ({ staff: null }));
   if (staff) {
     state.staff = staff;
-    enter();
+    /*
+     * Being signed in is not the same as being allowed. The owner is read-only
+     * and has no history in V1; the API refuses `/api/history` for that role, so
+     * the page must say why instead of rendering a table that looks empty.
+     */
+    if (!HISTORY_ROLES.includes(staff.role)) showDenied();
+    else enter();
   } else {
     $('login').hidden = false;
   }
+}
+
+/*
+ * The page a signed-in role without history access sees. It names the reason and
+ * offers a way back, so nobody is left on a blank screen or a misleading zero.
+ */
+function showDenied() {
+  $('hist').hidden = true;
+  $('login').hidden = true;
+  const denied = $('denied');
+  denied.hidden = false;
+  $('deniedTitle').textContent = state.i18n.t('staff.historyTitle');
+  $('deniedText').textContent = `${state.staff?.name ?? 'This account'} cannot view order history. History is for waiters, kitchen and managers.`;
+  $('deniedBack').textContent = 'Back to the service board';
 }
 
 function paintChrome() {
@@ -196,6 +220,15 @@ async function load() {
       state.orders = [];
       $('hist').hidden = true;
       $('login').hidden = false;
+      return;
+    }
+    /*
+     * 403 is a role refusal, not an expiring session. Show the denied screen:
+     * an empty table here would claim the venue served nothing.
+     */
+    if (err.status === 403) {
+      state.orders = [];
+      showDenied();
       return;
     }
     state.orders = [];

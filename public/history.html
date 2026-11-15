@@ -57,6 +57,21 @@
   </form>
 </section>
 
+<!-- ============================== denied ============================== -->
+<!--
+  A signed-in account whose role cannot read history. Kept separate from the
+  sign-in card on purpose: signing in again would not help, and an empty table
+  would read as "the venue has no history" rather than "this account may not
+  read it".
+-->
+<section id="denied" class="login" hidden>
+  <div class="login__card">
+    <h1 class="login__name" id="deniedTitle"></h1>
+    <p class="login__sub" id="deniedText"></p>
+    <a class="plate plate--brass plate--block" href="/staff" id="deniedBack"></a>
+  </div>
+</section>
+
 <!-- ================================ page =============================== -->
 <div id="hist" hidden>
   <!--
