@@ -35,8 +35,9 @@ value renamed, that is a separate migration.
 ## 2. Current foundation (what we build on, not replace)
 
 - Login and scrypt password hashing already exist in `src/auth.js`.
-- Staff accounts already live in `data/config.json`, but roles are free text and
-  every signed-in account can use every staff route.
+- Staff accounts live in `data/config.json` today, but roles are free text and
+  every signed-in account can use every staff route. Slice 1 moves them into the
+  database (see D10), because passwords now change while the server is running.
 - Guest ordering already exists: `POST /api/orders` in `src/api.js`.
 - Order numbering, price snapshots, statuses, history, and WAL backups already
   exist in `src/db.js`.
@@ -67,16 +68,21 @@ Legacy `role` strings in the live config need mapping: `Head waiter` → `manage
 `owner`/`Owner` → `owner`; anything unknown → no access. The mapping must be
 visible in code and tested.
 
-### D2. Customer-ordering switch (confirmed)
+### D2. Customer-ordering switch (confirmed, fails closed)
 
-Add `service.customerOrdering` to the venue config, defaulting to `false` when
-absent. Classic Café's live `data/config.json` gets `false`. The guest menu still
-loads, but all add/stepper/send controls are replaced by a short “menu only —
-please order with staff” note. The server must return a clear refusal from
-`POST /api/orders` when the flag is false, even if the browser is bypassed or the
-cart UI is hand-edited. A test must call the API directly and prove the rejection.
-The existing temporary “ordering paused” switch remains for staff use but cannot
-re-enable customer ordering.
+`service.customerOrdering` is on only for the literal JSON value `true`. Missing,
+`false`, `"true"`, `1`, or any other value means **off**. Classic Café's live
+`data/config.json` gets `false`.
+
+While it is off, `POST /api/orders` returns `403 CUSTOMER_ORDERING_OFF` for every
+caller — the guest page, a saved link, a printed QR code, or a script with no
+browser — and the guest page renders the menu with no cart, no steppers, no order
+bar, and no send button. A test must call the API directly and prove the refusal.
+
+The guest-ordering handler and its validation stay in the code, unreachable while
+the flag is off. Only a signed-in staff account whose role allows it can create an
+order, through the staff endpoint. The temporary “ordering paused” switch remains
+for staff use and cannot re-enable customer ordering.
 
 ### D3. Completed status (confirmed)
 
@@ -134,23 +140,71 @@ adjustment with a note, not by deleting a row. Only the manager can add an
 expense. Every row is stamped with the manager's username, display name, and
 creation time.
 
-### D8. First-login password setup (required)
+### D8. Passwords: self-change, first login and resets (required)
+
+Anyone signed in can change their own password by entering the current one. There
+is no email or phone recovery, because V1 collects no personal data.
 
 Accounts are created by `scripts/add-staff.js`; there is no add-account screen in
-V1. The script creates the account with a one-time setup code stored only as a
-hash and `mustChangePassword: true`. The first sign-in with that code opens a
-restricted session that can only change the password or sign out. The person then
-sets their own password, the flag is cleared, and the setup code stops working.
-There is no shared venue password. The temporary code and the chosen password are
-never written to logs or the audit log.
+V1. The script creates the account with a one-time temporary password stored only
+as a scrypt hash and `mustChangePassword: true`. The first sign-in with it opens a
+restricted session that can only change the password or sign out. The person sets
+their own password, the flag clears, and the temporary password stops working.
 
-### D9. Failed-login lockout (required)
+A manager may reset a waiter or kitchen account. The server generates a temporary
+password, shows it **once** on screen, stores only its hash, and sets
+`mustChangePassword: true`. The manager never sees the person's real password, and
+the temporary password is never written to a log, the audit log, or a commit. The
+same mechanism serves first login and resets; there is no second code path.
 
-Proposed: five failed attempts for one username from one address within fifteen
-minutes locks that username/address pair for fifteen minutes. The error message
-stays generic so it cannot be used to discover valid usernames. Every success and
-failure is audited without recording the password. The exact threshold is shown
-in the Slice 1 plan for approval.
+A manager's own account is reset with `scripts/set-password.js` on the café PC,
+which writes a new hash and clears any lock. There is no shared venue password.
+
+### D9. Failed-login lockout and manager unlock (proposed)
+
+Five failed attempts for one username within fifteen minutes locks that username
+for fifteen minutes, whatever address they come from. The error message stays
+generic so it cannot be used to discover valid usernames. Every success and failure
+is audited without recording the password.
+
+The trade-off: someone who knows a username can lock it for fifteen minutes on
+purpose. That is a denial of service, not a break-in, and a manager can clear it at
+once. Tracking the address as well would need a second table; this is smaller and
+survives a server restart.
+
+A manager can unlock an account from the board; the unlock clears the lock and is
+audited (who, for whom, when). A reset also clears the lock, so the temporary
+password works straight away. A manager whose own account is locked is unlocked by
+`scripts/set-password.js` on the café PC. The exact threshold is restated in the
+Slice 1 plan for approval.
+
+### D10. Where account data lives (decided)
+
+Staff accounts move from `data/config.json` into a `STAFF` table in
+`data/orders.db` in Slice 1. Passwords are still scrypt hashes; nothing is stored
+in plain text.
+
+Why the database, not `config.json`:
+
+- Passwords now change while the server is running: first login, self-change,
+  manager reset, unlock. `config.json` is read through an in-memory cache and is
+  meant to be hand-edited. Writing it on every change means stale caches,
+  concurrent writers, and half-written files.
+- SQLite gives one writer, atomic transactions, and immediate reads on the
+  connection the server already uses. No restart, no cache to invalidate.
+- The account row, `must_change_password`, and the lock state change together. One
+  transaction keeps them consistent, and the audit entry can be written in the
+  same transaction.
+- The nightly backup already copies `orders.db` and proves it restores, so account
+  state is backed up too. `config.json` is copied as well, but it is no longer the
+  source of truth for accounts.
+- `config.json` goes back to being venue data only, which is what rule 9 wants.
+
+Migration: on the first boot after Slice 1, if `STAFF` is empty and the config
+still lists `staff`, those accounts are imported once — username, display name,
+mapped role, existing hash, `mustChangePassword: false` — without printing the
+file. After that the config list is ignored. `scripts/set-password.js` is updated
+to write the database instead of the file.
 
 ---
 
@@ -176,11 +230,11 @@ in the Slice 1 plan for approval.
 ## 5. Slice 1 — Access, accounts and server-side roles
 
 **Goal:** a real person signs in with their own account, sets their own password,
-and the server decides what that role may do. The audit foundation and login
-protection land in this slice.
+and the server decides what that role may do. Accounts move into the database,
+passwords become recoverable without email, and the audit foundation lands.
 
-**Target time:** about 2 hours 30 minutes, split into 1A/1B/1C. If any step grows
-past about an hour, stop and report before continuing.
+**Target time:** about 3 hours 30 minutes, split into 1A–1D. If any part grows past
+about an hour, stop and report before continuing.
 
 ### Step 1A — roles, permissions and audit foundation (~1 hour)
 
@@ -196,30 +250,55 @@ past about an hour, stop and report before continuing.
    controls. Handle `403` cleanly. The owner sees a summary placeholder until
    Slice 5. A waiter sees all active orders and may complete any Ready order; no
    waiter sees edit/void controls or sales totals.
+5. Keep the customer-ordering invariant while the switch is still to come: no
+   route added here accepts an anonymous caller, and no staff route creates a
+   guest-style order. The guest endpoint itself is closed in 3A.
 
-### Step 1B — account script, first-login password, lockout (~1 hour)
+### Step 1B — accounts in the database (~45 minutes)
 
-1. Add `scripts/add-staff.js`. It creates one account with a canonical role and a
-   one-time setup code stored only as a scrypt hash, plus
-   `mustChangePassword: true`. There is no add-account screen in V1. The code is
-   shown once locally, never in chat or a commit. Update
-   `data/config.example.json` with four fictional role examples and placeholder
-   hashes only.
-2. Add `/api/auth/change-password`. A first-login session may only change the
-   password or sign out; every other protected route returns `403` until the
-   password is changed. Clear `mustChangePassword` after a successful change.
-3. Remove the shared `STAFF_PASSWORD_HASH` override from `src/config.js` for
-   Classic Café; each account uses its own hash. Update the hosting test that
-   currently asserts the shared override.
-4. Add failed-login lockout: five failures for one username/address pair in
-   fifteen minutes locks that pair for fifteen minutes. The error stays generic.
-   Successful and failed logins are audited. The lockout map is in memory in V1,
-   so a server restart clears it; document that plainly.
+1. Add a `STAFF` table: username, display name, canonical role, password hash,
+   `must_change_password`, failed-attempt count, locked-until time, and created /
+   updated times. This is D10. Do not put account rows back into `config.json`.
+2. Import the existing `staff` list from `data/config.json` once, on the first
+   boot with an empty `STAFF` table: mapped role, existing hash,
+   `mustChangePassword: false`. Never print the file. After that the config list
+   is ignored.
+3. Point the sign-in lookup and `staffFromRequest` at the table instead of the
+   config cache.
+4. Remove the shared `STAFF_PASSWORD_HASH` override from `src/config.js`; each
+   account uses its own row. Update the hosting test that asserts the override.
+5. Trim `data/config.example.json` to venue data and a note that accounts now live
+   in the database. No placeholder hashes remain.
 
-### Step 1C — tests and cleanup (~30 minutes)
+### Step 1C — passwords, resets and unlock (~1 hour)
 
-1. Add the role, first-login, lockout, owner-read-only, and audit sections to
-   `scripts/test-v1.js`, and add that file to `npm test`.
+1. Add `scripts/add-staff.js`: create one account with a canonical role and a
+   generated one-time temporary password, store only its scrypt hash, set
+   `mustChangePassword: true`, and print the temporary password on this machine
+   once. There is no add-account screen in V1.
+2. Add `/api/auth/change-password` (self-service, current password required). A
+   `mustChangePassword` session may only change the password or sign out; every
+   other protected route returns `403` until then. Clear the flag on success.
+3. Add `/api/staff/:username/reset-password` and `/api/staff/:username/unlock`,
+   manager only and only for `waiter` and `kitchen` accounts. A reset generates a
+   temporary password, returns it once, stores only the hash, and sets
+   `mustChangePassword: true`. The response is never cached or logged. Unlock
+   clears the lock.
+4. Add failed-login lockout (proposed, awaiting approval): five failures for one
+   username within fifteen minutes, locked for fifteen minutes, generic error,
+   with the counter and lock time on the account row so they survive a restart.
+   Every success and failure is audited.
+5. Extend `scripts/set-password.js` to write the `STAFF` table, accept a manager
+   username, and clear that account's lock. This is the manager's own recovery
+   path on the café PC.
+6. Add manager-only Staff controls to the Profile tab: list accounts with Reset
+   and Unlock. The temporary password appears once in a dismissible panel with a
+   copy action; closing it cannot bring it back.
+
+### Step 1D — tests and cleanup (~45 minutes)
+
+1. Add the role, owner-read-only, account, password, lockout, and audit sections
+   to `scripts/test-v1.js`, and add that file to `npm test`.
 2. Update the role-aware login pages (`staff`, `history`, `print`) so a
    first-login session lands on the password-change screen.
 3. Run `npm.cmd test` and the live e2e suite.
@@ -227,9 +306,10 @@ past about an hour, stop and report before continuing.
 ### Files expected
 
 `src/auth.js`, `src/api.js`, `src/db.js`, `src/config.js`,
-`public/staff.html`, `public/assets/js/staff.js`, `public/history.html`,
-`public/assets/js/history.js`, `public/print.html`, `public/assets/js/print.js`,
-`data/config.example.json`, `scripts/add-staff.js`, `scripts/test-v1.js`,
+`public/staff.html`, `public/assets/js/staff.js`, `public/assets/css/staff.css`,
+`public/history.html`, `public/assets/js/history.js`, `public/print.html`,
+`public/assets/js/print.js`, `data/config.example.json`,
+`scripts/add-staff.js`, `scripts/set-password.js`, `scripts/test-v1.js`,
 `scripts/test-hosting.js`, `package.json`.
 
 ### Test that proves it
@@ -246,28 +326,44 @@ past about an hour, stop and report before continuing.
 - **owner cannot change anything**: every write route returns `403`, and the
   board/history/QR routes are denied too;
 - an unknown role is denied, not treated as manager;
-- a new account signs in with the one-time setup code, is forced to change the
-  password, can use only change-password/logout until then, and the setup code
-  stops working afterwards;
-- the account file contains a scrypt hash and no plaintext password;
-- five failed logins lock that username/address pair, a successful login before
-  the threshold still works, and the lock expires;
-- login success and failure appear in `AUDIT_LOG`, and direct UPDATE/DELETE on
-  `AUDIT_LOG` fails;
-- the shared `STAFF_PASSWORD_HASH` override no longer replaces per-account hashes.
+- `STAFF` holds a scrypt hash and no plaintext password, and a runtime password
+  change does not touch `data/config.json`;
+- a new account signs in with its temporary password, is forced to change it, can
+  use only change-password/logout until then, and the temporary password stops
+  working afterwards;
+- changing your own password needs the current one; the wrong current password is
+  refused, and the new password works at the next sign-in;
+- a manager can reset a waiter and a kitchen account; the response carries a
+  temporary password once, the database stores only its hash, the old password
+  stops working, and the reset forces a change;
+- a manager cannot reset another manager or the owner, and cannot reset through a
+  guessed username with a non-waiter/kitchen role (`403`);
+- waiter, kitchen, and owner cannot reset or unlock anyone (`403`);
+- five failed logins lock that username, a successful login before the threshold
+  still works, and the lock expires;
+- a manager reset clears a live lock, and a manager unlock clears one before it
+  expires;
+- `scripts/set-password.js` resets a manager account and clears its lock;
+- login success, login failure, password change, password reset, and unlock each
+  appear in `AUDIT_LOG` with the actor and the subject, and direct UPDATE/DELETE
+  on `AUDIT_LOG` fails;
+- no temporary password or hash appears in `AUDIT_LOG` or the captured server
+  output.
 
 ### Manual phone check
 
-On a phone, use a newly created account's one-time code. Confirm you are forced to
-set a new password before seeing any board data. Then sign in as each role:
-owner cannot reach Orders/Menu/History/Codes, kitchen sees the board and stock
-controls, a waiter sees all active orders and the create-order entry but no
-edit/void or sales, and the manager sees everything. Try five wrong passwords on a
-test account and confirm the temporary lock message.
+On a phone, sign in with a newly created account's temporary password and confirm
+you are forced to set a new password before seeing any board data. Then sign in as
+each role: owner cannot reach Orders/Menu/History/Codes, kitchen sees the board
+and stock controls, a waiter sees all active orders and the create-order entry but
+no edit/void or sales, and the manager sees everything. As manager, reset a test
+waiter, read the temporary password once, sign in as that waiter and change it.
+Try five wrong passwords on a test account, confirm the temporary lock message,
+then unlock it as manager.
 
 ### Commit
 
-`v1 slice 1: add accounts, first-login passwords, lockout and server-side roles`
+`v1 slice 1: add accounts, password recovery, lockout and server-side roles`
 
 ---
 
@@ -340,18 +436,21 @@ Ready → Completed; each dish is available, low, or finished.
 
 ### Step 3A — customer ordering off (~45 min)
 
-1. Add `service.customerOrdering` to config handling, default `false` when absent.
-   Set Classic Café's live config to `false` through a small script, without
-   printing the file.
-2. Refuse `POST /api/orders` with `403 CUSTOMER_ORDERING_OFF` when the setting is
-   false. Keep the handler and all ordering code in place. Add an explicit test
-   that calls the API directly, not through the guest page.
-3. In `guest.js`, hide the add buttons, steppers, order bar, and send flow when
-   the flag is off; show a short “menu only — please order with staff” note.
+1. Add `service.customerOrdering` to config handling: on **only** for the literal
+   `true`. Missing, false, `"true"`, `1`, or any other value is off. Set Classic
+   Café's live config to `false` through a small script, without printing the file.
+2. Refuse `POST /api/orders` with `403 CUSTOMER_ORDERING_OFF` whenever the flag is
+   not literally `true`, before the body is read. Keep the handler and all ordering
+   code in place, unreachable. Add explicit tests that call the API directly with
+   no browser, with an unknown table, and with a valid cart.
+3. In `guest.js`, render no cart, no steppers, no add buttons, no order bar, and no
+   send button when the flag is off; show a short “menu only — please order with
+   staff” note. The menu stays readable.
 4. Update `scripts/e2e.js` and `scripts/test-hosting.js` fixtures to create orders
-   through the staff endpoint, or to enable the flag only inside a test that is
-   explicitly testing legacy guest ordering. Add one test that proves the live
-   default refuses guest orders.
+   through the staff endpoint. One test may exercise the legacy guest path only in
+   a temporary data folder whose config sets the flag to `true`, to prove the old
+   code still works when deliberately enabled. Add one test that proves the live
+   default refuses guest orders, and one that proves a missing flag refuses them.
 
 ### Step 3B — kitchen flow (~30 min)
 
@@ -390,8 +489,11 @@ Ready → Completed; each dish is available, low, or finished.
 
 `npm.cmd test` asserts:
 
-- guest `POST /api/orders` returns `403 CUSTOMER_ORDERING_OFF` with the setting
-  false, and the guest page contains no send path in that mode;
+- guest `POST /api/orders` returns `403 CUSTOMER_ORDERING_OFF` when the setting is
+  missing, `false`, or `"true"`, including a direct request with a valid cart and
+  table, and the guest page contains no cart or send path in that mode;
+- only a signed-in waiter or manager can create an order, through the staff
+  endpoint; an anonymous request is refused;
 - waiter cannot move New → Preparing; kitchen can; waiter can move Ready →
   Completed; owner cannot move anything;
 - the staff UI uses “Completed”, not “Delivered”, for the fourth lane;

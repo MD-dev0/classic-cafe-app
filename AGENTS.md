@@ -11,9 +11,11 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
   Node `http` server; the UI is static HTML/CSS/JS under `public/`; the JSON API
   lives in `src/api.js`; SQLite is accessed through Node's built-in `node:sqlite`.
 - Runtime is Node 22.5 or newer. There are no runtime npm dependencies.
-- The database is `data/orders.db` (WAL mode). Venue data is in `data/config.json`
-  and `data/menu.json`. `data/config.json` is gitignored and contains staff
-  password hashes.
+- The database is `data/orders.db` (WAL mode). It holds orders, the audit log and
+  **staff accounts**, because passwords change while the server is running. Venue
+  data (brand, currency, languages, locations, the customer-ordering switch) is in
+  `data/config.json`, and the menu in `data/menu.json`. `data/config.json` is
+  gitignored and is never printed.
 - The server defaults to port 3000. For this client, run it on **3125**.
 - Current branch: `v1-staff-ops`. Stay on it.
 
@@ -35,15 +37,16 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
    expenses. Do not import a real venue's data into this copy.
 7. **Hash passwords.** Use the existing scrypt implementation in `src/auth.js`.
    Never store or log a plaintext password. There is **no shared venue password**:
-   every account has its own hash, and each person sets their own password at
-   first login. Do not use `STAFF_PASSWORD_HASH` for Classic Café; it replaces
-   every account's hash with one shared credential.
+   every account has its own hash in the `STAFF` table, and each person sets their
+   own password at first sign-in. Do not use `STAFF_PASSWORD_HASH` for Classic
+   Café; it replaces every account's hash with one shared credential.
 8. **Check permissions on the server.** Hiding a tab in the browser is not access
    control. Every protected route must check the signed-in role in `src/api.js`
    (or a helper it calls) before doing work.
-9. **Venue details stay in config.** Brand, currency, languages, locations, staff
-   accounts, and the customer-ordering switch belong in `data/config.json` (or its
-   committed example), not hard-coded in pages.
+9. **Venue details stay in config.** Brand, currency, languages, locations and the
+   customer-ordering switch belong in `data/config.json` (or its committed
+   example), not hard-coded in pages. Staff accounts are the exception: they live
+   in the database, because a password changes while the server is running.
 10. **Never delete an order.** Void and edit are additive: keep the row, record a
     reason, and record who did it.
 11. **The audit log is append-only.** No update or delete of audit entries. It
@@ -61,6 +64,19 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     slice until its test passes and the manual phone check is done.
 16. **Ask before any decision not already written down.** Proposed defaults live
     in `docs/V1_PLAN.md`; they are not approved until the owner says so.
+17. **Customers can never place an order.** `service.customerOrdering` is on only
+    for the literal value `true`; missing, false, or anything else means off. While
+    it is off the server refuses the guest order endpoint, even for a hand-made
+    request, and the guest page shows no cart and no send button. Only a signed-in
+    staff account whose role allows it can create an order. The old guest-ordering
+    code stays, unreachable while the flag is off.
+18. **Password recovery never reveals a password.** Anyone signed in may change
+    their own password by entering the current one. A manager may reset a waiter or
+    kitchen account and may unlock a locked account; the one-time temporary
+    password is shown once, stored only as a hash, and never written to a log. The
+    person chooses a new password at their next sign-in. A manager's own reset is
+    done on the café PC with `scripts/set-password.js`. Every reset and unlock is
+    audited: who did it, for whom, and when.
 
 ## 3. V1 scope — nothing more
 
@@ -68,10 +84,14 @@ V1 is exactly:
 
 - Per-person staff accounts with roles: **waiter, kitchen, manager, owner
   (view-only)**. Accounts are created by a script, not an in-app screen. Each
-  person sets their own password at first login; there is no shared password.
-  Repeated failed logins lock the account temporarily.
-- Customer ordering is **off** through `service.customerOrdering: false`; the
-  server must reject guest order submissions even if the cart UI is bypassed.
+  person sets their own password at first sign-in; there is no shared password.
+  Repeated failed logins lock the account, and a manager can unlock it.
+- Password recovery without email or phone: change your own password with the
+  current one; a manager resets waiters and kitchen and hands over a one-time
+  temporary password; a manager's own reset uses a script on the café PC.
+- Customer ordering is **off** and **fails closed**: missing or anything other
+  than `true` counts as off. The server rejects guest submissions however they are
+  sent, and the guest page has no cart and no send button.
 - Staff create orders, table or takeaway, stamped with the staff member's name.
 - A receipt showing order number, items, total, and staff name.
 - Kitchen statuses: **New → Preparing → Ready → Completed**.
@@ -100,6 +120,7 @@ Roles are canonical lowercase keys, not display strings. Confirmed matrix:
 | Action | Waiter | Kitchen | Manager | Owner |
 |---|---|---|---|---|
 | Sign in | yes | yes | yes | yes |
+| Change own password | yes | yes | yes | yes |
 | View all active orders | yes | yes | yes | no |
 | View sales totals | no | no | yes | yes |
 | Create table/takeaway order | yes | no | yes | no |
@@ -114,12 +135,20 @@ Roles are canonical lowercase keys, not display strings. Confirmed matrix:
 | View audit log | no | no | yes | no |
 | Change venue settings | no | no | yes | no |
 | Print QR sheet | no | no | yes | no |
+| Reset a waiter/kitchen password | no | no | yes | no |
+| Unlock a locked account | no | no | yes | no |
+| Reset a manager password | no | no | script on the café PC | no |
 
 Any waiter may mark **any** Ready order Completed, not only one they created.
 Waiters cannot edit or void any order. Sales totals are visible only to the
 manager and owner. The owner must never receive a write permission. The server
 must reject owner writes even if a request is sent by hand. Legacy free-text roles
 such as `Head waiter` need a documented mapping; unknown roles get no access.
+
+A manager may reset only waiter and kitchen accounts. A manager account is reset
+with `scripts/set-password.js` on the café PC, which also clears a lock. The owner
+has no account-management permission at all. No one can read another person's
+password: a reset replaces it with a one-time temporary password.
 
 ## 5. Commands (Windows CMD)
 
@@ -143,16 +172,20 @@ value into chat, a file, or a commit.
 
 - `server.js` — static routing, QR redirects, boot, port selection, WAL checkpoint.
 - `src/api.js` — every JSON route and the current staff-only gate.
-- `src/auth.js` — scrypt hashing, sessions, cookies, signed-in staff lookup.
-- `src/db.js` — schema, migrations, menu seed, orders, settings, stock.
+- `src/auth.js` — scrypt hashing, sessions, cookies, signed-in staff lookup from
+  the `STAFF` table.
+- `src/db.js` — schema, migrations, menu seed, orders, staff accounts, audit log,
+  settings, stock.
 - `src/config.js` — reads config/menu from `data/`, env overrides.
 - `public/staff.html`, `public/assets/js/staff.js` — staff board, menu, history,
   codes, profile.
 - `public/history.html`, `public/assets/js/history.js` — standalone history page.
 - `public/print.html`, `public/assets/js/print.js` — printable QR sheet.
 - `public/index.html`, `public/assets/js/guest.js` — guest menu/ordering.
-- `data/config.json`, `scripts/add-staff.js` — per-person accounts created by
-  script; the live config is never printed.
+- `data/config.json` — venue data only (brand, currency, languages, locations,
+  `service.customerOrdering`); never printed.
+- `scripts/add-staff.js`, `scripts/set-password.js` — create an account with a
+  one-time temporary password; reset a password and clear a lock on the café PC.
 - `scripts/backup.js`, `scripts/restore-check.js`, `scripts/nightly.js`,
   `scripts/install-nightly-backup.js` — backup, restore proof, scheduled wrapper,
   and the Task Scheduler installer.
