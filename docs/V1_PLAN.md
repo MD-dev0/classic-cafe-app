@@ -61,7 +61,9 @@ Canonical roles `waiter`, `kitchen`, `manager`, `owner`, using the matrix in
 order Completed, not only one they created. Waiters cannot edit or void any order.
 Kitchen moves New → Preparing → Ready and sets availability; manager does all
 operational work; owner reads the summary only. Only manager and owner see sales
-totals.
+totals. The kitchen stops at Ready: it may not complete an order. Ready →
+Completed belongs to a waiter or the manager, and an order waits if neither is
+signed in.
 
 Legacy `role` strings in the live config need mapping: `Head waiter` → `manager`;
 `waiter`/`Waiter` → `waiter`; `kitchen`/`Kitchen` → `kitchen`;

@@ -140,7 +140,7 @@ Roles are canonical lowercase keys, not display strings. Confirmed matrix:
 | Create table/takeaway order | yes | no | yes | no |
 | Move New → Preparing | no | yes | yes | no |
 | Move Preparing → Ready | no | yes | yes | no |
-| Move Ready → Completed | yes | yes | yes | no |
+| Move Ready → Completed | yes | no | yes | no |
 | Set item availability | no | yes | yes | no |
 | View order history | yes | yes | yes | no |
 | Void or edit an order | no | no | yes | no |

@@ -271,9 +271,9 @@ const routes = [
       /*
        * The role matrix decides the move, not the button that sent it. A waiter
        * may only finish food that is Ready; the kitchen owns New -> Preparing
-       * and Preparing -> Ready; the manager may do both and may step a mis-tap
-       * backwards. A pair that is not listed here - including a jump such as
-       * New -> Delivered invented by hand - is refused.
+       * and Preparing -> Ready and stops there; the manager may do all of those
+       * and may step a mis-tap backwards. A pair that is not listed here -
+       * including a jump such as New -> Delivered invented by hand - is refused.
        */
       if (!canMove(ctx.staff.role, order.status, next)) {
         return json(res, 403, {
@@ -511,15 +511,16 @@ function hydrate(id) {
 /*
  * Which role may make each adjacent move.
  *
- * Forward moves follow the confirmed matrix. A backwards correction is
- * manager-only until Slice 3B gives the kitchen its own back-step rule. Any pair
- * not listed - a jump, or an unknown status - is refused for everybody, so a
- * hand-made request cannot invent a transition.
+ * Forward moves follow the confirmed matrix: the kitchen moves New -> Preparing
+ * and Preparing -> Ready and stops there; a waiter or manager completes a Ready
+ * order. A backwards correction is manager-only until Slice 3B gives the kitchen
+ * its own back-step rule. Any pair not listed - a jump, or an unknown status -
+ * is refused for everybody, so a hand-made request cannot invent a transition.
  */
 const MOVE_ROLES = {
   'new>preparing': ['kitchen', 'manager'],
   'preparing>ready': ['kitchen', 'manager'],
-  'ready>delivered': ['waiter', 'kitchen', 'manager'],
+  'ready>delivered': ['waiter', 'manager'],
   'preparing>new': ['manager'],
   'ready>preparing': ['manager'],
   'delivered>ready': ['manager']

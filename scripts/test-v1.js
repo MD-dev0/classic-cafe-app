@@ -330,6 +330,13 @@ test('a waiter may complete any Ready order, but not step one backwards', async 
     method: 'POST', body: { status: 'ready' }, cookie: kitchen
   })).status, 200);
 
+  assertDenied(
+    await api(`/api/orders/${orderId}/status`, {
+      method: 'POST', body: { status: 'delivered' }, cookie: kitchen
+    }),
+    'kitchen completing an order'
+  );
+
   const completed = await api(`/api/orders/${orderId}/status`, {
     method: 'POST', body: { status: 'delivered' }, cookie: cookies.winta
   });
