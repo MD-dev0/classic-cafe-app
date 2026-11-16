@@ -91,6 +91,10 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     endpoint refuses every caller, and the guest page has no cart and no send
     button. Until then this copy runs on a development machine only. The flip
     stays in 3A for exactly this reason.
+22. **Stage files by name.** When committing, stage only the specific files you
+    changed, by name (for example `git add src/api.js PROGRESS.md`). Never use
+    `git add -A` or `git add .`; untracked files at the repo root must not be
+    swept into a commit.
 
 ## 3. V1 scope — nothing more
 
