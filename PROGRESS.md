@@ -33,7 +33,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 
 - [x] 1A — roles, server-side route permissions, append-only audit foundation
 - [x] 1B — accounts in the database
-- [ ] 1C — passwords, resets and unlock
+- [x] 1C — passwords, resets and unlock
 - [ ] 1D — tests and cleanup
 
 ## Before go-live
@@ -45,6 +45,7 @@ The owner checklist before the café uses this app. Every line must be true.
 - [ ] Remove the demo hint from the login screen (1B removed it; confirm it is gone).
 - [ ] Confirm `service.customerOrdering` is `false`.
 - [ ] Confirm the restore test has passed.
+- [ ] Disable demo mode and reset features on the café install (reset-demo requires DEMO_MODE=1 and --yes, no reset HTTP endpoint; off by default).
 
 ## Notes
 
@@ -61,3 +62,11 @@ The owner checklist before the café uses this app. Every line must be true.
   Slice 1.
 - Do not mark a slice complete because code compiles. The test and the phone check
   are both required.
+- 1C (committed on 2026-11-16): per-account `temp_password_expires_at`,
+  `failed_window_start` and `session_generation` columns on `STAFF`; CSPRNG
+  12-character temporary passwords (no look-alikes, 7-day expiry, fail closed);
+  5 failures in 15 minutes lock the account for 15 minutes; password change or
+  reset ends every other session via session generation; manager reset/unlock is
+  server-restricted to waiter and kitchen accounts; owner may only change their
+  own password; every change/reset/unlock is audited with no secrets. add-staff
+  and set-password.js store only hashes and never print secrets.

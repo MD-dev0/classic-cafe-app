@@ -52,6 +52,65 @@ const cookies = {};
 
 const base = () => `http://127.0.0.1:${port}`;
 
+/*
+ * Every temporary password this suite sees is kept here so one test at the end
+ * can prove that none of them reached the audit log or the server's output.
+ * They exist in this process only; nothing writes them to a file.
+ */
+const tempPasswords = [];
+
+const TEMP_PASSWORD_PATTERN = /^[A-HJ-NP-Za-km-z2-9]{10,}$/;
+
+function assertTempPasswordShape(password, label) {
+  assert.match(password, TEMP_PASSWORD_PATTERN, `${label} uses only unambiguous characters`);
+  assert.ok(!/[0O1lI]/.test(password), `${label} has no look-alike characters`);
+}
+
+function database(work) {
+  const db = new DatabaseSync(DB_FILE);
+  try {
+    return work(db);
+  } finally {
+    db.close();
+  }
+}
+
+function readDatabase(work) {
+  const db = new DatabaseSync(DB_FILE, { readOnly: true });
+  try {
+    return work(db);
+  } finally {
+    db.close();
+  }
+}
+
+function staffRow(username) {
+  return readDatabase((db) => db.prepare('SELECT * FROM STAFF WHERE username = ?').get(username));
+}
+
+function auditRows() {
+  return readDatabase((db) => db.prepare('SELECT * FROM AUDIT_LOG ORDER BY id').all());
+}
+
+function runAddStaff(username, name, role) {
+  return spawnSync(process.execPath, ['scripts/add-staff.js', username, name, role], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR }),
+    encoding: 'utf8'
+  });
+}
+
+function createdTemporaryPassword(run) {
+  const match = `${run.stdout}\n${run.stderr}`.match(/Temporary password:\s*(\S+)/);
+  if (!match) return null;
+  tempPasswords.push(match[1]);
+  return match[1];
+}
+
+async function login(username, password) {
+  return api('/api/auth/login', { method: 'POST', body: { username, password } });
+}
+
 function cleanEnv(extra = {}) {
   const env = { ...process.env };
   for (const key of [
@@ -143,7 +202,8 @@ async function api(path, { method = 'GET', body, cookie } = {}) {
   return {
     status: res.status,
     body: parsed,
-    cookie: setCookie ? setCookie.split(';')[0] : ''
+    cookie: setCookie ? setCookie.split(';')[0] : '',
+    headers: res.headers
   };
 }
 
@@ -615,3 +675,497 @@ test('audit() redacts password-shaped keys before they reach the row', () => {
   assert.equal(stored.passwordHash, '[redacted]');
   assert.equal(stored.apiToken, '[redacted]');
 });
+
+/* ------------------------------------------------ 1C: passwords & lockout */
+
+const NEWBIE_OWN = 'newbie-own-7k3';
+const NEWBIE_SECOND = 'newbie-second-8m4';
+const LOCKY_OWN = 'locky-own-2p9';
+const MAKEDA_SCRIPT = 'makeda-script-5q2';
+const OMAR_NEW = 'omar-new-6r8';
+
+let newbieTemp = '';
+let resetWaiterTemp = '';
+
+test('temporary passwords are CSPRNG-generated, at least 10 characters, and unambiguous', () => {
+  const script = `
+    import { generateTemporaryPassword } from './src/auth.js';
+    const samples = [];
+    for (let i = 0; i < 200; i += 1) samples.push(generateTemporaryPassword());
+    const bad = samples.filter((p) => !/^[A-HJ-NP-Za-km-z2-9]{10,}$/.test(p));
+    console.log('GEN:' + JSON.stringify({
+      min: Math.min(...samples.map((s) => s.length)),
+      max: Math.max(...samples.map((s) => s.length)),
+      bad: bad.length,
+      unique: new Set(samples).size
+    }));
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const marked = run.stdout.split(/\r?\n/).find((line) => line.startsWith('GEN:'));
+  assert.ok(marked, 'the child reported the generated samples');
+  const result = JSON.parse(marked.slice('GEN:'.length));
+  assert.ok(result.min >= 10, 'every sample is at least 10 characters');
+  assert.equal(result.bad, 0, 'no sample contains 0/O/1/l/I');
+  assert.equal(result.unique, 200, '200 draws are 200 different passwords');
+});
+
+test('add-staff creates one account with a one-time temporary password and only a hash', () => {
+  const run = runAddStaff('newbie', 'Newbie Waiter', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  newbieTemp = createdTemporaryPassword(run);
+  assert.ok(newbieTemp, 'the script printed the temporary password once');
+  assertTempPasswordShape(newbieTemp, 'the add-staff password');
+  assert.ok(!`${run.stdout}${run.stderr}`.includes('scrypt$'), 'the script never prints the hash');
+
+  const row = staffRow('newbie');
+  assert.ok(row, 'the account exists');
+  assert.equal(row.name, 'Newbie Waiter');
+  assert.equal(row.role, 'waiter');
+  assert.equal(row.must_change_password, 1);
+  assert.match(row.password_hash, /^scrypt\$/);
+  assert.ok(!row.password_hash.includes(newbieTemp), 'the plaintext password is not stored');
+  assert.equal(row.failed_attempts, 0);
+  assert.equal(row.locked_until, null);
+  assert.equal(row.session_generation, 0);
+  const expiry = Date.parse(row.temp_password_expires_at);
+  assert.ok(Number.isFinite(expiry), 'the temporary password has an expiry');
+  assert.ok(
+    expiry > Date.now() + 6.9 * 24 * 60 * 60 * 1000 &&
+      expiry < Date.now() + 7.1 * 24 * 60 * 60 * 1000,
+    'the expiry is seven days away'
+  );
+
+  const created = auditRows().find((entry) => entry.action === 'staff.created' && entry.subject === 'newbie');
+  assert.ok(created, 'creating an account is audited');
+  assert.equal(created.actor, 'script:add-staff');
+  assert.ok(!JSON.stringify(created).includes(newbieTemp), 'the audit entry has no temporary password');
+  assert.ok(!JSON.stringify(created).includes('scrypt$'), 'the audit entry has no hash');
+
+  const duplicate = runAddStaff('newbie', 'Another Name', 'waiter');
+  assert.notEqual(duplicate.status, 0, 'a duplicate username is refused');
+  assert.equal(staffRow('newbie').password_hash, row.password_hash, 'the existing password is untouched');
+
+  const badRole = runAddStaff('badrole', 'Bad Role', 'superuser');
+  assert.notEqual(badRole.status, 0, 'an unknown role is refused');
+  assert.equal(staffRow('badrole'), undefined, 'the refused account was not created');
+
+  assert.equal(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'), configText, 'config.json is unchanged');
+});
+
+test('a temporary password forces a change, then stops working', async () => {
+  const first = await login('newbie', newbieTemp);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.staff.mustChangePassword, true);
+  assert.ok(first.cookie);
+
+  for (const route of ['/api/orders', '/api/history', '/api/settings', '/api/staff']) {
+    const denied = await api(route, { cookie: first.cookie });
+    assert.equal(denied.status, 403, `${route} is refused until the password changes`);
+    assert.equal(denied.body.code, 'PASSWORD_CHANGE_REQUIRED');
+  }
+
+  const wrong = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: first.cookie,
+    body: { currentPassword: 'not-the-temp-7z', newPassword: NEWBIE_OWN }
+  });
+  assert.equal(wrong.status, 400);
+  assert.equal(wrong.body.code, 'WRONG_PASSWORD');
+  assert.ok(!JSON.stringify(wrong.body).includes('not-the-temp-7z'), 'the refused password is not echoed');
+
+  const short = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: first.cookie,
+    body: { currentPassword: newbieTemp, newPassword: 'short' }
+  });
+  assert.equal(short.status, 400);
+  assert.equal(short.body.code, 'PASSWORD_TOO_SHORT', 'the minimum is checked on the server');
+
+  const changed = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: first.cookie,
+    body: { currentPassword: newbieTemp, newPassword: NEWBIE_OWN }
+  });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  assert.equal(changed.body.staff.mustChangePassword, false);
+  assert.ok(changed.cookie, 'a replacement session is issued');
+
+  assert.equal((await api('/api/orders', { cookie: first.cookie })).status, 401, 'the temporary session is dead');
+  assert.equal((await api('/api/session', { cookie: first.cookie })).body.staff, null);
+
+  assert.equal((await login('newbie', newbieTemp)).status, 401, 'the temporary password stops working');
+  const fresh = await login('newbie', NEWBIE_OWN);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.body.staff.mustChangePassword, false);
+  cookies.newbie = fresh.cookie;
+  assert.equal((await api('/api/orders', { cookie: fresh.cookie })).status, 200);
+
+  const row = staffRow('newbie');
+  assert.equal(row.must_change_password, 0);
+  assert.equal(row.temp_password_expires_at, null);
+  assert.equal(row.session_generation, 1, 'the change bumped the session generation');
+
+  const entry = auditRows().find((r) => r.action === 'auth.password_changed' && r.actor === 'newbie');
+  assert.ok(entry, 'the change is audited');
+  assert.equal(entry.subject, 'newbie');
+  assert.ok(!JSON.stringify(entry).includes(newbieTemp), 'the audit entry has no temporary password');
+  assert.ok(!JSON.stringify(entry).includes(NEWBIE_OWN), 'the audit entry has no new password');
+});
+
+test('changing a password ends every other session for that account', async () => {
+  const a = await login('newbie', NEWBIE_OWN);
+  const b = await login('newbie', NEWBIE_OWN);
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  assert.equal((await api('/api/orders', { cookie: b.cookie })).status, 200, 'both sessions work before the change');
+
+  const changed = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: a.cookie,
+    body: { currentPassword: NEWBIE_OWN, newPassword: NEWBIE_SECOND }
+  });
+  assert.equal(changed.status, 200);
+
+  assert.equal((await api('/api/orders', { cookie: a.cookie })).status, 401, 'the session that made the change is replaced');
+  assert.equal((await api('/api/orders', { cookie: b.cookie })).status, 401, 'the other device is signed out');
+  assert.equal((await api('/api/orders', { cookie: changed.cookie })).status, 200, 'the replacement session works');
+  cookies.newbie = changed.cookie;
+});
+
+test('a temporary password expires after 7 days, and a missing expiry fails closed', async () => {
+  const expiredRun = runAddStaff('expiredtemp', 'Expired Temp', 'waiter');
+  assert.equal(expiredRun.status, 0, expiredRun.stderr);
+  const expiredTemp = createdTemporaryPassword(expiredRun);
+  database((db) => db.prepare('UPDATE STAFF SET temp_password_expires_at = ? WHERE username = ?')
+    .run(new Date(Date.now() - 60000).toISOString(), 'expiredtemp'));
+  assert.equal((await login('expiredtemp', expiredTemp)).status, 401, 'an expired temporary password is refused');
+
+  const noExpiryRun = runAddStaff('noexpiry', 'No Expiry', 'waiter');
+  assert.equal(noExpiryRun.status, 0, noExpiryRun.stderr);
+  const noExpiryTemp = createdTemporaryPassword(noExpiryRun);
+  database((db) => db.prepare('UPDATE STAFF SET temp_password_expires_at = NULL WHERE username = ?').run('noexpiry'));
+  assert.equal((await login('noexpiry', noExpiryTemp)).status, 401, 'a must-change row with no expiry fails closed');
+});
+
+test('a manager resets only waiter and kitchen accounts, and the response carries the password once', async () => {
+  for (const [username, name, role] of [
+    ['reswaiter', 'Reset Waiter', 'waiter'],
+    ['reskitchen', 'Reset Kitchen', 'kitchen'],
+    ['secondmanager', 'Second Manager', 'manager']
+  ]) {
+    const run = runAddStaff(username, name, role);
+    assert.equal(run.status, 0, run.stderr);
+    createdTemporaryPassword(run);
+  }
+
+  const oldWaiterTempRun = await login('reswaiter', tempPasswords[tempPasswords.length - 3]);
+  assert.equal(oldWaiterTempRun.status, 200, 'the waiter signs in with the temporary password');
+  const oldWaiterSession = oldWaiterTempRun.cookie;
+  const oldHash = staffRow('reswaiter').password_hash;
+
+  const reset = await api('/api/staff/reswaiter/reset-password', { method: 'POST', cookie: cookies.makeda });
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
+  assertTempPasswordShape(reset.body.temporaryPassword, 'the manager reset password');
+  resetWaiterTemp = reset.body.temporaryPassword;
+  tempPasswords.push(resetWaiterTemp);
+  assert.equal(reset.body.username, 'reswaiter');
+  assert.equal(reset.body.role, 'waiter');
+  assert.match(reset.headers.get('cache-control') ?? '', /no-store/, 'the response is not cached');
+  assert.equal(reset.headers.get('pragma'), 'no-cache');
+  const resetExpiry = Date.parse(reset.body.expiresAt);
+  assert.ok(resetExpiry > Date.now() + 6.9 * 24 * 60 * 60 * 1000, 'the reset password expires in seven days');
+
+  const row = staffRow('reswaiter');
+  assert.notEqual(row.password_hash, oldHash, 'the old hash was replaced');
+  assert.equal(row.must_change_password, 1);
+  assert.match(row.password_hash, /^scrypt\$/);
+  assert.ok(!row.password_hash.includes(resetWaiterTemp));
+  assert.equal(row.locked_until, null);
+
+  assert.equal((await api('/api/orders', { cookie: oldWaiterSession })).status, 401, 'the reset ended the old session');
+  assert.equal((await login('reswaiter', tempPasswords[tempPasswords.length - 4])).status, 401, 'the old password stops working');
+  const waiterTempLogin = await login('reswaiter', resetWaiterTemp);
+  assert.equal(waiterTempLogin.status, 200);
+  assert.equal(waiterTempLogin.body.staff.mustChangePassword, true);
+
+  const kitchenReset = await api('/api/staff/reskitchen/reset-password', { method: 'POST', cookie: cookies.makeda });
+  assert.equal(kitchenReset.status, 200);
+  assertTempPasswordShape(kitchenReset.body.temporaryPassword, 'the kitchen reset password');
+  tempPasswords.push(kitchenReset.body.temporaryPassword);
+  assert.equal((await login('reskitchen', kitchenReset.body.temporaryPassword)).status, 200);
+
+  const list = await api('/api/staff', { cookie: cookies.makeda });
+  assert.equal(list.status, 200);
+  assert.ok(list.body.staff.some((s) => s.username === 'reswaiter'));
+  const listed = list.body.staff.find((s) => s.username === 'reswaiter');
+  assert.equal(listed.mustChangePassword, true);
+  assert.ok(!('password_hash' in listed), 'the staff list has no hash');
+  assert.ok(!('temporaryPassword' in listed), 'the staff list has no temporary password');
+  assert.ok(!JSON.stringify(list.body).includes('scrypt$'), 'the staff list has no hash text');
+  for (const password of tempPasswords) {
+    assert.ok(!JSON.stringify(list.body).includes(password), 'the staff list never repeats a temporary password');
+  }
+
+  const self = await api('/api/staff/makeda/reset-password', { method: 'POST', cookie: cookies.makeda });
+  assertDenied(self, 'manager resetting themselves');
+  const otherManager = await api('/api/staff/secondmanager/reset-password', { method: 'POST', cookie: cookies.makeda });
+  assertDenied(otherManager, 'manager resetting another manager');
+  const owner = await api('/api/staff/omar/reset-password', { method: 'POST', cookie: cookies.makeda });
+  assertDenied(owner, 'manager resetting the owner');
+  const unknown = await api('/api/staff/nosuchaccount/reset-password', { method: 'POST', cookie: cookies.makeda });
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.body.code, 'NO_SUCH_ACCOUNT');
+
+  const wintaHash = staffRow('winta').password_hash;
+  database((db) => db.prepare(`
+    INSERT INTO STAFF (username, name, role, password_hash, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('weirdrole', 'Weird Role', 'barista', wintaHash, new Date().toISOString(), new Date().toISOString()));
+  const unknownRole = await api('/api/staff/weirdrole/reset-password', { method: 'POST', cookie: cookies.makeda });
+  assertDenied(unknownRole, 'manager resetting an account with an unknown role');
+
+  for (const [label, cookie] of [
+    ['waiter', cookies.winta],
+    ['kitchen', cookies.kebede],
+    ['owner', cookies.omar]
+  ]) {
+    assertDenied(
+      await api('/api/staff/reswaiter/reset-password', { method: 'POST', cookie }),
+      `${label} resetting a password`
+    );
+    assertDenied(await api('/api/staff', { cookie }), `${label} reading the staff list`);
+  }
+
+  const resetAudit = auditRows().find((r) => r.action === 'staff.password_reset' && r.subject === 'reswaiter');
+  assert.ok(resetAudit, 'the reset is audited');
+  assert.equal(resetAudit.actor, 'makeda');
+  assert.equal(resetAudit.actor_name, 'Makeda Manager');
+  assert.ok(!JSON.stringify(resetAudit).includes(resetWaiterTemp), 'the audit entry has no temporary password');
+  assert.ok(!JSON.stringify(resetAudit).includes('scrypt$'), 'the audit entry has no hash');
+});
+
+test('five failures lock the account, a manager unlock clears it, and the lock expires', async () => {
+  const run = runAddStaff('locky', 'Locky Waiter', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const lockyTemp = createdTemporaryPassword(run);
+
+  const tempLogin = await login('locky', lockyTemp);
+  assert.equal(tempLogin.status, 200);
+  const own = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: tempLogin.cookie,
+    body: { currentPassword: lockyTemp, newPassword: LOCKY_OWN }
+  });
+  assert.equal(own.status, 200);
+
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal((await login('locky', `wrong-lock-${i}-a`)).status, 401);
+  }
+  let row = staffRow('locky');
+  assert.equal(row.failed_attempts, 4, 'four failures are on the account row');
+  assert.equal(row.locked_until, null);
+  assert.equal((await login('locky', LOCKY_OWN)).status, 200, 'a correct password before the threshold still works');
+  row = staffRow('locky');
+  assert.equal(row.failed_attempts, 0, 'a success clears the counter');
+  assert.equal(row.failed_window_start, null);
+
+  let lastFailure = null;
+  for (let i = 0; i < 5; i += 1) {
+    lastFailure = await login('locky', `wrong-lock-${i}-b`);
+    assert.equal(lastFailure.status, 401);
+  }
+  row = staffRow('locky');
+  assert.equal(row.failed_attempts, 5, 'the fifth failure is recorded');
+  assert.ok(Date.parse(row.locked_until) > Date.now(), 'the account is locked for a future time');
+
+  const lockedCorrect = await login('locky', LOCKY_OWN);
+  assert.equal(lockedCorrect.status, 401, 'a locked account refuses even the correct password');
+  assert.equal(lockedCorrect.body.error, lastFailure.body.error, 'the error stays generic');
+  assert.ok(!JSON.stringify(lockedCorrect.body).includes(LOCKY_OWN));
+
+  const unlock = await api('/api/staff/locky/unlock', { method: 'POST', cookie: cookies.makeda });
+  assert.equal(unlock.status, 200);
+  assert.equal(unlock.body.unlocked, true);
+  assert.equal(staffRow('locky').locked_until, null);
+  assert.equal(staffRow('locky').failed_attempts, 0);
+  assert.equal((await login('locky', LOCKY_OWN)).status, 200, 'the unlocked account signs in');
+
+  const unlockAgain = await api('/api/staff/locky/unlock', { method: 'POST', cookie: cookies.makeda });
+  assert.equal(unlockAgain.status, 409);
+  assert.equal(unlockAgain.body.code, 'NOT_LOCKED');
+
+  const unlockAudit = auditRows().find((r) => r.action === 'staff.unlocked' && r.subject === 'locky');
+  assert.ok(unlockAudit, 'the unlock is audited');
+  assert.equal(unlockAudit.actor, 'makeda');
+  assert.ok(!JSON.stringify(unlockAudit).includes(LOCKY_OWN));
+
+  for (const [label, target, cookie] of [
+    ['the owner', 'omar', cookies.omar],
+    ['another manager', 'secondmanager', cookies.makeda]
+  ]) {
+    assertDenied(await api(`/api/staff/${target}/unlock`, { method: 'POST', cookie }), `manager unlocking ${label}`);
+  }
+  assertDenied(await api('/api/staff/makeda/unlock', { method: 'POST', cookie: cookies.makeda }), 'manager unlocking themselves');
+  assertDenied(await api('/api/staff/locky/unlock', { method: 'POST', cookie: cookies.winta }), 'waiter unlocking an account');
+  assertDenied(await api('/api/staff/locky/unlock', { method: 'POST', cookie: cookies.kebede }), 'kitchen unlocking an account');
+});
+
+test('the 15-minute failure window is real, not five failures ever', async () => {
+  database((db) => db.prepare(`
+    UPDATE STAFF SET failed_attempts = 4, failed_window_start = ?, locked_until = NULL
+    WHERE username = ?
+  `).run(new Date(Date.now() - 16 * 60 * 1000).toISOString(), 'locky'));
+
+  assert.equal((await login('locky', 'stale-wrong-1a')).status, 401);
+  const row = staffRow('locky');
+  assert.equal(row.failed_attempts, 1, 'a failure outside the window starts a new count');
+  assert.equal(row.locked_until, null, 'the old four do not count towards a lock');
+  assert.equal((await login('locky', LOCKY_OWN)).status, 200);
+});
+
+test('a lock expires after its fifteen minutes and then the correct password works', async () => {
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await login('locky', `expire-wrong-${i}`)).status, 401);
+  }
+  assert.ok(Date.parse(staffRow('locky').locked_until) > Date.now());
+  database((db) => db.prepare('UPDATE STAFF SET locked_until = ? WHERE username = ?')
+    .run(new Date(Date.now() - 1000).toISOString(), 'locky'));
+  assert.equal((await login('locky', LOCKY_OWN)).status, 200, 'an expired lock no longer refuses the password');
+  assert.equal(staffRow('locky').locked_until, null, 'the expired lock is cleared on the next success');
+});
+
+test('a locked temporary password stays refused until a manager unlocks it', async () => {
+  const run = runAddStaff('templock', 'Temp Lock', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const temp = createdTemporaryPassword(run);
+
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await login('templock', `temp-lock-wrong-${i}`)).status, 401);
+  }
+  assert.ok(Date.parse(staffRow('templock').locked_until) > Date.now());
+  assert.equal((await login('templock', temp)).status, 401, 'the correct temporary password is still refused');
+
+  const unlock = await api('/api/staff/templock/unlock', { method: 'POST', cookie: cookies.makeda });
+  assert.equal(unlock.status, 200);
+  const after = await login('templock', temp);
+  assert.equal(after.status, 200);
+  assert.equal(after.body.staff.mustChangePassword, true);
+});
+
+test('set-password.js resets a manager, clears the lock and ends older sessions', async () => {
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await login('makeda', `manager-wrong-${i}`)).status, 401);
+  }
+  assert.ok(Date.parse(staffRow('makeda').locked_until) > Date.now(), 'the manager is locked');
+  const oldGeneration = staffRow('makeda').session_generation;
+  const oldCookie = cookies.makeda;
+  assert.equal((await api('/api/orders', { cookie: oldCookie })).status, 200, 'the old session still exists while locked');
+
+  const run = spawnSync(process.execPath, ['scripts/set-password.js', 'makeda', MAKEDA_SCRIPT], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(!`${run.stdout}${run.stderr}`.includes(MAKEDA_SCRIPT), 'the script never prints the password');
+
+  const row = staffRow('makeda');
+  assert.equal(row.locked_until, null, 'the script cleared the lock');
+  assert.equal(row.failed_attempts, 0);
+  assert.equal(row.must_change_password, 0);
+  assert.equal(row.session_generation, oldGeneration + 1);
+
+  assert.equal((await api('/api/orders', { cookie: oldCookie })).status, 401, 'the script ended the old session');
+  const fresh = await login('makeda', MAKEDA_SCRIPT);
+  assert.equal(fresh.status, 200, 'the new password works and the lock is gone');
+  cookies.makeda = fresh.cookie;
+
+  const entry = auditRows().find((r) => r.action === 'staff.password_reset' && r.actor === 'script:set-password' && r.subject === 'makeda');
+  assert.ok(entry, 'the script reset is audited');
+  assert.ok(!JSON.stringify(entry).includes(MAKEDA_SCRIPT));
+  assert.ok(!JSON.stringify(entry).includes('scrypt$'));
+});
+
+test('the owner may change their own password and nothing else', async () => {
+  const original = ACCOUNTS.find((a) => a.username === 'omar').password;
+  const signedIn = await login('omar', original);
+  assert.equal(signedIn.status, 200);
+  cookies.omar = signedIn.cookie;
+
+  const wrong = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: signedIn.cookie,
+    body: { currentPassword: 'not-the-owner-9z', newPassword: OMAR_NEW }
+  });
+  assert.equal(wrong.status, 400);
+  assert.equal(wrong.body.code, 'WRONG_PASSWORD');
+
+  const changed = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: signedIn.cookie,
+    body: { currentPassword: original, newPassword: OMAR_NEW }
+  });
+  assert.equal(changed.status, 200, 'the owner self-change is explicitly allowed');
+  assert.equal((await api('/api/session', { cookie: signedIn.cookie })).body.staff, null);
+  const fresh = await login('omar', OMAR_NEW);
+  assert.equal(fresh.status, 200);
+  cookies.omar = fresh.cookie;
+
+  const denied = [
+    ['board', () => api('/api/orders', { cookie: cookies.omar })],
+    ['history', () => api('/api/history', { cookie: cookies.omar })],
+    ['settings read', () => api('/api/settings', { cookie: cookies.omar })],
+    ['settings write', () => api('/api/settings', { method: 'POST', body: { chime: true }, cookie: cookies.omar })],
+    ['sold out', () => api(`/api/menu/items/${itemId}/sold-out`, { method: 'POST', body: { soldOut: true }, cookie: cookies.omar })],
+    ['status', () => api('/api/orders/whatever/status', { method: 'POST', body: { status: 'preparing' }, cookie: cookies.omar })],
+    ['staff list', () => api('/api/staff', { cookie: cookies.omar })],
+    ['reset password', () => api('/api/staff/reswaiter/reset-password', { method: 'POST', cookie: cookies.omar })],
+    ['unlock', () => api('/api/staff/locky/unlock', { method: 'POST', cookie: cookies.omar })],
+    ['QR sheet', () => api('/qr.svg?target=https%3A%2F%2Fexample.test', { cookie: cookies.omar })]
+  ];
+  for (const [label, call] of denied) assertDenied(await call(), `owner ${label}`);
+
+  const entry = auditRows().find((r) => r.action === 'auth.password_changed' && r.actor === 'omar');
+  assert.ok(entry, 'the owner change is audited');
+  assert.ok(!JSON.stringify(entry).includes(OMAR_NEW));
+});
+
+test('demo mode and reset-demo are off unless DEMO_MODE=1, and no reset endpoint exists', async () => {
+  const config = await api('/api/config');
+  assert.equal(config.body.demoMode, false, 'a normal boot is not a demo');
+
+  const before = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  const reset = spawnSync(process.execPath, ['scripts/reset-demo.js', '--yes'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR }),
+    encoding: 'utf8'
+  });
+  assert.notEqual(reset.status, 0, 'reset-demo refuses without DEMO_MODE=1');
+  assert.match(`${reset.stdout}${reset.stderr}`, /DEMO_MODE=1/);
+  const after = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  assert.equal(after, before, 'no order was deleted');
+});
+
+test('no temporary password, hash or plaintext password reached the audit log or server output', () => {
+  assert.ok(tempPasswords.length >= 8, 'the suite exercised several temporary passwords');
+  const auditText = JSON.stringify(auditRows());
+  assert.ok(!auditText.includes('scrypt$'), 'the audit log holds no password hash');
+  for (const password of tempPasswords) {
+    assert.ok(!auditText.includes(password), 'no temporary password is in the audit log');
+    assert.ok(!serverOutput.includes(password), 'no temporary password is in the server output');
+  }
+  for (const password of [
+    ...ACCOUNTS.map((a) => a.password),
+    NEWBIE_OWN, NEWBIE_SECOND, LOCKY_OWN, MAKEDA_SCRIPT, OMAR_NEW
+  ]) {
+    assert.ok(!auditText.includes(password), 'no plaintext password is in the audit log');
+    assert.ok(!serverOutput.includes(password), 'no plaintext password is in the server output');
+  }
+  assert.equal(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'), configText, 'config.json stayed untouched');
+});
+

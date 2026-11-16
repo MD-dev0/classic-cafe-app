@@ -115,8 +115,11 @@ CREATE TABLE IF NOT EXISTS STAFF (
   role                 TEXT,
   password_hash        TEXT NOT NULL,
   must_change_password INTEGER NOT NULL DEFAULT 0,
+  temp_password_expires_at TEXT,
   failed_attempts      INTEGER NOT NULL DEFAULT 0,
+  failed_window_start  TEXT,
   locked_until         TEXT,
+  session_generation   INTEGER NOT NULL DEFAULT 0,
   created_at           TEXT NOT NULL,
   updated_at           TEXT NOT NULL
 );
@@ -228,6 +231,39 @@ export function audit({
  */
 function columnsOf(table) {
   return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+}
+
+/*
+ * Staff recovery columns.
+ *
+ * These are additive and nullable (or NOT NULL with a default), so an existing
+ * orders.db gains them without a rebuild:
+ *
+ *   temp_password_expires_at  when a one-time temporary password stops working.
+ *                             Seven days after it was issued, whether or not it
+ *                             was used. NULL on an account with its own password.
+ *   failed_window_start       the start of the current 15-minute failure window.
+ *                             Without it, five failures spread over an hour
+ *                             would still lock the account, which is not D9.
+ *   session_generation        incremented on every password change or reset. A
+ *                             session carries the generation it was created
+ *                             with, so every older session for that account stops
+ *                             being accepted - including sessions created before
+ *                             scripts/set-password.js ran in another process.
+ */
+if (!columnsOf('STAFF').has('temp_password_expires_at')) {
+  db.exec('ALTER TABLE STAFF ADD COLUMN temp_password_expires_at TEXT');
+  console.log('  migrated STAFF: added temp_password_expires_at');
+}
+
+if (!columnsOf('STAFF').has('failed_window_start')) {
+  db.exec('ALTER TABLE STAFF ADD COLUMN failed_window_start TEXT');
+  console.log('  migrated STAFF: added failed_window_start');
+}
+
+if (!columnsOf('STAFF').has('session_generation')) {
+  db.exec('ALTER TABLE STAFF ADD COLUMN session_generation INTEGER NOT NULL DEFAULT 0');
+  console.log('  migrated STAFF: added session_generation');
 }
 
 if (!columnsOf('MENU_ITEMS').has('photo_note')) {

@@ -20,6 +20,16 @@ import { makeI18n, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate
 
 const $ = (id) => document.getElementById(id);
 
+/*
+ * New labels have an English fallback because data/config.json is the venue's
+ * own file and may predate them. Existing copy still comes from the language
+ * tree; a missing key never renders as "staff.changePassword".
+ */
+const copyText = (key, fallback) => {
+  const value = state.i18n?.t(key);
+  return value && value !== key ? value : fallback;
+};
+
 const POLL_MS = 4000;
 const POLL_TIMEOUT_MS = 8000;
 /* Back off 4 -> 8 -> 16 -> 30 s after consecutive poll failures, reset on success. */
@@ -70,6 +80,9 @@ const state = {
   config: null,
   i18n: null,
   staff: null,
+  /* A temporary password opens a restricted session: password or sign out only. */
+  forcedPassword: false,
+  staffRows: [],
   /* Filled on sign-in from ROLE_TABS; empty means "no board for this role". */
   tabs: [],
   orders: [],
@@ -139,7 +152,12 @@ const api = async (path, options) => {
 const apiJson = async (path, options) => {
   const res = await api(path, options);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error ?? 'Something went wrong'), { status: res.status });
+  if (!res.ok) {
+    throw Object.assign(new Error(body.error ?? 'Something went wrong'), {
+      status: res.status,
+      code: body.code ?? null
+    });
+  }
   return body;
 };
 
@@ -242,13 +260,16 @@ function paintLogin() {
 }
 
 function showLogin() {
+  if (!$('profileSheet').hidden) $('profileSheet').hidden = true;
+  if ($('tempDialog').open) closeTempDialog();
   $('login').hidden = false;
   $('app').hidden = true;
 }
 
 function enterApp(staff) {
   state.staff = staff;
-  state.tabs = ROLE_TABS[staff.role] ?? [];
+  state.forcedPassword = !!staff.mustChangePassword;
+  state.tabs = state.forcedPassword ? [] : (ROLE_TABS[staff.role] ?? []);
   state.tab = state.tabs[0] ?? 'summary';
   $('login').hidden = true;
   $('app').hidden = false;
@@ -266,6 +287,16 @@ function enterApp(staff) {
   paintTabs();
   tickClock();
   render();
+  if (state.forcedPassword) {
+    /*
+     * The server refuses every other route for this session, so there is no
+     * board to poll. Open the only screen that can do anything useful: the
+     * password form. Sign out stays available in the same sheet.
+     */
+    paintSummary();
+    openProfile();
+    return;
+  }
   if (!state.tabs.length) {
     /*
      * Owner, or an account whose role is not recognised: there is no live board
@@ -292,6 +323,19 @@ function paintProfile() {
   $('chimeSwLabel').textContent = i18n.t('staff.chime');
   $('testSoundBtn').textContent = i18n.t('staff.testSound');
   $('signOutBtn').textContent = i18n.t('staff.signOut');
+
+  $('passwordLabel').textContent = copyText('staff.changePassword', 'Change password');
+  $('currentPasswordLabel').textContent = copyText('staff.currentPassword', 'Current password');
+  $('newPasswordLabel').textContent = copyText('staff.newPassword', 'New password');
+  $('confirmPasswordLabel').textContent = copyText('staff.confirmPassword', 'Confirm new password');
+  $('passwordBtn').textContent = copyText('staff.updatePassword', 'Update password');
+
+  $('staffAdminLabel').textContent = copyText('staff.staffAccounts', 'Staff accounts');
+  $('staffAdminHint').textContent = copyText(
+    'staff.staffAdminHint',
+    'Reset a waiter or kitchen password, or unlock a locked account. A temporary password is shown once.'
+  );
+  $('staffAdmin').hidden = state.staff?.role !== 'manager' || state.forcedPassword;
 }
 
 function paintTabs() {
@@ -321,6 +365,14 @@ function paintTabs() {
 function paintSummary() {
   const name = state.staff?.name ?? '';
   const owner = state.staff?.role === 'owner';
+  if (state.forcedPassword) {
+    $('summaryTitle').textContent = copyText('staff.setPasswordTitle', 'Set a new password');
+    $('summaryNote').textContent = copyText(
+      'staff.setPasswordNote',
+      `${name}, this is a temporary password. Open Profile and choose your own password to continue.`
+    );
+    return;
+  }
   $('summaryTitle').textContent = owner ? 'Owner summary' : 'No access';
   $('summaryNote').textContent = owner
     ? `${name}, this account is read-only. Orders today, sales today, top dishes and expenses arrive in Slice 5. Sign out from the profile button when you are done.`
@@ -1309,12 +1361,196 @@ function openProfile() {
   $('profileSheet').hidden = false;
   $('profileBack').focus({ preventScroll: true });
   paintSwitches();
+  paintProfile();
   soundBanner();
+  if (state.staff?.role === 'manager' && !state.forcedPassword) loadStaffList();
 }
 
 function closeProfile() {
   $('profileSheet').hidden = true;
   $('profileBtn').focus({ preventScroll: true });
+}
+
+/* ------------------------------------------------------- password change */
+
+function paintPasswordMessage(message, tone = 'ok') {
+  const el = $('passwordMsg');
+  el.textContent = message;
+  el.dataset.tone = tone;
+  el.hidden = !message;
+}
+
+async function changeOwnPassword(event) {
+  event.preventDefault();
+  const current = $('currentPassword').value;
+  const next = $('newPassword').value;
+  const again = $('confirmPassword').value;
+  const btn = $('passwordBtn');
+  if (next !== again) {
+    paintPasswordMessage(copyText('staff.passwordMismatch', 'The new passwords do not match.'), 'bad');
+    return;
+  }
+  btn.disabled = true;
+  paintPasswordMessage('');
+  try {
+    await apiJson('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword: current, newPassword: next })
+    });
+    $('passwordForm').reset();
+    if (state.forcedPassword) {
+      /*
+       * The server has already issued the replacement session. A reload is the
+       * simplest way to leave the restricted view and start the board with the
+       * new cookie, and it cannot show the old session again.
+       */
+      location.reload();
+      return;
+    }
+    paintPasswordMessage(
+      copyText('staff.passwordChanged', 'Password changed. Other devices are signed out.'),
+      'ok'
+    );
+  } catch (err) {
+    const message = err.code === 'WRONG_PASSWORD'
+      ? copyText('staff.currentPasswordWrong', 'Current password is incorrect.')
+      : err.code === 'PASSWORD_TOO_SHORT'
+        ? copyText('staff.passwordTooShort', 'Use at least 8 characters.')
+        : err.message;
+    paintPasswordMessage(message, 'bad');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ------------------------------------------------------- staff controls */
+
+function roleLabel(role) {
+  return role ?? 'no access';
+}
+
+function staffBadges(row, locked) {
+  const bits = [];
+  if (locked) bits.push(`<span class="badge badge--locked">${escapeHtml(copyText('staff.locked', 'Locked'))}</span>`);
+  if (row.mustChangePassword) {
+    bits.push(`<span class="badge badge--temp">${escapeHtml(copyText('staff.mustChangePassword', 'Must change password'))}</span>`);
+  }
+  return bits.length ? `<span class="staffrow__badges">${bits.join('')}</span>` : '';
+}
+
+function renderStaffList(rows) {
+  const list = $('staffList');
+  list.innerHTML = '';
+  if (!Array.isArray(rows) || rows.length === 0) {
+    list.innerHTML = `<li class="stafflist__empty">${escapeHtml(copyText('staff.noStaff', 'No staff accounts.'))}</li>`;
+    return;
+  }
+  const resetLabel = copyText('staff.resetPassword', 'Reset');
+  const unlockLabel = copyText('staff.unlock', 'Unlock');
+  for (const row of rows) {
+    const locked = row.lockedUntil && Date.parse(row.lockedUntil) > Date.now();
+    const manageable = row.role === 'waiter' || row.role === 'kitchen';
+    const li = document.createElement('li');
+    li.className = 'staffrow';
+    li.innerHTML = `
+      <span class="staffrow__who">
+        <span class="staffrow__name">${escapeHtml(row.name || row.username)}</span>
+        <span class="staffrow__meta">${escapeHtml(row.username)} · ${escapeHtml(roleLabel(row.role))}</span>
+        ${staffBadges(row, locked)}
+      </span>
+      ${manageable ? `
+        <span class="staffrow__actions">
+          <button class="plate" type="button" data-reset="${escapeHtml(row.username)}">${escapeHtml(resetLabel)}</button>
+          ${locked ? `<button class="plate plate--quiet" type="button" data-unlock="${escapeHtml(row.username)}">${escapeHtml(unlockLabel)}</button>` : ''}
+        </span>` : ''}
+    `;
+    list.append(li);
+  }
+}
+
+async function loadStaffList() {
+  try {
+    const { staff } = await apiJson('/api/staff');
+    state.staffRows = staff;
+    renderStaffList(staff);
+  } catch (err) {
+    if (err.status === 401) {
+      showLogin();
+      return;
+    }
+    state.staffRows = [];
+    renderStaffList([]);
+  }
+}
+
+function openTempDialog(name, temporaryPassword, expiresAt) {
+  $('tempTitle').textContent = copyText('staff.temporaryPassword', 'Temporary password');
+  $('tempNote').textContent = copyText(
+    'staff.temporaryPasswordNote',
+    'Shown once. Give it to the person now: it works for 7 days and must be changed at first sign-in.'
+  );
+  $('tempFor').textContent = `${name} · ${copyText('staff.expires', 'Expires')} ${new Date(expiresAt).toLocaleString()}`;
+  $('tempValue').textContent = temporaryPassword;
+  $('tempCopy').textContent = copyText('staff.copy', 'Copy');
+  $('tempClose').textContent = copyText('staff.close', 'Close');
+  const dialog = $('tempDialog');
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.hidden = false;
+}
+
+function closeTempDialog() {
+  const dialog = $('tempDialog');
+  if (dialog.open && dialog.close) dialog.close();
+  else dialog.hidden = true;
+  /* Closing is final: the password is not kept anywhere to be shown again. */
+  $('tempValue').textContent = '';
+}
+
+async function copyTempPassword() {
+  const text = $('tempValue').textContent;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    /* Clipboard API needs a secure context. Fall back to a selected textarea. */
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    try { document.execCommand('copy'); } catch { /* the text is still on screen */ }
+    area.remove();
+  }
+  $('tempCopy').textContent = copyText('staff.copied', 'Copied');
+}
+
+async function resetStaffPassword(username) {
+  const row = (state.staffRows ?? []).find((r) => r.username === username);
+  const whom = row?.name ? `${row.name} (${username})` : username;
+  const ok = window.confirm(copyText(
+    'staff.resetConfirm',
+    `Reset the password for ${whom}? Their current password stops working and every session is signed out.`
+  ));
+  if (!ok) return;
+  try {
+    const result = await apiJson(`/api/staff/${encodeURIComponent(username)}/reset-password`, { method: 'POST' });
+    openTempDialog(result.name || username, result.temporaryPassword, result.expiresAt);
+    await loadStaffList();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function unlockStaff(username) {
+  try {
+    await apiJson(`/api/staff/${encodeURIComponent(username)}/unlock`, { method: 'POST' });
+    toast(copyText('staff.unlocked', 'Account unlocked.'), 'ok');
+    await loadStaffList();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
 }
 
 async function doSignOut() {
@@ -1421,6 +1657,28 @@ function wire() {
 
   $('profileBtn').addEventListener('click', openProfile);
   $('profileBack').addEventListener('click', closeProfile);
+  $('passwordForm').addEventListener('submit', changeOwnPassword);
+
+  /*
+   * Staff controls are one list, so one delegated listener handles both actions.
+   * The buttons are only rendered for waiter and kitchen rows, but the server
+   * checks the role again - a hand-made request from a manager for the owner is
+   * still refused.
+   */
+  $('staffList').addEventListener('click', (e) => {
+    const reset = e.target.closest('[data-reset]');
+    if (reset) return resetStaffPassword(reset.dataset.reset);
+    const unlock = e.target.closest('[data-unlock]');
+    if (unlock) return unlockStaff(unlock.dataset.unlock);
+  });
+
+  $('tempCopy').addEventListener('click', copyTempPassword);
+  $('tempClose').addEventListener('click', closeTempDialog);
+  $('tempDialog').addEventListener('close', () => { $('tempValue').textContent = ''; });
+  $('tempDialog').addEventListener('click', (e) => {
+    if (e.target === $('tempDialog')) closeTempDialog();
+  });
+
   $('testSoundBtn').addEventListener('click', () => {
     unlockAudio();
     chime(0);
@@ -1485,6 +1743,11 @@ function wire() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      const temp = $('tempDialog');
+      if (temp.open) {
+        closeTempDialog();
+        return;
+      }
       if (!$('profileSheet').hidden) closeProfile();
       const d = $('signoutDialog');
       if (!d.hidden && d.close) d.close();

@@ -6,7 +6,10 @@ import { config, qrBaseUrl, demoMode } from './config.js';
 import { qrToSVG } from './qr.js';
 import {
   verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE,
-  normalizeRole, hasRole, findStaff
+  normalizeRole, hasRole, findStaff, listStaff, hashPassword, generateTemporaryPassword,
+  PASSWORD_MIN_LENGTH, TEMP_PASSWORD_TTL_MS, isAccountLocked, temporaryPasswordExpired,
+  clearLoginFailures, recordLoginFailure, applyOwnPassword, applyTemporaryPassword,
+  unlockStaffAccount, destroySessionsFor
 } from './auth.js';
 import { clientIp, orderLimiter, OPEN_ORDER_LIMIT } from './limits.js';
 
@@ -430,39 +433,334 @@ const routes = [
     handle: async (req, res) => {
       const body = await readBody(req);
       const username = String(body.username ?? '').trim().slice(0, 64);
-      /* Accounts live in STAFF, not config.json. Same message either way, so the
-         form cannot be used to enumerate accounts. */
+      const password = String(body.password ?? '');
+      /*
+       * One message for every refusal. A wrong password, an unknown username, a
+       * locked account and an expired temporary password all read exactly the
+       * same, so the form cannot be used to find out which usernames exist or
+       * which ones are locked.
+       */
+      const generic = 'That username and password do not match.';
       const account = findStaff(username);
-      // Same message either way, so the form cannot be used to enumerate accounts.
-      if (!account || !verifyPassword(String(body.password ?? ''), account.password_hash)) {
-        /*
-         * A failure is audited with the attempted username and nothing else: no
-         * password, no hash, and no hint about whether the account exists. The
-         * audit table is append-only, so this record cannot be tidied away.
-         */
+
+      if (!account) {
         audit({ actor: username || null, action: 'auth.login_failed', subject: username || null });
-        return json(res, 401, { error: 'That username and password do not match.' });
+        return json(res, 401, { error: generic });
       }
+
+      /*
+       * A lock refuses even the correct password. It is checked before the
+       * password so a locked account cannot be used as an oracle, and it is not
+       * refreshed by further attempts: five failures earn one fifteen-minute
+       * lock, not an ever-extending one.
+       */
+      if (isAccountLocked(account)) {
+        audit({
+          actor: account.username,
+          actorName: account.name,
+          role: normalizeRole(account.role),
+          action: 'auth.login_failed',
+          subject: account.username,
+          after: { locked: true }
+        });
+        return json(res, 401, { error: generic });
+      }
+
+      /*
+       * An expired lock is cleared before the password check so the account
+       * starts a fresh window rather than carrying yesterday's failures into
+       * today. Re-read the row so recordLoginFailure() sees the cleared values.
+       */
+      let current = account;
+      if (account.locked_until) {
+        clearLoginFailures(username);
+        current = findStaff(username) ?? account;
+      }
+
+      /*
+       * A temporary password stops working after seven days whether it was used
+       * or not, and a must-change row with no expiry at all fails closed rather
+       * than becoming a permanent password.
+       */
+      const expiredTemp = temporaryPasswordExpired(current);
+      if (expiredTemp || !verifyPassword(password, current.password_hash)) {
+        const state = recordLoginFailure(current);
+        audit({
+          actor: current.username,
+          actorName: current.name,
+          role: normalizeRole(current.role),
+          action: 'auth.login_failed',
+          subject: current.username,
+          after: { attempts: state.attempts, locked: !!state.lockedUntil, expiredTemporaryPassword: expiredTemp }
+        });
+        return json(res, 401, { error: generic });
+      }
+
+      /*
+       * Success clears the failure counter and window. The lock is already known
+       * to be clear, but clearing it again costs one write and makes the state
+       * honest even if a previous crash left a stale timestamp behind.
+       */
+      clearLoginFailures(current.username);
+
       /*
        * The role is canonical from this point on. A legacy `Head waiter` becomes
        * manager; an unknown role becomes null, which every protected route
        * refuses rather than treating as the most powerful role.
        */
-      const role = normalizeRole(account.role);
+      const role = normalizeRole(current.role);
+      audit({
+        actor: current.username,
+        actorName: current.name,
+        role,
+        action: 'auth.login_success',
+        subject: current.username
+      });
+      const token = createSession(current.username);
+      json(
+        res,
+        200,
+        {
+          staff: {
+            username: current.username,
+            name: current.name,
+            role,
+            mustChangePassword: !!current.must_change_password
+          }
+        },
+        { 'set-cookie': sessionCookie(token) }
+      );
+    }
+  },
+
+  {
+    /*
+     * Self-service password change.
+     *
+     * This is the one write every role may make, including the owner, and it is
+     * the only place the owner's role check is deliberately absent. The current
+     * password is required, and the account is read from the session - the body
+     * cannot name somebody else.
+     *
+     * allowWhenMustChange is what makes a temporary password usable: a
+     * must-change session may reach this route and nothing else. On success all
+     * older sessions for the account are revoked and this browser gets a fresh
+     * one.
+     */
+    method: 'POST',
+    path: /^\/api\/auth\/change-password$/,
+    staffOnly: true,
+    allowWhenMustChange: true,
+    handle: async (req, res, ctx) => {
+      const body = await readBody(req);
+      const currentPassword = String(body.currentPassword ?? '');
+      const newPassword = String(body.newPassword ?? '');
+      if (newPassword.length < PASSWORD_MIN_LENGTH) {
+        return json(res, 400, {
+          error: `Use at least ${PASSWORD_MIN_LENGTH} characters.`,
+          code: 'PASSWORD_TOO_SHORT'
+        });
+      }
+
+      const account = findStaff(ctx.staff.username);
+      if (!account || !verifyPassword(currentPassword, account.password_hash)) {
+        audit({
+          actor: ctx.staff.username,
+          actorName: ctx.staff.name,
+          role: ctx.staff.role,
+          action: 'auth.password_change_failed',
+          subject: ctx.staff.username
+        });
+        return json(res, 400, {
+          error: 'Current password is incorrect.',
+          code: 'WRONG_PASSWORD'
+        });
+      }
+
+      const hash = hashPassword(newPassword);
+      if (!verifyPassword(newPassword, hash)) {
+        return json(res, 500, { error: 'the new password could not be hashed', code: 'HASH_FAILED' });
+      }
+
+      applyOwnPassword(account.username, hash);
+      /*
+       * The generation bump already revokes every old token. Dropping them from
+       * the map as well makes the lost phone stop immediately on this process,
+       * and the replacement session is created after the bump so it survives.
+       */
+      destroySessionsFor(account.username);
       audit({
         actor: account.username,
         actorName: account.name,
-        role,
-        action: 'auth.login_success',
-        subject: account.username
+        role: ctx.staff.role,
+        action: 'auth.password_changed',
+        subject: account.username,
+        before: { mustChangePassword: !!account.must_change_password },
+        after: { mustChangePassword: false, otherSessionsEnded: true }
       });
+
       const token = createSession(account.username);
       json(
         res,
         200,
-        { staff: { username: account.username, name: account.name, role } },
+        { ok: true, staff: { username: account.username, name: account.name, role: ctx.staff.role, mustChangePassword: false } },
         { 'set-cookie': sessionCookie(token) }
       );
+    }
+  },
+
+  {
+    /*
+     * The manager's staff list, for the Profile tab. No hashes, no temporary
+     * passwords: a temporary password exists in a response once, at the moment
+     * of a reset, and nowhere afterwards.
+     */
+    method: 'GET',
+    path: /^\/api\/staff$/,
+    staffOnly: true,
+    roles: ['manager'],
+    handle: (req, res) => {
+      const staff = listStaff().map((row) => ({
+        username: row.username,
+        name: row.name,
+        role: normalizeRole(row.role),
+        mustChangePassword: !!row.must_change_password,
+        temporaryPasswordExpiresAt: row.temp_password_expires_at ?? null,
+        failedAttempts: row.failed_attempts,
+        lockedUntil: row.locked_until ?? null,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      }));
+      json(res, 200, { staff });
+    }
+  },
+
+  {
+    /*
+     * Reset a waiter or kitchen password.
+     *
+     * The manager never sees the person's password: this replaces it with a new
+     * one-time temporary password, returned exactly once. The response is
+     * already no-store; pragma is repeated here so an intermediary that ignores
+     * cache-control still does not keep it.
+     *
+     * A manager cannot reset another manager, the owner, or themselves. A
+     * manager's own recovery is scripts/set-password.js on the café PC.
+     */
+    method: 'POST',
+    path: /^\/api\/staff\/([^/]+)\/reset-password$/,
+    staffOnly: true,
+    roles: ['manager'],
+    handle: async (req, res, ctx) => {
+      const username = decodeURIComponent(ctx.match[1]);
+      const target = findStaff(username);
+      if (!target) {
+        return json(res, 404, { error: 'no such staff account', code: 'NO_SUCH_ACCOUNT' });
+      }
+      if (target.username === ctx.staff.username) {
+        return json(res, 403, {
+          error: 'Use scripts/set-password.js on the café PC to reset your own manager account.',
+          code: 'FORBIDDEN'
+        });
+      }
+      if (!hasRole(target.role, ['waiter', 'kitchen'])) {
+        return json(res, 403, {
+          error: 'only a waiter or kitchen account can be reset from the board',
+          code: 'FORBIDDEN'
+        });
+      }
+
+      const temporaryPassword = generateTemporaryPassword();
+      const expiresAt = new Date(Date.now() + TEMP_PASSWORD_TTL_MS).toISOString();
+      const hash = hashPassword(temporaryPassword);
+      if (!verifyPassword(temporaryPassword, hash)) {
+        return json(res, 500, { error: 'the temporary password could not be hashed', code: 'HASH_FAILED' });
+      }
+
+      applyTemporaryPassword(target.username, hash, expiresAt);
+      destroySessionsFor(target.username);
+      audit({
+        actor: ctx.staff.username,
+        actorName: ctx.staff.name,
+        role: ctx.staff.role,
+        action: 'staff.password_reset',
+        subject: target.username,
+        before: {
+          mustChangePassword: !!target.must_change_password,
+          lockedUntil: target.locked_until ?? null
+        },
+        after: {
+          mustChangePassword: true,
+          temporaryPasswordExpiresAt: expiresAt,
+          lockCleared: !!target.locked_until,
+          otherSessionsEnded: true
+        }
+      });
+
+      json(
+        res,
+        200,
+        {
+          username: target.username,
+          name: target.name,
+          role: normalizeRole(target.role),
+          temporaryPassword,
+          expiresAt
+        },
+        { pragma: 'no-cache' }
+      );
+    }
+  },
+
+  {
+    /*
+     * Clear a live lock. Unlocking does not change the password and does not end
+     * existing sessions - it only lets the person sign in again. An account that
+     * is not locked returns 409, so a stray tap does not write a misleading
+     * "unlocked" entry into the audit log.
+     */
+    method: 'POST',
+    path: /^\/api\/staff\/([^/]+)\/unlock$/,
+    staffOnly: true,
+    roles: ['manager'],
+    handle: (req, res, ctx) => {
+      const username = decodeURIComponent(ctx.match[1]);
+      const target = findStaff(username);
+      if (!target) {
+        return json(res, 404, { error: 'no such staff account', code: 'NO_SUCH_ACCOUNT' });
+      }
+      if (target.username === ctx.staff.username) {
+        return json(res, 403, {
+          error: 'Use scripts/set-password.js on the café PC to clear your own manager lock.',
+          code: 'FORBIDDEN'
+        });
+      }
+      if (!hasRole(target.role, ['waiter', 'kitchen'])) {
+        return json(res, 403, {
+          error: 'only a waiter or kitchen account can be unlocked from the board',
+          code: 'FORBIDDEN'
+        });
+      }
+      if (!isAccountLocked(target)) {
+        return json(res, 409, { error: 'that account is not locked', code: 'NOT_LOCKED' });
+      }
+
+      unlockStaffAccount(target.username);
+      audit({
+        actor: ctx.staff.username,
+        actorName: ctx.staff.name,
+        role: ctx.staff.role,
+        action: 'staff.unlocked',
+        subject: target.username,
+        before: { lockedUntil: target.locked_until, failedAttempts: target.failed_attempts },
+        after: { lockedUntil: null, failedAttempts: 0 }
+      });
+      json(res, 200, {
+        username: target.username,
+        name: target.name,
+        role: normalizeRole(target.role),
+        unlocked: true
+      });
     }
   },
 
@@ -549,6 +847,18 @@ export async function handleApi(req, res, url, cookies) {
     const staff = staffFromRequest(req);
     if (route.staffOnly && !staff) {
       json(res, 401, { error: 'staff sign-in required', code: 'UNAUTHENTICATED' });
+      return true;
+    }
+    /*
+     * A temporary password opens a restricted session: change the password or
+     * sign out, nothing else. Without this gate the person could keep using the
+     * temporary password for seven days and never set their own.
+     */
+    if (staff?.mustChangePassword && route.staffOnly && !route.allowWhenMustChange) {
+      json(res, 403, {
+        error: 'set your own password before using the board',
+        code: 'PASSWORD_CHANGE_REQUIRED'
+      });
       return true;
     }
     /*

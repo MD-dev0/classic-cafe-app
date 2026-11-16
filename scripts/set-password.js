@@ -14,9 +14,9 @@
  * this has to work the same way on Windows and on a server. Take it from a
  * secret store in anything but local development.
  */
-import { db, nowIso } from '../src/db.js';
+import { db, nowIso, audit } from '../src/db.js';
 import {
-  hashPassword, verifyPassword, findStaff, listStaff, importLegacyStaff
+  hashPassword, verifyPassword, findStaff, listStaff, importLegacyStaff, isAccountLocked
 } from '../src/auth.js';
 
 const [, , username, ...rest] = process.argv;
@@ -79,19 +79,63 @@ if (!verifyPassword(password, candidate)) {
   process.exit(1);
 }
 
-db.prepare('UPDATE STAFF SET password_hash = ?, updated_at = ? WHERE username = ?')
-  .run(candidate, nowIso(), username);
+/*
+ * Write the password, clear the lock and any temporary-password state, and bump
+ * the session generation. All of it is one transaction, and the read-back below
+ * runs before the commit: either the new password is stored and proven, or the
+ * previous state survives untouched.
+ *
+ * session_generation is what signs the account out everywhere. This script is a
+ * separate process from the server, so it cannot reach the server's in-memory
+ * session map; staffFromRequest() compares this number on every request, which
+ * makes every older token fail at the next click.
+ */
+const wasLocked = isAccountLocked(account);
+const wasForced = !!account.must_change_password;
+db.exec('BEGIN');
+try {
+  db.prepare(`
+    UPDATE STAFF
+       SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL,
+           failed_attempts = 0, failed_window_start = NULL, locked_until = NULL,
+           session_generation = session_generation + 1, updated_at = ?
+     WHERE username = ?
+  `).run(candidate, nowIso(), username);
 
-/* Read the row back, so what is confirmed is what is stored. */
-const written = findStaff(username);
-if (!written || !verifyPassword(password, written.password_hash)) {
-  console.error('  Written, but the stored value does not verify. Restoring the previous hash.');
-  db.prepare('UPDATE STAFF SET password_hash = ? WHERE username = ?')
-    .run(account.password_hash, username);
+  const written = findStaff(username);
+  if (!written || !verifyPassword(password, written.password_hash)) {
+    throw new Error('the stored value does not verify');
+  }
+
+  /*
+   * The audit entry records who (the script on the café PC), for whom, and when.
+   * It deliberately contains no password and no hash - only the fact that the
+   * account was reset and what state was cleared.
+   */
+  audit({
+    actor: 'script:set-password',
+    actorName: 'set-password script',
+    action: 'staff.password_reset',
+    subject: username,
+    before: { lockedUntil: account.locked_until ?? null, mustChangePassword: wasForced },
+    after: {
+      mustChangePassword: false,
+      lockCleared: wasLocked,
+      otherSessionsEnded: true,
+      via: 'scripts/set-password.js'
+    }
+  });
+
+  db.exec('COMMIT');
+} catch (err) {
+  db.exec('ROLLBACK');
+  console.error(`  Password was not changed: ${err.message}. The previous hash is still in place.`);
   process.exit(1);
 }
+
 db.close();
 
 console.log(`\n  Password updated for ${username} (${account.name ?? username}).`);
 console.log('  Stored as a scrypt hash with a random salt, and verified by reading it back.');
+console.log(`  ${wasLocked ? 'The account lock was cleared. ' : ''}Every older session for this account is signed out.`);
 console.log('  Sign in with that exact password now, to be sure.\n');

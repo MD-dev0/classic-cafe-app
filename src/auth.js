@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
+import { randomBytes, randomInt, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR, config } from './config.js';
@@ -28,6 +28,35 @@ export function verifyPassword(password, stored) {
   return timingSafeEqual(key, expected);
 }
 
+/* ------------------------------------------------------ password policy */
+
+export const PASSWORD_MIN_LENGTH = 8;
+export const TEMP_PASSWORD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const TEMP_PASSWORD_LENGTH = 12;
+
+/*
+ * No 0/O, no 1/l/I. A temporary password is read aloud and copied off a screen,
+ * so the characters that get confused with one another are left out entirely.
+ * The alphabet is still 57 characters wide; twelve choices from it are far
+ * beyond guessing for the seven days the password lives.
+ */
+const TEMP_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+/**
+ * A cryptographically secure one-time password.
+ *
+ * randomInt() is Node's CSPRNG-backed integer generator, so this does not use
+ * Math.random() and does not need rejection sampling of a byte stream. The
+ * result is returned to the caller once; callers must hash it and must not log
+ * it, store it, or put it in an audit entry.
+ */
+export function generateTemporaryPassword(length = TEMP_PASSWORD_LENGTH) {
+  const size = Math.max(10, Math.floor(Number(length) || TEMP_PASSWORD_LENGTH));
+  let out = '';
+  for (let i = 0; i < size; i += 1) out += TEMP_PASSWORD_ALPHABET[randomInt(0, TEMP_PASSWORD_ALPHABET.length)];
+  return out;
+}
+
 /* ------------------------------------------------------------- sessions */
 
 const SECRET_FILE = join(DATA_DIR, '.session-secret');
@@ -41,12 +70,36 @@ function sessionSecret() {
 const SECRET = sessionSecret();
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-const sessions = new Map(); // token -> { username, expires }
+const sessions = new Map(); // token -> { username, generation, expires }
 
 export function createSession(username) {
   const token = randomBytes(24).toString('base64url');
-  sessions.set(token, { username, expires: Date.now() + SESSION_TTL_MS });
+  /*
+   * The generation is read from the account at the moment the session is made.
+   * A password change bumps it, so every token carrying the old number fails at
+   * the next request - including tokens held by another process or a lost phone.
+   */
+  const account = findStaff(username);
+  sessions.set(token, {
+    username,
+    generation: account?.session_generation ?? 0,
+    expires: Date.now() + SESSION_TTL_MS
+  });
   return token;
+}
+
+/**
+ * Drop every in-memory session for one account.
+ *
+ * The database generation is the real revocation: this only frees the map and
+ * makes the loss immediate on this process. A script reset in another process
+ * cannot call this, which is exactly why staffFromRequest() also compares the
+ * generation on every request.
+ */
+export function destroySessionsFor(username) {
+  for (const [token, s] of sessions) {
+    if (s.username === username) sessions.delete(token);
+  }
 }
 
 export function destroySession(token) {
@@ -95,11 +148,26 @@ export function staffFromRequest(req) {
   const account = findStaff(session.username);
   if (!account) return null;
   /*
+   * Password changes and resets bump session_generation. A token created before
+   * that bump is refused here, even though it is still in this process's map -
+   * this is what signs a lost phone out when the owner resets their password on
+   * the café PC, where no API request can reach the in-memory map.
+   */
+  if ((session.generation ?? 0) !== (account.session_generation ?? 0)) {
+    sessions.delete(token);
+    return null;
+  }
+  /*
    * The role reaches every route check already canonical. An unknown stored
    * value becomes null and is denied everywhere rather than being passed
    * through as a display string.
    */
-  return { username: account.username, name: account.name, role: normalizeRole(account.role) };
+  return {
+    username: account.username,
+    name: account.name,
+    role: normalizeRole(account.role),
+    mustChangePassword: !!account.must_change_password
+  };
 }
 
 /* --------------------------------------------------------------- accounts */
@@ -112,8 +180,8 @@ export function findStaff(username) {
 /** Every account, without its password hash. Used by the café-PC scripts. */
 export function listStaff() {
   return db.prepare(`
-    SELECT username, name, role, must_change_password, failed_attempts, locked_until,
-           created_at, updated_at
+    SELECT username, name, role, must_change_password, temp_password_expires_at,
+           failed_attempts, locked_until, created_at, updated_at
     FROM STAFF
     ORDER BY username
   `).all();
@@ -168,6 +236,108 @@ export function importLegacyStaff(accounts = config()?.staff ?? []) {
     throw err;
   }
   return imported;
+}
+
+/* ------------------------------------------------------- account state */
+
+/*
+ * D9, in numbers: five failures for one username inside fifteen minutes locks
+ * that username for fifteen minutes. The counters live on the account row, so a
+ * restart does not clear a lock or a failure window.
+ */
+export const LOCK_MAX_FAILURES = 5;
+export const LOCK_WINDOW_MS = 15 * 60 * 1000;
+export const LOCK_DURATION_MS = 15 * 60 * 1000;
+
+/** Whether locked_until is still in the future. */
+export function isAccountLocked(account, now = Date.now()) {
+  const until = Date.parse(account?.locked_until ?? '');
+  return Number.isFinite(until) && until > now;
+}
+
+/**
+ * Whether a temporary password has run out.
+ *
+ * A `must_change_password` account with no expiry is treated as expired rather
+ * than as valid forever: fail closed, and let a manager reset it again. Every
+ * path that issues a temporary password writes the expiry in the same UPDATE.
+ */
+export function temporaryPasswordExpired(account, now = Date.now()) {
+  if (!account?.must_change_password) return false;
+  const until = Date.parse(account?.temp_password_expires_at ?? '');
+  return !Number.isFinite(until) || until <= now;
+}
+
+/** Clear the failure counter, window and any expired lock. */
+export function clearLoginFailures(username) {
+  db.prepare(`
+    UPDATE STAFF
+       SET failed_attempts = 0, failed_window_start = NULL, locked_until = NULL,
+           updated_at = ?
+     WHERE username = ?
+  `).run(nowIso(), username);
+}
+
+/**
+ * Record one failed sign-in and lock the account on the fifth failure inside the
+ * window. Returns the new state so the caller can audit it without re-reading.
+ */
+export function recordLoginFailure(account, now = Date.now()) {
+  const started = Date.parse(account?.failed_window_start ?? '');
+  const sameWindow = Number.isFinite(started) && now - started <= LOCK_WINDOW_MS;
+  const attempts = sameWindow ? Number(account?.failed_attempts ?? 0) + 1 : 1;
+  const windowStart = sameWindow ? account.failed_window_start : new Date(now).toISOString();
+  const lockedUntil =
+    attempts >= LOCK_MAX_FAILURES ? new Date(now + LOCK_DURATION_MS).toISOString() : null;
+  db.prepare(`
+    UPDATE STAFF
+       SET failed_attempts = ?, failed_window_start = ?, locked_until = ?, updated_at = ?
+     WHERE username = ?
+  `).run(attempts, windowStart, lockedUntil, new Date(now).toISOString(), account.username);
+  return { attempts, lockedUntil };
+}
+
+/**
+ * Replace an account's password with one the person chose.
+ *
+ * Clears the forced-change flag and the temporary expiry, because the temporary
+ * password is now dead. Bumps the session generation: every token issued before
+ * this moment stops being accepted.
+ */
+export function applyOwnPassword(username, passwordHash) {
+  db.prepare(`
+    UPDATE STAFF
+       SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL,
+           failed_attempts = 0, failed_window_start = NULL, locked_until = NULL,
+           session_generation = session_generation + 1, updated_at = ?
+     WHERE username = ?
+  `).run(passwordHash, nowIso(), username);
+}
+
+/**
+ * Replace an account's password with a one-time temporary password.
+ *
+ * The same function serves a manager reset; there is deliberately no second code
+ * path. The password itself is never passed here - only its hash.
+ */
+export function applyTemporaryPassword(username, passwordHash, expiresAt) {
+  db.prepare(`
+    UPDATE STAFF
+       SET password_hash = ?, must_change_password = 1, temp_password_expires_at = ?,
+           failed_attempts = 0, failed_window_start = NULL, locked_until = NULL,
+           session_generation = session_generation + 1, updated_at = ?
+     WHERE username = ?
+  `).run(passwordHash, expiresAt, nowIso(), username);
+}
+
+/** Clear a lock without changing the password. */
+export function unlockStaffAccount(username) {
+  db.prepare(`
+    UPDATE STAFF
+       SET locked_until = NULL, failed_attempts = 0, failed_window_start = NULL,
+           updated_at = ?
+     WHERE username = ?
+  `).run(nowIso(), username);
 }
 
 /* ---------------------------------------------------------------- roles */

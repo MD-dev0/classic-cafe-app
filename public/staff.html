@@ -266,6 +266,42 @@
         </button>
         <button class="plate" type="button" id="testSoundBtn"></button>
       </div>
+      <!--
+        Change your own password. Every role gets this, including the owner:
+        it is the only write the owner account has. The current password is
+        required, so somebody holding an unlocked phone cannot take the account.
+      -->
+      <div class="profile__group profile__group--stack">
+        <p class="profile__grouplabel" id="passwordLabel"></p>
+        <form class="profile__form" id="passwordForm" autocomplete="off">
+          <label class="profile__field" for="currentPassword">
+            <span id="currentPasswordLabel"></span>
+            <input class="profile__input" type="password" id="currentPassword"
+                   autocomplete="current-password" required>
+          </label>
+          <label class="profile__field" for="newPassword">
+            <span id="newPasswordLabel"></span>
+            <input class="profile__input" type="password" id="newPassword"
+                   autocomplete="new-password" minlength="8" required>
+          </label>
+          <label class="profile__field" for="confirmPassword">
+            <span id="confirmPasswordLabel"></span>
+            <input class="profile__input" type="password" id="confirmPassword"
+                   autocomplete="new-password" minlength="8" required>
+          </label>
+          <p class="profile__msg" id="passwordMsg" hidden></p>
+          <button class="plate plate--brass plate--block" type="submit" id="passwordBtn"></button>
+        </form>
+      </div>
+      <!--
+        Manager-only staff controls. The server refuses every other role and
+        refuses a manager resetting another manager, the owner, or themselves.
+      -->
+      <div class="profile__group profile__group--stack" id="staffAdmin" hidden>
+        <p class="profile__grouplabel" id="staffAdminLabel"></p>
+        <p class="profile__hint" id="staffAdminHint"></p>
+        <ul class="stafflist" id="staffList"></ul>
+      </div>
       <div class="profile__group">
         <button class="plate plate--block plate--quiet" type="button" id="signOutBtn"></button>
       </div>
@@ -279,6 +315,22 @@
   <div class="signout__foot">
     <button class="plate plate--quiet" type="button" id="signoutStay"></button>
     <button class="plate plate--brass" type="button" id="signoutGo"></button>
+  </div>
+</dialog>
+
+<!--
+  The one-time temporary password. It lives in this dialog's text until the
+  dialog is closed; closing clears the text, so reopening cannot show it again.
+  The server stores only its hash and cannot return it a second time.
+-->
+<dialog id="tempDialog" aria-labelledby="tempTitle">
+  <h2 class="temp__title" id="tempTitle"></h2>
+  <p class="temp__note" id="tempNote"></p>
+  <p class="temp__for" id="tempFor"></p>
+  <div class="temp__value" id="tempValue"></div>
+  <div class="temp__foot">
+    <button class="plate" type="button" id="tempCopy"></button>
+    <button class="plate plate--brass" type="button" id="tempClose"></button>
   </div>
 </dialog>
 
