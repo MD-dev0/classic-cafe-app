@@ -8,6 +8,10 @@ export const DB_FILE = join(DATA_DIR, 'orders.db');
 export const db = new DatabaseSync(DB_FILE);
 db.exec('PRAGMA journal_mode = WAL');
 db.exec('PRAGMA foreign_keys = ON');
+/* Wait briefly for a lock instead of failing immediately, so concurrent
+   writers (the server and the add-staff / set-password scripts) do not turn a
+   momentary SQLite lock into a hard failure or a dropped connection. */
+db.exec('PRAGMA busy_timeout = 10000');
 
 /*
  * The three tables from the brief, unchanged:

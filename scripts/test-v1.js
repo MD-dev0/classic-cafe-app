@@ -68,6 +68,7 @@ function assertTempPasswordShape(password, label) {
 
 function database(work) {
   const db = new DatabaseSync(DB_FILE);
+  db.exec('PRAGMA busy_timeout = 10000');
   try {
     return work(db);
   } finally {
@@ -77,6 +78,7 @@ function database(work) {
 
 function readDatabase(work) {
   const db = new DatabaseSync(DB_FILE, { readOnly: true });
+  db.exec('PRAGMA busy_timeout = 10000');
   try {
     return work(db);
   } finally {
@@ -192,19 +194,35 @@ async function api(path, { method = 'GET', body, cookie } = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const res = await fetch(`${base()}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body)
-  });
-  const parsed = await res.json().catch(() => ({}));
-  const setCookie = res.headers.get('set-cookie') ?? '';
-  return {
-    status: res.status,
-    body: parsed,
-    cookie: setCookie ? setCookie.split(';')[0] : '',
-    headers: res.headers
-  };
+  const url = `${base()}${path}`;
+  /*
+   * The suite shares one SQLite file between the server and the child processes
+   * that some tests spawn, so a momentary lock can drop a connection. Retry a
+   * raw fetch failure a few times; an HTTP error response (401, 403, ...) is
+   * returned as-is and is never retried.
+   */
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const parsed = await res.json().catch(() => ({}));
+      const setCookie = res.headers.get('set-cookie') ?? '';
+      return {
+        status: res.status,
+        body: parsed,
+        cookie: setCookie ? setCookie.split(';')[0] : '',
+        headers: res.headers
+      };
+    } catch (err) {
+      lastError = err;
+      await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+    }
+  }
+  throw lastError;
 }
 
 async function signIn(username, password = ACCOUNTS.find((a) => a.username === username).password) {
@@ -758,7 +776,12 @@ test('add-staff creates one account with a one-time temporary password and only 
 });
 
 test('a temporary password forces a change, then stops working', async () => {
-  const first = await login('newbie', newbieTemp);
+  const run = runAddStaff('newbieforce', 'Newbie Force', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const forceTemp = createdTemporaryPassword(run);
+  assert.ok(forceTemp, 'the script printed the temporary password once');
+
+  const first = await login('newbieforce', forceTemp);
   assert.equal(first.status, 200);
   assert.equal(first.body.staff.mustChangePassword, true);
   assert.ok(first.cookie);
@@ -781,7 +804,7 @@ test('a temporary password forces a change, then stops working', async () => {
   const short = await api('/api/auth/change-password', {
     method: 'POST',
     cookie: first.cookie,
-    body: { currentPassword: newbieTemp, newPassword: 'short' }
+    body: { currentPassword: forceTemp, newPassword: 'short' }
   });
   assert.equal(short.status, 400);
   assert.equal(short.body.code, 'PASSWORD_TOO_SHORT', 'the minimum is checked on the server');
@@ -789,7 +812,7 @@ test('a temporary password forces a change, then stops working', async () => {
   const changed = await api('/api/auth/change-password', {
     method: 'POST',
     cookie: first.cookie,
-    body: { currentPassword: newbieTemp, newPassword: NEWBIE_OWN }
+    body: { currentPassword: forceTemp, newPassword: NEWBIE_OWN }
   });
   assert.equal(changed.status, 200, JSON.stringify(changed.body));
   assert.equal(changed.body.staff.mustChangePassword, false);
@@ -798,28 +821,41 @@ test('a temporary password forces a change, then stops working', async () => {
   assert.equal((await api('/api/orders', { cookie: first.cookie })).status, 401, 'the temporary session is dead');
   assert.equal((await api('/api/session', { cookie: first.cookie })).body.staff, null);
 
-  assert.equal((await login('newbie', newbieTemp)).status, 401, 'the temporary password stops working');
-  const fresh = await login('newbie', NEWBIE_OWN);
+  assert.equal((await login('newbieforce', forceTemp)).status, 401, 'the temporary password stops working');
+  const fresh = await login('newbieforce', NEWBIE_OWN);
   assert.equal(fresh.status, 200);
   assert.equal(fresh.body.staff.mustChangePassword, false);
-  cookies.newbie = fresh.cookie;
   assert.equal((await api('/api/orders', { cookie: fresh.cookie })).status, 200);
 
-  const row = staffRow('newbie');
+  const row = staffRow('newbieforce');
   assert.equal(row.must_change_password, 0);
   assert.equal(row.temp_password_expires_at, null);
   assert.equal(row.session_generation, 1, 'the change bumped the session generation');
 
-  const entry = auditRows().find((r) => r.action === 'auth.password_changed' && r.actor === 'newbie');
+  const entry = auditRows().find((r) => r.action === 'auth.password_changed' && r.actor === 'newbieforce');
   assert.ok(entry, 'the change is audited');
-  assert.equal(entry.subject, 'newbie');
-  assert.ok(!JSON.stringify(entry).includes(newbieTemp), 'the audit entry has no temporary password');
+  assert.equal(entry.subject, 'newbieforce');
+  assert.ok(!JSON.stringify(entry).includes(forceTemp), 'the audit entry has no temporary password');
   assert.ok(!JSON.stringify(entry).includes(NEWBIE_OWN), 'the audit entry has no new password');
 });
 
 test('changing a password ends every other session for that account', async () => {
-  const a = await login('newbie', NEWBIE_OWN);
-  const b = await login('newbie', NEWBIE_OWN);
+  const run = runAddStaff('newbiesession', 'Newbie Session', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const sessionTemp = createdTemporaryPassword(run);
+  assert.ok(sessionTemp, 'the script printed the temporary password once');
+
+  const forced = await login('newbiesession', sessionTemp);
+  assert.equal(forced.status, 200);
+  const set = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: forced.cookie,
+    body: { currentPassword: sessionTemp, newPassword: NEWBIE_OWN }
+  });
+  assert.equal(set.status, 200);
+
+  const a = await login('newbiesession', NEWBIE_OWN);
+  const b = await login('newbiesession', NEWBIE_OWN);
   assert.equal(a.status, 200);
   assert.equal(b.status, 200);
   assert.equal((await api('/api/orders', { cookie: b.cookie })).status, 200, 'both sessions work before the change');
@@ -834,7 +870,6 @@ test('changing a password ends every other session for that account', async () =
   assert.equal((await api('/api/orders', { cookie: a.cookie })).status, 401, 'the session that made the change is replaced');
   assert.equal((await api('/api/orders', { cookie: b.cookie })).status, 401, 'the other device is signed out');
   assert.equal((await api('/api/orders', { cookie: changed.cookie })).status, 200, 'the replacement session works');
-  cookies.newbie = changed.cookie;
 });
 
 test('a temporary password expires after 7 days, and a missing expiry fails closed', async () => {
@@ -949,6 +984,75 @@ test('a manager resets only waiter and kitchen accounts, and the response carrie
   assert.ok(!JSON.stringify(resetAudit).includes('scrypt$'), 'the audit entry has no hash');
 });
 
+test('the manager reset-password response carries no hash, no session data, and the password once', async () => {
+  const run = runAddStaff('resonce', 'Reset Once', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  createdTemporaryPassword(run);
+
+  const manager = await login('makeda', ACCOUNTS.find((a) => a.username === 'makeda').password);
+  assert.equal(manager.status, 200);
+
+  const reset = await api('/api/staff/resonce/reset-password', { method: 'POST', cookie: manager.cookie });
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
+
+  const bodyText = JSON.stringify(reset.body);
+
+  // The account is named, and the role is one that may be reset from the board.
+  assert.equal(reset.body.username, 'resonce');
+  assert.equal(reset.body.role, 'waiter');
+  assert.ok(typeof reset.body.name === 'string' && reset.body.name.length > 0, 'the name is present');
+
+  // The one-time temporary password appears exactly once in the response body.
+  const temp = reset.body.temporaryPassword;
+  assert.ok(temp && typeof temp === 'string', 'temporaryPassword is present');
+  assertTempPasswordShape(temp, 'the reset password');
+  let tpCount = 0;
+  for (const value of Object.values(reset.body)) {
+    if (value === temp) tpCount += 1;
+  }
+  assert.equal(tpCount, 1, 'temporaryPassword appears exactly once');
+
+  // No password hash, no hash text, and no session data anywhere in the body.
+  assert.ok(!bodyText.includes('password_hash'), 'no password_hash in the response body');
+  assert.ok(!bodyText.includes('scrypt$'), 'no scrypt$ text in the response body');
+  for (const key of Object.keys(reset.body)) {
+    assert.ok(!/session|token|generation|cookie/i.test(key), `${key} is not session data`);
+  }
+  assert.ok(!/session|cookie/.test(bodyText), 'no session text in the response body');
+
+  // The database stores only the hash; the body never repeats it.
+  const row = staffRow('resonce');
+  assert.match(row.password_hash, /^scrypt\$/, 'the row holds a scrypt hash');
+  assert.ok(!bodyText.includes(row.password_hash), 'the stored hash is not in the response body');
+  assert.ok(!row.password_hash.includes(temp), 'the plaintext temporary password is not stored');
+
+  tempPasswords.push(temp);
+  const expiresAt = Date.parse(reset.body.expiresAt);
+  assert.ok(expiresAt > Date.now() + 6.9 * 24 * 60 * 60 * 1000, 'the reset password expires in seven days');
+});
+
+test('a manager reset clears a live lock, so the temporary password works at once', async () => {
+  const run = runAddStaff('reslock', 'Reset Lock', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const reslockTemp = createdTemporaryPassword(run);
+
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await login('reslock', `reslock-wrong-${i}-a`)).status, 401);
+  }
+  assert.ok(Date.parse(staffRow('reslock').locked_until) > Date.now(), 'the account is locked');
+
+  const manager = await login('makeda', ACCOUNTS.find((a) => a.username === 'makeda').password);
+  assert.equal(manager.status, 200);
+
+  const reset = await api('/api/staff/reslock/reset-password', { method: 'POST', cookie: manager.cookie });
+  assert.equal(reset.status, 200, JSON.stringify(reset.body));
+  const fresh = await login('reslock', reset.body.temporaryPassword);
+  assert.equal(fresh.status, 200, 'the temporary password works straight after the reset');
+  assert.equal(staffRow('reslock').locked_until, null, 'the reset cleared the live lock');
+  assert.equal(staffRow('reslock').failed_attempts, 0);
+  tempPasswords.push(reset.body.temporaryPassword);
+});
+
 test('five failures lock the account, a manager unlock clears it, and the lock expires', async () => {
   const run = runAddStaff('locky', 'Locky Waiter', 'waiter');
   assert.equal(run.status, 0, run.stderr);
@@ -1016,27 +1120,49 @@ test('five failures lock the account, a manager unlock clears it, and the lock e
 });
 
 test('the 15-minute failure window is real, not five failures ever', async () => {
+  const run = runAddStaff('lockywindow', 'Locky Window', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const windowTemp = createdTemporaryPassword(run);
+  assert.equal((await login('lockywindow', windowTemp)).status, 200);
+  const own = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: (await login('lockywindow', windowTemp)).cookie,
+    body: { currentPassword: windowTemp, newPassword: LOCKY_OWN }
+  });
+  assert.equal(own.status, 200);
+
   database((db) => db.prepare(`
     UPDATE STAFF SET failed_attempts = 4, failed_window_start = ?, locked_until = NULL
     WHERE username = ?
-  `).run(new Date(Date.now() - 16 * 60 * 1000).toISOString(), 'locky'));
+  `).run(new Date(Date.now() - 16 * 60 * 1000).toISOString(), 'lockywindow'));
 
-  assert.equal((await login('locky', 'stale-wrong-1a')).status, 401);
-  const row = staffRow('locky');
+  assert.equal((await login('lockywindow', 'stale-wrong-1a')).status, 401);
+  const row = staffRow('lockywindow');
   assert.equal(row.failed_attempts, 1, 'a failure outside the window starts a new count');
   assert.equal(row.locked_until, null, 'the old four do not count towards a lock');
-  assert.equal((await login('locky', LOCKY_OWN)).status, 200);
+  assert.equal((await login('lockywindow', LOCKY_OWN)).status, 200);
 });
 
 test('a lock expires after its fifteen minutes and then the correct password works', async () => {
+  const run = runAddStaff('lockyexpire', 'Locky Expire', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const expireTemp = createdTemporaryPassword(run);
+  assert.equal((await login('lockyexpire', expireTemp)).status, 200);
+  const own = await api('/api/auth/change-password', {
+    method: 'POST',
+    cookie: (await login('lockyexpire', expireTemp)).cookie,
+    body: { currentPassword: expireTemp, newPassword: LOCKY_OWN }
+  });
+  assert.equal(own.status, 200);
+
   for (let i = 0; i < 5; i += 1) {
-    assert.equal((await login('locky', `expire-wrong-${i}`)).status, 401);
+    assert.equal((await login('lockyexpire', `expire-wrong-${i}`)).status, 401);
   }
-  assert.ok(Date.parse(staffRow('locky').locked_until) > Date.now());
+  assert.ok(Date.parse(staffRow('lockyexpire').locked_until) > Date.now());
   database((db) => db.prepare('UPDATE STAFF SET locked_until = ? WHERE username = ?')
-    .run(new Date(Date.now() - 1000).toISOString(), 'locky'));
-  assert.equal((await login('locky', LOCKY_OWN)).status, 200, 'an expired lock no longer refuses the password');
-  assert.equal(staffRow('locky').locked_until, null, 'the expired lock is cleared on the next success');
+    .run(new Date(Date.now() - 1000).toISOString(), 'lockyexpire'));
+  assert.equal((await login('lockyexpire', LOCKY_OWN)).status, 200, 'an expired lock no longer refuses the password');
+  assert.equal(staffRow('lockyexpire').locked_until, null, 'the expired lock is cleared on the next success');
 });
 
 test('a locked temporary password stays refused until a manager unlocks it', async () => {

@@ -4,8 +4,8 @@
  *   node scripts/e2e.js            (defaults to http://localhost:3100)
  *   BASE=http://localhost:3000 node scripts/e2e.js
  *
- * STAFF_PASSWORD must be set; there is no default. The run stops with a message
- * and a non-zero exit if it is not.
+ * E2E_STAFF_USERNAME and E2E_STAFF_PASSWORD must be set; there is no default.
+ * The run stops with a message and a non-zero exit if they are not.
  *
  * Covers the brief end to end: a QR link carrying a table number, the menu, an
  * order, the confirmation payload, staff sign-in, the one-tap status progression,
@@ -18,28 +18,45 @@ import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from '../src/config.js';
 
 const BASE = process.env.BASE ?? 'http://localhost:3100';
-const USER = 'headwaiter';
 
 /*
- * The staff password is read from the environment and there is NO default.
+ * The staff credentials come from environment variables and there is NO default.
  *
- * A fallback would mean a run that silently signs in against the demo venue's
- * published password, and - worse - a run that passes on one machine and fails on
- * another for a reason that has nothing to do with what is being tested. A missing
- * password is a setup mistake, so it stops the run before it touches anything,
- * says what to do, and exits non-zero. The value is never echoed, so this line
- * cannot put a real password into a log or a CI transcript.
+ * A fallback would mean a run that silently signs in as some other venue's
+ * account, and worse, a run that passes on one machine and fails on another for
+ * a reason that has nothing to do with what is being tested. Missing credentials
+ * are a setup mistake, so the run stops before it touches anything and says what
+ * to do. The values are never echoed, so they cannot leak into a log or a CI
+ * transcript.
+ *
+ * Create one throwaway per-person account with scripts/add-staff.js, set its own
+ * password, then set these variables in your own CMD window:
+ *
+ *   set E2E_STAFF_USERNAME=<username>
+ *   set E2E_STAFF_PASSWORD=<password>
+ *   set E2E_STAFF_ROLE=<waiter|kitchen|manager|owner>   (optional, asserted)
+ *
+ *   node scripts/e2e.js
+ *
+ * There is no default password on purpose: a silent fallback would sign in as
+ * the demo venue without saying so.
  */
-const PASS = process.env.STAFF_PASSWORD;
-if (!PASS) {
+const USER = process.env.E2E_STAFF_USERNAME;
+const PASS = process.env.E2E_STAFF_PASSWORD;
+const EXPECTED_ROLE = process.env.E2E_STAFF_ROLE;
+
+const missing = [];
+if (!USER) missing.push('E2E_STAFF_USERNAME');
+if (!PASS) missing.push('E2E_STAFF_PASSWORD');
+if (missing.length) {
   console.error(
-    '\n  STAFF_PASSWORD is not set, so the staff checks cannot run.\n' +
-    '  Set it to the password for the headwaiter account in the STAFF table (use\n' +
-    '  scripts/set-password.js to set one), start the server, and run this again:\n\n' +
-    "    $env:STAFF_PASSWORD = '<the staff password>'; node scripts/e2e.js\n\n" +
-    "  (PowerShell syntax above; in bash: STAFF_PASSWORD='<password>' npm run test:e2e)\n" +
-    '  There is no default password on purpose: a silent fallback would sign in as\n' +
-    '  the demo venue without saying so.\n'
+    '\n  ' + missing.join(', ') + ' is not set, so the staff checks cannot run.\n' +
+    '  Create a throwaway per-person account with scripts/add-staff.js, set its own\n' +
+    '  password, then set these variables in your own CMD window and run again:\n\n' +
+    '    set E2E_STAFF_USERNAME=<username>\n' +
+    '    set E2E_STAFF_PASSWORD=<password>\n' +
+    "    node scripts/e2e.js\n\n" +
+    '  The values are never echoed, so they cannot leak into a log or transcript.\n'
   );
   process.exit(1);
 }
@@ -1509,6 +1526,9 @@ group('6. Staff access');
 
   const session = await call('/api/session');
   check('the session resolves to a staff member', session.json?.staff?.username === USER);
+  if (EXPECTED_ROLE) {
+    check('  ...and the session role is as expected', session.json?.staff?.role === EXPECTED_ROLE);
+  }
 }
 
 /* 7. The board and the one-tap progression. */

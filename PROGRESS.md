@@ -7,7 +7,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 
 ## The five slices
 
-- [ ] **Slice 1 — Access, accounts and server-side roles**
+- [x] **Slice 1 — Access, accounts and server-side roles**
   Per-person accounts with `waiter` / `kitchen` / `manager` / `owner` roles, and
   server checks on every protected route. Owner is read-only.
 
@@ -34,7 +34,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 - [x] 1A — roles, server-side route permissions, append-only audit foundation
 - [x] 1B — accounts in the database
 - [x] 1C — passwords, resets and unlock
-- [ ] 1D — tests and cleanup
+- [x] 1D — tests and cleanup
 
 ## Before go-live
 
