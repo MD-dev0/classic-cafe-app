@@ -194,35 +194,37 @@ async function api(path, { method = 'GET', body, cookie } = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
   if (body !== undefined) headers['content-type'] = 'application/json';
+  /*
+   * Close each connection instead of returning it to the keep-alive pool. Some
+   * tests wait several seconds while a child process creates an account, which
+   * is longer than the server's default five-second idle timeout; reusing the
+   * closed socket then fails before the request is sent. Closing explicitly
+   * avoids that stale-socket failure without retrying a request that may already
+   * have been applied.
+   */
+  headers.connection = 'close';
   const url = `${base()}${path}`;
   /*
-   * The suite shares one SQLite file between the server and the child processes
-   * that some tests spawn, so a momentary lock can drop a connection. Retry a
-   * raw fetch failure a few times; an HTTP error response (401, 403, ...) is
-   * returned as-is and is never retried.
+   * No automatic retry. A fetch can fail after the server has already applied a
+   * POST - a login, password change, password reset or status move - and sending
+   * it again could sign in twice, consume a one-time temporary password, issue a
+   * second reset, or move an order twice. The suite waits for /healthz before it
+   * starts and SQLite waits 10 seconds for a lock, so a network failure is
+   * reported here rather than repeated.
    */
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const res = await fetch(url, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body)
-      });
-      const parsed = await res.json().catch(() => ({}));
-      const setCookie = res.headers.get('set-cookie') ?? '';
-      return {
-        status: res.status,
-        body: parsed,
-        cookie: setCookie ? setCookie.split(';')[0] : '',
-        headers: res.headers
-      };
-    } catch (err) {
-      lastError = err;
-      await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
-    }
-  }
-  throw lastError;
+  const res = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const parsed = await res.json().catch(() => ({}));
+  const setCookie = res.headers.get('set-cookie') ?? '';
+  return {
+    status: res.status,
+    body: parsed,
+    cookie: setCookie ? setCookie.split(';')[0] : '',
+    headers: res.headers
+  };
 }
 
 async function signIn(username, password = ACCOUNTS.find((a) => a.username === username).password) {

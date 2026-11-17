@@ -364,16 +364,58 @@ about an hour, stop and report before continuing.
 - no temporary password or hash appears in `AUDIT_LOG` or the captured server
   output.
 
-### Manual phone check
+### Manual phone check — 1A to 1D only
 
-On a phone, sign in with a newly created account's temporary password and confirm
-you are forced to set a new password before seeing any board data. Then sign in as
-each role: owner cannot reach Orders/Menu/History/Codes, kitchen sees the board
-and stock controls, a waiter sees all active orders and the create-order entry but
-no edit/void or sales, and the manager sees everything. As manager, reset a test
-waiter, read the temporary password once, sign in as that waiter and change it.
-Try five wrong passwords on a test account, confirm the temporary lock message,
-then unlock it as manager.
+Run this against a throwaway `DATA_DIR`, not the café data. There is **no order
+creation yet**: Slice 2 adds it. A new throwaway database therefore shows empty
+lanes, which is expected. On the phone, use the LAN address printed by the
+server, not `localhost`.
+
+1. Create a test account with `scripts/add-staff.js`, open `/staff` on the phone
+   and sign in with the temporary password. The Profile sheet opens by itself.
+   There are no tabs and no board data; only **Change password** and **Sign out**
+   are available. Change the password, confirm the page reloads, and confirm the
+   temporary password no longer works.
+2. Waiter: the tabs are **Orders** and **History**. The header shows the language
+   chooser, **Profile** and the sound button; there is no print link. **Orders**
+   shows the New / Preparing / Ready / Delivered lanes, the place filter when the
+   venue has both tables and rooms, order cards with one forward status button
+   and one back arrow, and **Served today**. There is no Menu tab, no Codes tab,
+   no create-order control, no edit/void control and no sales total. **History**
+   opens the order history. The direct `/print` URL shows the refusal screen.
+3. Kitchen: the tabs are **Orders**, **Menu** and **History**. The header shows
+   the language chooser, **Profile** and the sound button; there is no print
+   link. **Orders** and **History** are the same board and history the waiter
+   sees. **Menu** shows the pause-ordering switch, the dish search and one
+   sold-out switch per dish. The pause switch is visible but the server refuses
+   kitchen changes to venue settings; the sold-out switches work. There is no
+   Codes tab, no create-order control, no receipt and no expense control.
+4. Manager: the tabs are **Orders**, **Menu**, **History** and **Codes**. The
+   header shows the language chooser, **Profile**, the sound button and the print
+   link. **Orders**, **Menu** and **History** are as above, and the manager's
+   pause switch and sold-out switches both work. **Codes** shows the QR sheet and
+   its print button. In **Profile**, **Staff accounts** lists every account,
+   with **Reset** on waiter and kitchen rows and **Unlock** only while that row
+   is locked. There is no create-order control, no receipt, no void/edit control,
+   no owner summary and no expense form yet.
+5. Owner: there are no tabs and no tab bar. The screen is the read-only **Owner
+   summary** placeholder, which says the figures arrive in Slice 5. The header
+   shows the language chooser and **Profile**; there is no sound button and no
+   print link. **Profile** allows the owner to change their own password and sign
+   out, but shows no Staff accounts. The direct `/print` and `/staff/history`
+   URLs show the refusal screen.
+6. Unknown role: sign in with an account whose stored role is not one of the four.
+   There are no tabs and no board. The placeholder says **No access**, and every
+   protected API route refuses the session.
+7. Manager password controls: in **Profile → Staff accounts**, reset a test
+   waiter. Read the temporary password once, close the dialog, and confirm it
+   cannot be shown again. Sign in as that waiter with the temporary password,
+   confirm the forced password change, then sign in with the new password.
+8. Lockout: try five wrong passwords on a test waiter. Confirm the generic lock
+   message, then sign in as manager, open **Profile → Staff accounts**, confirm
+   the **Locked** badge, tap **Unlock** and confirm the waiter can sign in with
+   the unchanged password. A manager cannot reset or unlock another manager or
+   the owner; that recovery is `scripts/set-password.js` on the café PC.
 
 ### Commit
 
