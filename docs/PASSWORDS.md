@@ -44,6 +44,12 @@ copy the real `data\config.json`, `orders.db` or `.session-secret`.
    copy /Y data\menu.json "C:\Users\user\AppData\Local\Temp\opencode\classic-cafe-data\menu.json"
    ```
 
+   The copy is optional: `menu.json` ships with the application, and both the
+   server and `scripts/e2e.js` fall back to the repository's `data\menu.json`
+   when the test folder has none. Copy it anyway when the test is about menu
+   edits, so the test folder is self-contained and the repository file is never
+   touched.
+
 4. CMD window: Scripts — test folder.
 
    ```cmd

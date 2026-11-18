@@ -12,10 +12,10 @@
  * and the guards around it (unknown table, sold-out item, empty order, and the
  * staff endpoints refusing an unauthenticated caller).
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { DATA_DIR } from '../src/config.js';
+import { DATA_DIR, dataFile } from '../src/config.js';
 
 const BASE = process.env.BASE ?? 'http://localhost:3100';
 
@@ -57,6 +57,27 @@ if (missing.length) {
     '    set E2E_STAFF_PASSWORD=<password>\n' +
     "    node scripts/e2e.js\n\n" +
     '  The values are never echoed, so they cannot leak into a log or transcript.\n'
+  );
+  process.exit(1);
+}
+
+/*
+ * The menu file, resolved exactly as the server resolves it: DATA_DIR/menu.json
+ * when it exists, otherwise the shipped data/menu.json. A throwaway folder that
+ * holds only config.json is a supported setup - menu.json is shipped with the
+ * application and is not venue-writable state - so the run must not die with a
+ * stack trace because it looked in one place only.
+ */
+const MENU_PATH = dataFile('menu.json');
+if (!existsSync(MENU_PATH)) {
+  console.error(
+    '\n  No menu.json was found, so the menu checks cannot run.\n\n' +
+    `  Looked in ${join(DATA_DIR, 'menu.json')} and in the shipped\n` +
+    '  data/menu.json - the same two places the server reads. Neither file is\n' +
+    '  there.\n\n' +
+    '  Copy the shipped menu into the data folder, or run from a complete\n' +
+    '  checkout:\n\n' +
+    '    copy /Y data\\menu.json "%DATA_DIR%\\menu.json"\n'
   );
   process.exit(1);
 }
@@ -208,7 +229,7 @@ group('2. Branding and menu come from data');
    * is asserting that the test author's memory of the menu is still correct
    * rather than that the code works.
    */
-  const data = JSON.parse(readFileSync(join(DATA_DIR, 'menu.json'), 'utf8'));
+  const data = JSON.parse(readFileSync(MENU_PATH, 'utf8'));
   const expectedItems = data.items.length;
   const expectedSections = data.categories.length;
   const langs = data.categories.flatMap((c) => Object.keys(c.name));
