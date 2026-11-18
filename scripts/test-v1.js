@@ -777,6 +777,71 @@ test('add-staff creates one account with a one-time temporary password and only 
   assert.equal(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'), configText, 'config.json is unchanged');
 });
 
+test('preview-setup creates four disposable accounts and never touches another folder', () => {
+  const preview = (args, env) => spawnSync(
+    process.execPath,
+    ['scripts/preview-setup.js', ...args],
+    { cwd: ROOT, env: cleanEnv(env), encoding: 'utf8' }
+  );
+
+  const unset = preview([], {});
+  assert.notEqual(unset.status, 0, 'refuses when DATA_DIR is not set');
+  assert.match(`${unset.stdout}${unset.stderr}`, /DATA_DIR is not set/);
+
+  const foreign = preview([], { DATA_DIR });
+  assert.notEqual(foreign.status, 0, 'refuses a folder that holds other accounts');
+  assert.match(`${foreign.stdout}${foreign.stderr}`, /did not create/);
+  assert.equal(staffRow('preview-manager'), undefined, 'no preview account reached the test database');
+
+  const previewDir = join(TEMP_ROOT, 'preview');
+  const created = preview([], { DATA_DIR: previewDir });
+  assert.equal(created.status, 0, created.stderr);
+  const firstRun = [...created.stdout.matchAll(/^\s{4}(preview-[a-z]+)\s{2,}(\S+)\s{2,}\(created,/gm)];
+  assert.equal(firstRun.length, 4, 'four accounts were created');
+  const passwords = firstRun.map((match) => match[2]);
+  assert.equal(new Set(passwords).size, 4, 'each account has its own temporary password');
+  for (const password of passwords) {
+    assertTempPasswordShape(password, 'a preview password');
+    tempPasswords.push(password);
+  }
+
+  const db = new DatabaseSync(join(previewDir, 'orders.db'), { readOnly: true });
+  try {
+    const staff = db.prepare('SELECT username, role, password_hash, must_change_password FROM STAFF ORDER BY username').all();
+    assert.equal(staff.length, 4);
+    assert.deepEqual(staff.map((row) => row.role).sort(), ['kitchen', 'manager', 'owner', 'waiter']);
+    for (const row of staff) {
+      assert.equal(row.must_change_password, 1, `${row.username} must choose a password`);
+      assert.match(row.password_hash, /^scrypt\$/);
+      const password = passwords[firstRun.findIndex((match) => match[1] === row.username)];
+      assert.ok(!row.password_hash.includes(password), 'the plaintext password is not stored');
+    }
+    const previewAudit = JSON.stringify(db.prepare('SELECT * FROM AUDIT_LOG ORDER BY id').all());
+    for (const password of passwords) {
+      assert.ok(!previewAudit.includes(password), 'no preview password is in the audit log');
+    }
+    assert.ok(!previewAudit.includes('scrypt$'), 'the preview audit log holds no hash');
+
+    const again = preview([], { DATA_DIR: previewDir });
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal([...again.stdout.matchAll(/\((?:created|reset),/g)].length, 0, 'a rerun leaves the accounts alone');
+
+    const reset = preview(['--reset'], { DATA_DIR: previewDir });
+    assert.equal(reset.status, 0, reset.stderr);
+    const resetRun = [...reset.stdout.matchAll(/^\s{4}(preview-[a-z]+)\s{2,}(\S+)\s{2,}\(reset,/gm)];
+    assert.equal(resetRun.length, 4, '--reset issues four new passwords');
+    assert.equal(new Set(resetRun.map((match) => match[2])).size, 4);
+    for (const match of resetRun) {
+      assertTempPasswordShape(match[2], 'a reset preview password');
+      tempPasswords.push(match[2]);
+    }
+    const generations = db.prepare('SELECT session_generation FROM STAFF').all();
+    assert.ok(generations.every((row) => row.session_generation > 0), 'old sessions are ended');
+  } finally {
+    db.close();
+  }
+});
+
 test('a temporary password forces a change, then stops working', async () => {
   const run = runAddStaff('newbieforce', 'Newbie Force', 'waiter');
   assert.equal(run.status, 0, run.stderr);

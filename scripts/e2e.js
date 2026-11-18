@@ -38,11 +38,22 @@ const BASE = process.env.BASE ?? 'http://localhost:3100';
  *
  *   node scripts/e2e.js
  *
+ * For a just-created preview folder, the account still has a temporary password
+ * that must be changed at first sign-in. Set both passwords instead:
+ *
+ *   set E2E_STAFF_TEMP_PASSWORD=<the temporary password>
+ *   set E2E_STAFF_PASSWORD=<the new password to choose, 8+ characters>
+ *
+ * The run signs in with the temporary one, replaces it through the API, and
+ * continues with the new one. scripts/preview-setup.js prints both the account
+ * name and its temporary password.
+ *
  * There is no default password on purpose: a silent fallback would sign in as
  * the demo venue without saying so.
  */
 const USER = process.env.E2E_STAFF_USERNAME;
 const PASS = process.env.E2E_STAFF_PASSWORD;
+const TEMP_PASS = process.env.E2E_STAFF_TEMP_PASSWORD;
 const EXPECTED_ROLE = process.env.E2E_STAFF_ROLE;
 
 const missing = [];
@@ -1574,9 +1585,32 @@ group('6. Staff access');
   check('an unknown user is refused', ghost.status === 401, `got ${ghost.status}`);
   check('  ...with the same message, so accounts cannot be probed', ghost.json?.error === wrong.json?.error);
 
-  const good = await call('/api/auth/login', { method: 'POST', body: { username: USER, password: PASS } });
+  const loginPassword = TEMP_PASS || PASS;
+  const good = await call('/api/auth/login', { method: 'POST', body: { username: USER, password: loginPassword } });
   check('the right password is accepted', good.status === 200, `got ${good.status}`);
   check('  ...and a session cookie is set', cookie.startsWith('gara_session='), cookie.slice(0, 24));
+
+  if (TEMP_PASS) {
+    check('  ...and the account asks for a new password first',
+      good.json?.staff?.mustChangePassword === true);
+    const changed = await call('/api/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword: TEMP_PASS, newPassword: PASS }
+    });
+    check('the temporary password is replaced with the run password',
+      changed.status === 200, `got ${changed.status}`);
+    check('  ...and the forced change is over',
+      changed.json?.staff?.mustChangePassword === false);
+  } else if (good.status === 200 && good.json?.staff?.mustChangePassword) {
+    console.error(
+      '\n  This account still has a temporary password, so every board route will\n' +
+      '  be refused until it is changed. Set both variables and run again:\n\n' +
+      '    set E2E_STAFF_TEMP_PASSWORD=<the temporary password>\n' +
+      '    set E2E_STAFF_PASSWORD=<the new password to choose>\n\n' +
+      '  The run then replaces it through the API and continues.\n'
+    );
+    process.exit(1);
+  }
 
   const session = await call('/api/session');
   check('the session resolves to a staff member', session.json?.staff?.username === USER);

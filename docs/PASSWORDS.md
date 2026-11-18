@@ -81,6 +81,55 @@ The server creates `orders.db` and `.session-secret` in that folder on first
 use. Those two files are test data and must never be copied back over the café's
 files.
 
+## One-step preview folder
+
+`scripts/preview-setup.js` builds a throwaway folder in one command, without
+touching `data\`:
+
+- it copies `data\config.example.json` to `config.json` and `data\menu.json` to
+  `menu.json`;
+- it creates four fake accounts: `preview-waiter`, `preview-kitchen`,
+  `preview-manager` and `preview-owner`;
+- it prints one temporary password per account, once.
+
+It refuses to run unless `DATA_DIR` is set to a folder outside the checkout, and
+it refuses a folder that already holds accounts it did not create.
+
+1. CMD window: Scripts — preview folder.
+
+   ```cmd
+   set DATA_DIR=C:\Users\user\AppData\Local\Temp\opencode\classic-cafe-preview
+   node scripts/preview-setup.js
+   ```
+
+2. Read the four temporary passwords once. They expire after 7 days and stop
+   working when each person chooses their own password.
+
+3. Start the server with the same `DATA_DIR` (steps 5–7 above), then sign in at
+   `http://localhost:3125/staff`.
+
+4. To run the suite against a fresh preview, pass the manager's temporary
+   password and the password the suite should choose.
+
+   ```cmd
+   set BASE=http://localhost:3125
+   set E2E_STAFF_USERNAME=preview-manager
+   set E2E_STAFF_TEMP_PASSWORD=<the manager's temporary password>
+   set E2E_STAFF_PASSWORD=<a new password, 8 characters or more>
+   set E2E_STAFF_ROLE=manager
+   node scripts/e2e.js
+   ```
+
+   The suite replaces the temporary password through the API, then runs as
+   manager. Afterwards that account has `E2E_STAFF_PASSWORD`.
+
+5. Running `node scripts/preview-setup.js` again leaves the accounts alone. Add
+   `--reset` to issue four fresh temporary passwords and sign out every device
+   using the old ones.
+
+The preview folder is fake data only. Never copy it over `data\`, and never point
+`DATA_DIR` at the café's folder.
+
 ## 1. Create a new person's account
 
 1. CMD window: Scripts — café PC or test folder. Go to the repository.
