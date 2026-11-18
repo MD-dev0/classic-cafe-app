@@ -44,6 +44,16 @@ The owner checklist before the café uses this app. Every line must be true.
 - [ ] Create real per-person accounts with `scripts/add-staff.js`.
 - [ ] Remove the demo hint from the login screen (1B removed it; confirm it is gone).
 - [ ] Confirm `service.customerOrdering` is `false`.
+- [ ] Confirm the app is not reachable from the internet or the café network while
+      it has demo or showcase accounts, or while `service.customerOrdering` is on.
+- [ ] Confirm staff devices use the private staff Wi-Fi, never the customer Wi-Fi
+      (passwords cross plain HTTP on the local network).
+- [ ] Confirm any free or foreign server holds fake data only, until the owner
+      decides otherwise.
+- [ ] Confirm the app stays portable: every server and venue setting comes from
+      environment variables or config (`PORT`, `HOST`, `DATA_DIR`), with no code
+      that only works on one host. The café start script sets `HOST=0.0.0.0`
+      explicitly.
 - [ ] Confirm the restore test has passed.
 - [ ] Disable demo mode and reset features on the café install (reset-demo requires DEMO_MODE=1 and --yes, no reset HTTP endpoint; off by default).
 

@@ -95,6 +95,22 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     changed, by name (for example `git add src/api.js PROGRESS.md`). Never use
     `git add -A` or `git add .`; untracked files at the repo root must not be
     swept into a commit.
+23. **Never expose demo data or live customer ordering.** The app must never be
+    reachable from the internet or from the café network if it has demo or
+    showcase accounts, or while `service.customerOrdering` is on. Either
+    condition blocks exposure.
+24. **Staff devices use the private staff Wi-Fi, never the customer Wi-Fi.** On
+    the café PC, staff phones and the PC connect over the private staff network,
+    because passwords cross plain HTTP on the local network. There is no HTTPS
+    in V1.
+25. **A free or foreign server holds fake data only.** Until the owner decides
+    otherwise, a free host, a shared host, or any server outside the café may
+    hold only fake data: no real staff accounts, no real orders, no real
+    expenses.
+26. **Stay portable.** Every server and venue setting comes from environment
+    variables or config (`PORT`, `HOST`, `DATA_DIR`, and the venue config), never
+    from code that only works on one host. With no `HOST`, the server listens on
+    `127.0.0.1` only; the café start script sets `HOST=0.0.0.0` explicitly.
 
 ## 3. V1 scope — nothing more
 
