@@ -19,7 +19,7 @@ import { createServer } from 'node:net';
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -44,7 +44,7 @@ function cleanEnv(extra = {}) {
   const env = { ...process.env };
   for (const key of [
     'DATA_DIR', 'DEMO_MODE', 'PUBLIC_BASE_URL', 'QR_BASE_URL',
-    'BACKUP_ROOT', 'TRUST_PROXY'
+    'BACKUP_ROOT', 'TRUST_PROXY', 'HOST'
   ]) {
     delete env[key];
   }
@@ -60,6 +60,29 @@ function freePort() {
       server.close(() => resolve(port));
     });
   });
+}
+
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const net of list ?? []) {
+      if (net.family === 'IPv4' && !net.internal) out.push(net.address);
+    }
+  }
+  return out;
+}
+
+async function canReach(host, port) {
+  const address = host.includes(':') ? `[${host}]` : host;
+  try {
+    const res = await fetch(`http://${address}:${port}/healthz`, {
+      signal: AbortSignal.timeout(2000)
+    });
+    await res.arrayBuffer();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function readExample() {
@@ -98,16 +121,20 @@ async function stopServer(child) {
   ]);
 }
 
-/** Start the real server from `cwd`, with the same command a person uses. */
-async function startServer({ cwd = ROOT, env = {}, dataDir } = {}) {
+/** Start the real server from `cwd`, with the same command a person uses.
+ *  `host: null` deliberately leaves HOST unset to test the default bind. */
+async function startServer({ cwd = ROOT, env = {}, dataDir, host = '127.0.0.1' } = {}) {
   const port = await freePort();
   /* Every test gets its own DATA_DIR. A test must never write to the live
      orders.db beside the repository. */
   const isolatedData = dataDir ?? mkdtempSync(join(TEMP_ROOT, 'server-data-'));
   let output = '';
+  const childEnv = cleanEnv({ PORT: String(port), DATA_DIR: isolatedData, ...env });
+  if (host === null) delete childEnv.HOST;
+  else if (childEnv.HOST === undefined) childEnv.HOST = host;
   const child = spawn(process.execPath, ['server.js'], {
     cwd,
-    env: cleanEnv({ HOST: '127.0.0.1', PORT: String(port), DATA_DIR: isolatedData, ...env }),
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe']
   });
   child.stdout.on('data', (chunk) => { output += chunk; });
@@ -345,6 +372,24 @@ test('a fresh clone starts with one command and opens the menu', async () => {
     } finally {
       freshDb.close();
     }
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('without HOST the server listens on 127.0.0.1 only', async () => {
+  const server = await startServer({ host: null, env: { DEMO_MODE: '1' } });
+  try {
+    assert.equal(await canReach('127.0.0.1', server.port), true, 'the loopback address answers');
+    assert.equal(await canReach('::1', server.port), false, 'the IPv6 loopback does not answer');
+    for (const address of lanAddresses()) {
+      assert.equal(
+        await canReach(address, server.port),
+        false,
+        `the default bind does not answer on LAN address ${address}`
+      );
+    }
+    assert.match(server.output(), /Listening on 127\.0\.0\.1 only/);
   } finally {
     await stopServer(server.child);
   }

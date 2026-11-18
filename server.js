@@ -286,10 +286,18 @@ function onListen() {
   if (announced) return;
   announced = true;
   const port = server.address().port;
-  if (process.env.HOST) console.log(`  Listening on ${process.env.HOST}`);
+  const bindHost = process.env.HOST || '127.0.0.1';
+  const localOnly = ['127.0.0.1', '::1', 'localhost'].includes(bindHost);
+  if (process.env.HOST) {
+    console.log(`  Listening on ${bindHost}${localOnly ? ' (this computer only)' : ''}`);
+  } else {
+    console.log('  Listening on 127.0.0.1 only (set HOST=0.0.0.0 to allow phones)');
+  }
   console.log(`  Guest    http://localhost:${port}/?t=T7`);
-  for (const ip of localAddresses()) {
-    console.log(`           http://${ip}:${port}/?t=T7   <- open this on a phone`);
+  if (!localOnly) {
+    for (const ip of localAddresses()) {
+      console.log(`           http://${ip}:${port}/?t=T7   <- open this on a phone`);
+    }
   }
   console.log(`  Staff    http://localhost:${port}/staff`);
   console.log(`  QR sheet http://localhost:${port}/print   (staff sign-in)`);
@@ -325,16 +333,16 @@ function onPortBusy(port) {
 }
 
 /*
- * On most machines `localhost` resolves to ::1 before 127.0.0.1. An IPv4-only
- * bind then leaves the URL we just printed hanging instead of refusing it, which
- * looks like a broken server. So try the IPv6 wildcard first — it accepts IPv4
- * too — and fall back to IPv4 only when there is no usable IPv6.
+ * Fail closed on the network. With no HOST the server listens on the IPv4
+ * loopback address only, so it is reachable from this computer and nowhere else.
+ * The café PC's start script sets HOST=0.0.0.0 explicitly when staff phones on
+ * the private network need to reach it. Never default to every interface.
  *
  * A busy port is a different problem: that moves to the next port, not the next
  * address, so the two cases are kept apart deliberately.
  */
 function listen(port, hostIndex = 0) {
-  const hosts = process.env.HOST ? [process.env.HOST] : ['::', '0.0.0.0'];
+  const hosts = process.env.HOST ? [process.env.HOST] : ['127.0.0.1'];
 
   server.once('error', (err) => {
     if (err.code === 'EADDRINUSE') return onPortBusy(port);

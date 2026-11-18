@@ -10,9 +10,12 @@ There are two CMD windows:
 - **Scripts window** — a second window at the repository root, used for
   `scripts/add-staff.js` and `scripts/set-password.js`.
 
-The browser steps use `http://localhost:3125/staff` on the café PC. On a phone,
-replace `localhost` with the LAN address the server prints when it starts, for
-example `http://192.168.1.20:3125/staff`.
+The browser steps use `http://localhost:3125/staff` on the café PC. With no
+`HOST` set, the server accepts connections from this computer only. Phones can
+reach it only when the server was started with `HOST=0.0.0.0`; the café PC's
+start script sets that. Then replace `localhost` with the LAN address the server
+prints, for example `http://192.168.1.20:3125/staff`. Staff phones use the
+private staff Wi-Fi, never the customer Wi-Fi.
 
 On the **real café PC**, do not set `DATA_DIR`. The scripts use the live
 `data\config.json`, `data\orders.db` and `data\.session-secret`.
@@ -53,10 +56,13 @@ copy the real `data\config.json`, `orders.db` or `.session-secret`.
    set DATA_DIR=C:\Users\user\AppData\Local\Temp\opencode\classic-cafe-data
    ```
 
-6. CMD window: Server — test folder.
+6. CMD window: Server — test folder. A phone on the same private network can
+   reach the test server only when `HOST` is set; without it, only this PC can
+   connect. Never use the customer Wi-Fi.
 
    ```cmd
    set PORT=3125
+   set HOST=0.0.0.0
    ```
 
 7. CMD window: Server — test folder.

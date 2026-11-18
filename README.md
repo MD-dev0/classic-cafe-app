@@ -79,7 +79,7 @@ without a code. Turn it off in `data/config.json` before a real service.
 | Variable | Default | What it does |
 |---|---|---|
 | `PORT` | `3000` | HTTP port; the server tries the next ports if it is busy |
-| `HOST` | all interfaces | Bind address |
+| `HOST` | `127.0.0.1` | Bind address. The default accepts connections from this computer only; set `0.0.0.0` to allow phones on the private network |
 | `DATA_DIR` | `./data` | Where `config.json`, `orders.db` and `.session-secret` live. Relative values resolve from the repository root. `menu.json` falls back to the shipped copy when the volume does not contain one |
 | `PUBLIC_BASE_URL` | `config.qr.baseUrl` | The public address stamped into QR codes and the print sheet, e.g. `https://order.example.com`. This is the variable a tunnel or host sets. It wins over `QR_BASE_URL` |
 | `QR_BASE_URL` | `config.qr.baseUrl` | Backwards-compatible alias for `PUBLIC_BASE_URL` |
