@@ -1328,8 +1328,21 @@ group('5. One-page menu contract');
     (await call('/staff/history/')).status === 200);
   check('  ...which is the same shell the board is, so it inherits the sign-in',
     histPage.text.includes('id="login"') && histPage.text.includes('id="loginForm"'));
+  /*
+   * Behaviour, not source layout. An earlier version matched "if (staff)" and
+   * "enter()" within 200 characters of each other, so a comment inserted between
+   * them failed the check while the page was still correct. What matters is the
+   * served document carries no order rows and the API refuses an anonymous
+   * caller outright.
+   */
+  const anonHistoryPage = await call('/staff/history', { anonymous: true });
+  const anonHistoryApi = await call('/api/history', { anonymous: true });
+  const anonRows = (anonHistoryPage.text.match(/<tr class="hist__row"/g) ?? []).length;
   check('  ...and it asks for a session before it shows anything',
-    /api\/session/.test(histJs) && /if \(staff\)[\s\S]{0,200}enter\(\)/.test(histJs));
+    anonHistoryPage.status === 200 && anonRows === 0 &&
+      anonHistoryPage.text.includes('id="login"') &&
+      anonHistoryApi.status === 401,
+    `page ${anonHistoryPage.status}, ${anonRows} order row(s), api ${anonHistoryApi.status}`);
 
   check('  ...while the history page marks itself as current',
     /id="historyLink"[^>]*aria-current="page"|aria-current="page"[^>]*id="historyLink"/.test(
@@ -1350,11 +1363,31 @@ group('5. One-page menu contract');
 
   /* One control system: shared height, padding, type, hover, focus and current. */
   const navRules = (staffCss.match(/\.navlink[^{]*\{[^}]*\}/g) ?? []).join('\n');
-  /* Counted in the served markup, not the stylesheet: the class has to be applied
-     to every control, which is the whole claim. */
-  const navUses = (staffPage.text.match(/class="navlink/g) ?? []).length +
-    (histPage.text.match(/class="navlink/g) ?? []).length;
-  check('every header control on both pages shares one class', navUses === 6, `${navUses} uses`);
+  /*
+   * Every control in the header nav has to be a .navlink, and the controls we
+   * depend on have to be there. This used to be a count (=== 6), which went stale
+   * the day the sound button joined the header; a count says nothing about which
+   * control is wrong. Language buttons live in their own .langbar and are not
+   * nav links, so that block is removed before the controls are read.
+   */
+  const headerControls = (html) => {
+    const nav = html.match(/<nav class="shead__actions"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    const withoutLangbar = nav.replace(/<div class="langbar[\s\S]*?<\/div>/, '');
+    return [...withoutLangbar.matchAll(/<(?:a|button)\b[^>]*>/g)].map((m) => m[0]);
+  };
+  const staffControls = headerControls(staffPage.text);
+  const histControls = headerControls(histPage.text);
+  const allControls = [...staffControls, ...histControls];
+  const notNavlink = allControls.filter((tag) => !/\bclass="[^"]*\bnavlink\b/.test(tag));
+  const wantedIds = ['profileBtn', 'sheadSound', 'printLink', 'boardLink', 'historyLink', 'logoutBtn'];
+  const missingControls = wantedIds.filter(
+    (id) => !allControls.some((tag) => new RegExp(`\\bid="${id}"`).test(tag))
+  );
+  check('every header control on both pages shares one class',
+    staffControls.length > 0 && histControls.length > 0 && notNavlink.length === 0 && missingControls.length === 0,
+    missingControls.length ? `missing: ${missingControls.join(', ')}` :
+      notNavlink.length ? `not on .navlink: ${notNavlink.length}` :
+        `${allControls.length} controls, one class`);
   check('  ...and no header control is left on the old link class',
     !/class="shead__(link|out)"/.test(staffPage.text + histPage.text));
   check('  ...with one height and one padding rather than three of each',
