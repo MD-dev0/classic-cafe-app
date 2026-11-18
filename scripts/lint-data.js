@@ -11,10 +11,10 @@
 import { readFileSync, readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DATA_DIR, PUBLIC_DIR, ROOT } from '../src/config.js';
+import { DATA_DIR, PUBLIC_DIR, ROOT, dataFile } from '../src/config.js';
 
 const config = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
-const menu = JSON.parse(readFileSync(join(DATA_DIR, 'menu.json'), 'utf8'));
+const menu = JSON.parse(readFileSync(dataFile('menu.json'), 'utf8'));
 const langs = (config.copy?.languages ?? []).map((l) => l.code);
 const nameLangs = config.copy?.itemNameLanguages ?? langs;
 const descLangs = config.copy?.itemDescriptionLanguages ?? langs;
@@ -1048,13 +1048,17 @@ if (served === 0) problems.push('no served files were found to scan');
  * missing file is a warning, not a failure: the site falls through to the
  * device's own fonts and stays correct. A stray font that is NOT on the list,
  * or a missing licence once fonts have been installed, is a failure.
+ *
+ * The directory is beside public/, in the application itself: server.js serves
+ * fonts/ from ROOT. DATA_DIR can point at a mounted volume somewhere else, so
+ * looking next to it would report a missing fonts/ directory on a healthy app.
  */
 const ALLOWED_FONTS = new Set([
   'archivo-latin-variable.woff2',
   'karla-latin-variable.woff2',
   'karla-latin-variable-italic.woff2'
 ]);
-const FONTS_DIR = join(DATA_DIR, '..', 'fonts');
+const FONTS_DIR = join(ROOT, 'fonts');
 
 let fontFiles = [];
 try {

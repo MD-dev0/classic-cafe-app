@@ -777,6 +777,16 @@ test('add-staff creates one account with a one-time temporary password and only 
   assert.equal(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'), configText, 'config.json is unchanged');
 });
 
+test('lint-data reads the app files when DATA_DIR points outside the checkout', () => {
+  const external = join(TEMP_ROOT, 'external-lint-data');
+  const run = spawnSync(process.execPath, ['scripts/lint-data.js'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: external }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+});
+
 test('preview-setup creates four disposable accounts and never touches another folder', () => {
   const preview = (args, env) => spawnSync(
     process.execPath,
