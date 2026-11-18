@@ -850,6 +850,100 @@
         "af": "Sagalee eega",
         "so": "Sawirka dhawaaqso"
       },
+      "_boardActionNote": "The forward button on a board card. Each status has its own verb, so a waiter reads what the tap will do rather than 'advance'.",
+      "confirmStart": {
+        "en": "Confirm and start",
+        "am": "ይረዳውን እና ጀመር",
+        "af": "Mirkaneessi fi jalqabi",
+        "so": "Xaqiiji oo bilow"
+      },
+      "markReady": {
+        "en": "Mark ready",
+        "am": "ተዘጋጅቷል ቁልፍ",
+        "af": "Qophii godhi",
+        "so": "Diyaar u dhig"
+      },
+      "markDelivered": {
+        "en": "Mark delivered",
+        "am": "ተልኳል ቁልፍ",
+        "af": "Ergame godhi",
+        "so": "Gaarsiin u dhig"
+      },
+      "_reliabilityNote": "The boot retry overlay and the offline bar. {time} is the clock time of the last successful refresh, substituted by the board.",
+      "wakingUp": {
+        "en": "Waking up…",
+        "am": "ቀላሉ ይጠብቃል…",
+        "af": "Deebi'aa jira…",
+        "so": "Waa soo noqonayaa…"
+      },
+      "retry": {
+        "en": "Retry",
+        "am": "እንደገና ሞክር",
+        "af": "Irra deebi'i",
+        "so": "Dib u isku day"
+      },
+      "offline": {
+        "en": "Offline. Last updated {time}",
+        "am": "አገናኝ. {time} የቀድሞ ተዝርዛል",
+        "af": "Interneetii hin jiru. Yeroo dhumaa {time}",
+        "so": "Offline. Markii ugu dambeysay {time}"
+      },
+      "pauseExplanation": {
+        "en": "Guests cannot send orders while this is on.",
+        "am": "ይህ የሚያስችሉበት ጊዜ ዋናዎች ትዕዛዝ አይወጣም።",
+        "af": "Yeroo kun banameera ta'e keessatti dalabyi hin ergamu.",
+        "so": "Inta tani shidan tahay, macaamiishu dalab ma diri karaan."
+      },
+      "_historyFiltersNote": "The history page's status filter and the day-summary line. Delivered is the stored event the page lists; the label stays the one this venue uses for the fourth status.",
+      "historyFilterStatus": {
+        "en": "Status",
+        "am": "ሁኔታ",
+        "af": "Haala",
+        "so": "Xaalad"
+      },
+      "historyFilterAll": {
+        "en": "All",
+        "am": "ሁሉም",
+        "af": "Hundaa",
+        "so": "Dhammaan"
+      },
+      "historyFilterDelivered": {
+        "en": "Delivered",
+        "am": "ተልኳል",
+        "af": "Argame",
+        "so": "La geeyay"
+      },
+      "summaryDelivered": {
+        "en": "Orders delivered",
+        "am": "የተልኳሉ ትዕዛዞች",
+        "af": "Ajajoota ergaman",
+        "so": "Dalabyo la geeyay"
+      },
+      "summaryAverage": {
+        "en": "Average time",
+        "am": "የቀላሉ ጊዜ",
+        "af": "Yeroo giddu galeessaa",
+        "so": "Celceliska waqtiga"
+      },
+      "_soundBannerNote": "The one-time banner that asks for a tap before the browser allows the new-order chime. Sound is off until that tap.",
+      "enableSound": {
+        "en": "Enable",
+        "am": "ፍጠር",
+        "af": "Dandeessisi",
+        "so": "Daar"
+      },
+      "tapToEnableSound": {
+        "en": "Tap to enable sound",
+        "am": "ድምፅ ለመፈጠሩ ጠየቅ",
+        "af": "Sagalee dandeessisuuf tuqi",
+        "so": "Taabo si aad u daarto codka"
+      },
+      "resetConfirm": {
+        "en": "Reset this person's password? Their current password stops working and every session is signed out.",
+        "am": "የዚህ ሰው የይለፍ ቃል ይቀየር? የአሁኑ የይለፍ ቃል መስራት ያቆማል፤ ሁሉም ክፍለ ጊዜዎች ይዘጋሉ።",
+        "af": "Jecha darbii nama kanaa haaromsuu? Jechi darbii ammaa hojii dhaaba, seenaa hundaa ni cufama.",
+        "so": "Ma dib u dejisaa furaha qofkan? Furahii hadda wuu shaqayn waayaa, kulanka oo dhan waa la xirayaa."
+      },
       "changePassword": "Change password",
       "currentPassword": "Current password",
       "newPassword": "New password",
@@ -875,11 +969,23 @@
       "locked": "Locked",
       "mustChangePassword": "Must change password",
       "noStaff": "No staff accounts.",
+      "signOutTitle": {
+        "en": "Sign out?",
+        "am": "ውጣን?",
+        "af": "Ba'uu?",
+        "so": "Ma ka baxaysaa?"
+      },
       "signOutConfirm": {
-        "en": "Sign out? You won't get new-order alerts on this device.",
-        "am": "ውጣን? በዚያ ስልክ አዲስ ትዕዛዝ ድምፆች አይገኙም።",
-        "af": "Ba'i? Koodiin bilbil dalabya cusub sagalaa hin jiru?",
-        "so": "Ka bax? Dalabyo cusub oo agar waa la heli karin."
+        "en": "You won't get new-order alerts on this device.",
+        "am": "በዚህ መሣሪያ ላይ አዲስ የትዕዛዝ ማሳወቂያ አይደርስም።",
+        "af": "Bilbilaa dalabaa haaraa kana irratti hin argitu.",
+        "so": "Ogeysiis dalab cusub aaladdan kuma heli doontid."
+      },
+      "signOutStay": {
+        "en": "Stay signed in",
+        "am": "በመለያዎ ይቆዩ",
+        "af": "Seenaa keessa turi",
+        "so": "Sii gal"
       }
     },
     "_languagePolicy": "Which languages the menu data must cover. This is wider than what the switcher offers: Oromo and Somali copy is written and kept, but a language is not shown to guests until its entry in copy.languages has no visible:false. Widen itemNameLanguages when you widen the menu, and lint-data.js will start requiring the extra names."

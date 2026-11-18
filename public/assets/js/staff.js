@@ -323,6 +323,7 @@ function paintProfile() {
   $('chimeSwLabel').textContent = i18n.t('staff.chime');
   $('testSoundBtn').textContent = i18n.t('staff.testSound');
   $('signOutBtn').textContent = i18n.t('staff.signOut');
+  paintSignOutDialog();
 
   $('passwordLabel').textContent = copyText('staff.changePassword', 'Change password');
   $('currentPasswordLabel').textContent = copyText('staff.currentPassword', 'Current password');
@@ -336,6 +337,23 @@ function paintProfile() {
     'Reset a waiter or kitchen password, or unlock a locked account. A temporary password is shown once.'
   );
   $('staffAdmin').hidden = state.staff?.role !== 'manager' || state.forcedPassword;
+}
+
+/*
+ * The sign-out confirmation. It used to open with no text at all: the markup
+ * had three empty elements and nothing ever painted them, so the only copy key
+ * on file (staff.signOutConfirm) was never read. Every line is set here with an
+ * English fallback, so a config.json that predates the keys can never leave an
+ * empty heading or an unnamed button in front of someone trying to leave.
+ */
+function paintSignOutDialog() {
+  $('signoutTitle').textContent = copyText('staff.signOutTitle', 'Sign out?');
+  $('signoutText').textContent = copyText(
+    'staff.signOutConfirm',
+    "You won't get new-order alerts on this device."
+  );
+  $('signoutStay').textContent = copyText('staff.signOutStay', 'Stay signed in');
+  $('signoutGo').textContent = copyText('staff.signOut', 'Sign out');
 }
 
 function paintTabs() {
@@ -1494,8 +1512,18 @@ function openTempDialog(name, temporaryPassword, expiresAt) {
   $('tempCopy').textContent = copyText('staff.copy', 'Copy');
   $('tempClose').textContent = copyText('staff.close', 'Close');
   const dialog = $('tempDialog');
-  if (typeof dialog.showModal === 'function') dialog.showModal();
-  else dialog.hidden = false;
+  if (typeof dialog.showModal === 'function') {
+    dialog.showModal();
+    /*
+     * Close is focused, not Copy. The dialog's first control used to take focus,
+     * so a stray Enter or Space that dismissed the reset confirmation could
+     * activate Copy and leave the button reading "Copied" before anyone had
+     * asked to copy anything.
+     */
+    $('tempClose').focus();
+  } else {
+    dialog.hidden = false;
+  }
 }
 
 function closeTempDialog() {
@@ -1504,6 +1532,7 @@ function closeTempDialog() {
   else dialog.hidden = true;
   /* Closing is final: the password is not kept anywhere to be shown again. */
   $('tempValue').textContent = '';
+  $('tempCopy').textContent = copyText('staff.copy', 'Copy');
 }
 
 async function copyTempPassword() {
@@ -1674,7 +1703,10 @@ function wire() {
 
   $('tempCopy').addEventListener('click', copyTempPassword);
   $('tempClose').addEventListener('click', closeTempDialog);
-  $('tempDialog').addEventListener('close', () => { $('tempValue').textContent = ''; });
+  $('tempDialog').addEventListener('close', () => {
+    $('tempValue').textContent = '';
+    $('tempCopy').textContent = copyText('staff.copy', 'Copy');
+  });
   $('tempDialog').addEventListener('click', (e) => {
     if (e.target === $('tempDialog')) closeTempDialog();
   });

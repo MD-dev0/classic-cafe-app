@@ -11,7 +11,7 @@
 import { readFileSync, readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DATA_DIR, PUBLIC_DIR } from '../src/config.js';
+import { DATA_DIR, PUBLIC_DIR, ROOT } from '../src/config.js';
 
 const config = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
 const menu = JSON.parse(readFileSync(join(DATA_DIR, 'menu.json'), 'utf8'));
@@ -81,6 +81,76 @@ const requireLangsOptional = (node, where, wanted) => {
 
 walk(config.copy, 'copy');
 walk(config.brand, 'brand');
+
+/* ------------------------------------------------ copy the page scripts read */
+/*
+ * A key the served JavaScript asks for must exist in the committed example.
+ * The venue's own config.json can lag behind the code, and the staff page has
+ * English fallbacks for its newest strings, but the example is the template a
+ * new install starts from: a key missing there ships a blank label to every
+ * venue that copies it. That is exactly how the sign-out dialog arrived with a
+ * heading and two buttons and no words in any of them.
+ */
+const PAGE_SCRIPTS = [
+  'assets/js/staff.js',
+  'assets/js/guest.js',
+  'assets/js/history.js',
+  'assets/js/print.js'
+];
+const withoutJsComments = (src) =>
+  src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const copyAt = (tree, key) =>
+  key.split('.').reduce((node, part) => (node == null ? undefined : node[part]), tree);
+
+const usedCopyKeys = new Map();
+for (const rel of PAGE_SCRIPTS) {
+  let src;
+  try {
+    src = withoutJsComments(readFileSync(join(PUBLIC_DIR, rel), 'utf8'));
+  } catch {
+    problems.push(`no page script  ${rel} - cannot check the copy keys it reads`);
+    continue;
+  }
+  for (const match of src.matchAll(/(['"`])((?:staff|guest)\.[A-Za-z0-9_.]+)\1/g)) {
+    const key = match[2];
+    if (!usedCopyKeys.has(key)) usedCopyKeys.set(key, new Set());
+    usedCopyKeys.get(key).add(rel);
+  }
+}
+
+/*
+ * These are built as `staff.${status}` in the board and history renderers, so
+ * the literal scan above cannot see them. The four values are the database
+ * statuses the pages can draw.
+ */
+for (const status of ['new', 'preparing', 'ready', 'delivered']) {
+  const key = `staff.${status}`;
+  if (!usedCopyKeys.has(key)) usedCopyKeys.set(key, new Set());
+  usedCopyKeys.get(key).add('order status');
+}
+
+const exampleConfig = JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
+const exampleCopy = exampleConfig.copy ?? {};
+const exampleLangs = (exampleCopy.languages ?? []).map((l) => l.code);
+
+for (const [key, files] of [...usedCopyKeys].sort(([a], [b]) => a.localeCompare(b))) {
+  const value = copyAt(exampleCopy, key);
+  const where = [...files].join(', ');
+  if (value === undefined) {
+    problems.push(`missing copy key ${key} - read by ${where}, absent from data/config.example.json`);
+  } else if (typeof value === 'string') {
+    if (!value.trim()) problems.push(`empty copy key   ${key} - read by ${where}`);
+  } else if (value && typeof value === 'object') {
+    const absent = exampleLangs.filter(
+      (code) => typeof value[code] !== 'string' || !value[code].trim()
+    );
+    if (absent.length) {
+      problems.push(`missing copy lang ${key} - read by ${where}, no ${absent.join(', ')}`);
+    }
+  } else {
+    problems.push(`bad copy value  ${key} - read by ${where}, expected a string or a language map`);
+  }
+}
 
 /*
  * Section names follow the same policy as dish names: required in the languages

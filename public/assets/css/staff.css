@@ -1732,6 +1732,19 @@ dialog::backdrop {
   background: color-mix(in srgb, var(--ink) 25%, transparent);
 }
 
+.signout__title {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.signout__text {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+
 .signout__foot { display: flex; gap: 10px; margin-top: 24px; }
 .signout__foot .plate { flex: 1; }
 

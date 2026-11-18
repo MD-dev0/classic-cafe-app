@@ -310,8 +310,9 @@
 </div>
 
 <!-- ============================== sign out confirm ============================== -->
-<dialog id="signoutDialog">
-  <p id="signoutText"></p>
+<dialog id="signoutDialog" aria-labelledby="signoutTitle" aria-describedby="signoutText">
+  <h2 class="signout__title" id="signoutTitle"></h2>
+  <p class="signout__text" id="signoutText"></p>
   <div class="signout__foot">
     <button class="plate plate--quiet" type="button" id="signoutStay"></button>
     <button class="plate plate--brass" type="button" id="signoutGo"></button>
