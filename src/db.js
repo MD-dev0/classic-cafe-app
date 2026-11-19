@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS CATEGORY_I18N (
 CREATE TABLE IF NOT EXISTS ORDERS (
   id             TEXT PRIMARY KEY,
   table_or_room  TEXT    NOT NULL,
+  order_type     TEXT    NOT NULL DEFAULT 'table',
+  created_by     TEXT,
+  created_by_name TEXT,
   status         TEXT    NOT NULL DEFAULT 'new',
   created_at     TEXT    NOT NULL,
   updated_at     TEXT    NOT NULL,
@@ -153,6 +156,7 @@ CREATE TABLE IF NOT EXISTS AUDIT_LOG (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_at ON AUDIT_LOG(at);
+CREATE INDEX IF NOT EXISTS idx_audit_subject_action ON AUDIT_LOG(subject, action);
 
 CREATE TRIGGER IF NOT EXISTS audit_log_no_update
 BEFORE UPDATE ON AUDIT_LOG
@@ -343,6 +347,45 @@ if (!columnsOf('MENU_ITEMS').has('featured')) {
 if (!columnsOf('ORDERS').has('delivered_at')) {
   db.exec('ALTER TABLE ORDERS ADD COLUMN delivered_at TEXT');
   console.log('  migrated ORDERS: added delivered_at');
+}
+
+/*
+ * Slice 2: how an order was placed, and which member of staff placed it.
+ *
+ * order_type is `table`, `room` or `takeaway`. Staff may create only table and
+ * takeaway orders; `room` stays for legacy guest orders and hotel mode (V4).
+ * Existing rows are backfilled from the configured locations, because an older
+ * order has no type of its own and the venue's room list is the only record of
+ * which place was a room. Everything else is a table.
+ *
+ * created_by and created_by_name are snapshots, not foreign keys: the order keeps
+ * the name of the person who took it even if that account is later removed.
+ * Guest orders keep both NULL and therefore have no receipt.
+ */
+if (!columnsOf('ORDERS').has('order_type')) {
+  db.exec("ALTER TABLE ORDERS ADD COLUMN order_type TEXT NOT NULL DEFAULT 'table'");
+  const roomIds = new Set(
+    (config()?.locations?.rooms ?? []).map((room) => String(room.id).trim().toLowerCase())
+  );
+  const update = db.prepare('UPDATE ORDERS SET order_type = ? WHERE id = ?');
+  let rooms = 0;
+  for (const row of db.prepare('SELECT id, table_or_room FROM ORDERS').all()) {
+    if (roomIds.has(String(row.table_or_room).trim().toLowerCase())) {
+      update.run('room', row.id);
+      rooms += 1;
+    }
+  }
+  console.log(`  migrated ORDERS: added order_type, ${rooms} room order(s) marked`);
+}
+
+if (!columnsOf('ORDERS').has('created_by')) {
+  db.exec('ALTER TABLE ORDERS ADD COLUMN created_by TEXT');
+  console.log('  migrated ORDERS: added created_by');
+}
+
+if (!columnsOf('ORDERS').has('created_by_name')) {
+  db.exec('ALTER TABLE ORDERS ADD COLUMN created_by_name TEXT');
+  console.log('  migrated ORDERS: added created_by_name');
 }
 
 /*
@@ -694,6 +737,9 @@ function orderWithLines(o) {
   return {
     id: o.id,
     table_or_room: o.table_or_room,
+    order_type: o.order_type ?? 'table',
+    created_by: o.created_by ?? null,
+    created_by_name: o.created_by_name ?? null,
     status: o.status,
     created_at: o.created_at,
     updated_at: o.updated_at,
@@ -870,6 +916,18 @@ export function checkpointWAL() {
     }
   }
   return { mode: 'none', busy: 1 };
+}
+
+/**
+ * One order plus its lines, by id.
+ *
+ * The receipt needs exactly one order and must not read the whole board to find
+ * it. Returns null for an unknown id so the caller can answer 404 without
+ * turning "no such order" into an empty receipt.
+ */
+export function readOrder(id) {
+  const row = db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(String(id ?? ''));
+  return row ? orderWithLines(row) : null;
 }
 
 /**

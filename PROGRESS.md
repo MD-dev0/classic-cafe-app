@@ -36,6 +36,17 @@ done the manual phone check. Update this file and commit at the end of every sli
 - [x] 1C — passwords, resets and unlock
 - [x] 1D — tests and cleanup
 
+## Slice 2 progress
+
+- [x] 2A — data, server, audit and tests (no UI)
+- [ ] 2B — composer, printable receipt, board and history
+- [ ] 2C — docs, live e2e and owner checklist
+
+2A adds staff table/takeaway order creation stamped with the signed-in account,
+server-side pricing and stock refusal, receipt read, and the transactional
+receipt.printed / receipt.reprinted audit. Guest ordering gains only an
+`order_type` value and stays unaudited and receiptless. No `public/` file changed.
+
 ## Before go-live
 
 The owner checklist before the café uses this app. Every line must be true.
@@ -81,4 +92,5 @@ The owner checklist before the café uses this app. Every line must be true.
   own password; every change/reset/unlock is audited with no secrets. add-staff
   and set-password.js store only hashes and never print secrets.
 - Slice 1 marked done on 2026-11-19: `npm.cmd test` passed, the preview e2e
-  passed, and the owner finished the manual hand checks. Slice 2 has not started.
+  passed, and the owner finished the manual hand checks. Slice 2 started the same
+  day; 2A is committed and Slice 2 stays unticked until its phone check passes.

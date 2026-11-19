@@ -1,5 +1,5 @@
 import {
-  readMenu, db, nextOrderId, nowIso, readOrders, readHistory, STATUSES, readSettings, writeSettings,
+  readMenu, db, nextOrderId, nowIso, readOrders, readOrder, readHistory, STATUSES, readSettings, writeSettings,
   setSoldOut, readStock, audit
 } from './db.js';
 import { config, qrBaseUrl, demoMode } from './config.js';
@@ -92,6 +92,46 @@ function resolveLocation(raw) {
     ...(config().locations?.rooms ?? []).map((r) => ({ ...r, kind: 'room' }))
   ];
   return all.find((l) => String(l.id).toLowerCase() === wanted) ?? null;
+}
+
+/** A staff order's place is a configured table; rooms are legacy/hotel only. */
+function resolveTable(raw) {
+  const location = resolveLocation(raw);
+  return location?.kind === 'table' ? location : null;
+}
+
+/** The human place on a receipt: "Table 4", "Takeaway", or a legacy room. */
+function placeLabel(order) {
+  const type = order.order_type ?? 'table';
+  if (type === 'takeaway') return 'Takeaway';
+  const group = type === 'room' ? config().locations?.rooms : config().locations?.tables;
+  const place = (group ?? []).find(
+    (entry) => String(entry.id).toLowerCase() === String(order.table_or_room).toLowerCase()
+  );
+  return String(place?.label ?? order.table_or_room ?? '');
+}
+
+/** What a receipt needs, and nothing else: no status, note or guest fields. */
+function receiptView(order) {
+  const c = config();
+  return {
+    id: order.id,
+    type: order.order_type ?? 'table',
+    place: placeLabel(order),
+    created_at: order.created_at,
+    items: order.items.map((line) => ({
+      menu_item_id: line.menu_item_id,
+      quantity: line.quantity,
+      name: line.name,
+      price: line.price,
+      line_total: line.line_total
+    })),
+    total: order.total,
+    currency: c.currency ?? null,
+    brand: c.brand?.name ?? null,
+    created_by: order.created_by ?? null,
+    created_by_name: order.created_by_name ?? null
+  };
 }
 
 /* ------------------------------------------------------------- handlers */
@@ -218,7 +258,7 @@ const routes = [
       const wait = estimateWait(open, cleaned.reduce((n, c2) => n + c2.quantity, 0));
 
       const insertOrder = db.prepare(
-        'INSERT INTO ORDERS (id, table_or_room, status, created_at, updated_at, note, guest_language, wait_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO ORDERS (id, table_or_room, order_type, status, created_at, updated_at, note, guest_language, wait_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
       const insertLine = db.prepare(
         'INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity, unit_price) VALUES (?, ?, ?, ?)'
@@ -226,7 +266,7 @@ const routes = [
 
       db.exec('BEGIN');
       try {
-        insertOrder.run(id, location.id, 'new', stamp, stamp, note, lang, wait);
+        insertOrder.run(id, location.id, location.kind, 'new', stamp, stamp, note, lang, wait);
         for (const line of cleaned) {
           insertLine.run(id, line.menu_item_id, line.quantity, line.unit_price);
         }
@@ -245,6 +285,147 @@ const routes = [
   },
 
   {
+    /*
+     * Staff order entry. The signed-in person is the creator; the body cannot
+     * name them, price a line or choose the total. Table and takeaway only:
+     * `room` belongs to legacy guest orders and hotel mode (V4).
+     *
+     * The number, the order, its lines and the order.created audit entry are one
+     * synchronous BEGIN IMMEDIATE transaction, so two staff sending at the same
+     * time get two different numbers and neither can leave half an order behind.
+     */
+    method: 'POST',
+    path: /^\/api\/staff\/orders$/,
+    staffOnly: true,
+    roles: ['waiter', 'manager'],
+    handle: async (req, res, ctx) => {
+      const body = await readBody(req);
+      const input = body && typeof body === 'object' ? body : {};
+      const c = config();
+      const type = String(input.type ?? '').trim().toLowerCase();
+      if (type !== 'table' && type !== 'takeaway') {
+        return json(res, 400, { error: 'type must be table or takeaway', code: 'BAD_TYPE' });
+      }
+
+      let location = null;
+      if (type === 'table') {
+        location = resolveTable(input.location);
+        if (!location) {
+          return json(res, 400, { error: 'unknown table', code: 'BAD_LOCATION' });
+        }
+      } else if (input.location != null && String(input.location).trim() !== '') {
+        return json(res, 400, { error: 'a takeaway order has no table', code: 'BAD_LOCATION' });
+      }
+
+      const rawLines = Array.isArray(input.items) ? input.items : [];
+      if (!rawLines.length) {
+        return json(res, 400, { error: 'empty order', code: 'EMPTY' });
+      }
+
+      const getItem = db.prepare(
+        'SELECT id, name, price, available, retired, sold_out FROM MENU_ITEMS WHERE id = ?'
+      );
+      const lines = [];
+      for (const line of rawLines) {
+        const itemId = Number(line?.id);
+        const quantity = Number(line?.quantity);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
+          return json(res, 400, { error: 'quantity must be between 1 and 50', code: 'BAD_QUANTITY' });
+        }
+        if (!Number.isInteger(itemId)) {
+          return json(res, 400, { error: 'unknown dish', code: 'UNKNOWN_ITEM' });
+        }
+        const item = getItem.get(itemId);
+        if (!item) {
+          return json(res, 400, { error: 'unknown dish', code: 'UNKNOWN_ITEM', menu_item_id: itemId });
+        }
+        if (item.retired || !item.available) {
+          return json(res, 409, {
+            error: `${item.name} is not available`,
+            code: 'UNAVAILABLE',
+            menu_item_id: itemId
+          });
+        }
+        if (item.sold_out) {
+          return json(res, 409, {
+            error: `${item.name} is finished today`,
+            code: 'SOLD_OUT',
+            menu_item_id: itemId
+          });
+        }
+        const existing = lines.find((entry) => entry.menu_item_id === itemId);
+        if (existing) {
+          existing.quantity += quantity;
+          if (existing.quantity > 50) {
+            return json(res, 400, { error: 'quantity must be between 1 and 50', code: 'BAD_QUANTITY' });
+          }
+        } else {
+          lines.push({ menu_item_id: itemId, quantity, unit_price: item.price });
+        }
+      }
+
+      const configuredLimit = Number(c.service?.noteCharacterLimit);
+      const limit = Number.isFinite(configuredLimit) ? configuredLimit : 180;
+      const note = String(input.note ?? '').trim();
+      if (note.length > limit) {
+        return json(res, 400, {
+          error: `the kitchen note is longer than ${limit} characters`,
+          code: 'NOTE_TOO_LONG'
+        });
+      }
+
+      const prefix = String(c.service?.ticketPrefix ?? '').trim();
+      if (!prefix) {
+        return json(res, 500, {
+          error: 'service.ticketPrefix is not configured',
+          code: 'NO_TICKET_PREFIX'
+        });
+      }
+
+      const place = type === 'takeaway' ? '' : location.id;
+      const placeForAudit = type === 'takeaway' ? 'Takeaway' : String(location.label ?? location.id);
+      const itemCount = lines.reduce((n, line) => n + line.quantity, 0);
+      const total = lines.reduce((n, line) => n + line.unit_price * line.quantity, 0);
+      const insertOrder = db.prepare(`
+        INSERT INTO ORDERS
+          (id, table_or_room, order_type, status, created_at, updated_at, note,
+           guest_language, wait_minutes, created_by, created_by_name)
+        VALUES (?, ?, ?, 'new', ?, ?, ?, '', 0, ?, ?)
+      `);
+      const insertLine = db.prepare(
+        'INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity, unit_price) VALUES (?, ?, ?, ?)'
+      );
+
+      let id;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        id = nextOrderId(prefix);
+        const stamp = nowIso();
+        insertOrder.run(
+          id, place, type, stamp, stamp, note, ctx.staff.username, ctx.staff.name
+        );
+        for (const line of lines) {
+          insertLine.run(id, line.menu_item_id, line.quantity, line.unit_price);
+        }
+        audit({
+          actor: ctx.staff.username,
+          actorName: ctx.staff.name,
+          role: ctx.staff.role,
+          action: 'order.created',
+          subject: id,
+          after: { type, place: placeForAudit, item_count: itemCount, total }
+        });
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+
+      json(res, 201, { order: readOrder(id) });
+    }
+  },
+
+  {
     method: 'GET',
     path: /^\/api\/orders$/,
     staffOnly: true,
@@ -252,6 +433,90 @@ const routes = [
     handle: (req, res, ctx) => {
       const since = ctx.url.searchParams.get('since');
       json(res, 200, { orders: readOrders({ since: since || null }) });
+    }
+  },
+
+  {
+    /*
+     * The receipt read. Waiter and manager only; kitchen and owner get 403
+     * before this runs. An order with no created_by is a guest or legacy order
+     * and has no receipt. Opening a receipt writes nothing.
+     */
+    method: 'GET',
+    path: /^\/api\/orders\/([^/]+)$/,
+    staffOnly: true,
+    roles: ['waiter', 'manager'],
+    handle: (req, res, ctx) => {
+      const order = readOrder(decodeURIComponent(ctx.match[1]));
+      if (!order) return json(res, 404, { error: 'no such order', code: 'NOT_FOUND' });
+      if (!order.created_by) {
+        return json(res, 409, {
+          error: 'this order has no receipt',
+          code: 'RECEIPT_NOT_AVAILABLE'
+        });
+      }
+      json(res, 200, { order: receiptView(order) });
+    }
+  },
+
+  {
+    /*
+     * Record a print. The count and the audit insert share one BEGIN IMMEDIATE
+     * transaction, so two simultaneous first taps cannot both be "first": one
+     * writes receipt.printed / 1, the other receipt.reprinted / 2.
+     *
+     * Opening a receipt does not count; a cancelled print dialog does, because
+     * the tap is what this records. Printing from the browser menu is not seen.
+     */
+    method: 'POST',
+    path: /^\/api\/orders\/([^/]+)\/print$/,
+    staffOnly: true,
+    roles: ['waiter', 'manager'],
+    handle: (req, res, ctx) => {
+      const id = decodeURIComponent(ctx.match[1]);
+      let failure = null;
+      let result = null;
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const order = readOrder(id);
+        if (!order) {
+          failure = { status: 404, body: { error: 'no such order', code: 'NOT_FOUND' } };
+        } else if (!order.created_by) {
+          failure = {
+            status: 409,
+            body: { error: 'this order has no receipt', code: 'RECEIPT_NOT_AVAILABLE' }
+          };
+        } else {
+          const prior = db
+            .prepare(`
+              SELECT COUNT(*) AS n
+                FROM AUDIT_LOG
+               WHERE subject = ? AND action IN ('receipt.printed', 'receipt.reprinted')
+            `)
+            .get(id).n;
+          const printNumber = prior + 1;
+          audit({
+            actor: ctx.staff.username,
+            actorName: ctx.staff.name,
+            role: ctx.staff.role,
+            action: prior === 0 ? 'receipt.printed' : 'receipt.reprinted',
+            subject: id,
+            after: { print_number: printNumber }
+          });
+          const at = db
+            .prepare('SELECT at FROM AUDIT_LOG WHERE id = last_insert_rowid()')
+            .get().at;
+          result = { reprint: prior > 0, print_number: printNumber, at };
+        }
+        db.exec(failure ? 'ROLLBACK' : 'COMMIT');
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+        throw err;
+      }
+
+      if (failure) return json(res, failure.status, failure.body);
+      json(res, 200, result);
     }
   },
 
@@ -323,7 +588,7 @@ const routes = [
     method: 'GET',
     path: /^\/api\/menu\/stock$/,
     staffOnly: true,
-    roles: ['kitchen', 'manager'],
+    roles: ['waiter', 'kitchen', 'manager'],
     handle: (req, res) => {
       /*
        * The guest menu with both availability flags spelled out, for the board's
@@ -805,7 +1070,7 @@ const routes = [
 ];
 
 function hydrate(id) {
-  return readOrders({ since: '' }).find((o) => o.id === id) ?? null;
+  return readOrder(id);
 }
 
 /*

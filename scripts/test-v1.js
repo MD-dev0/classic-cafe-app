@@ -46,7 +46,16 @@ let server = null;
 let port = 0;
 let serverOutput = '';
 let tableId = '';
+let tableLabel = '';
+let secondTableId = '';
+let roomId = '';
 let itemId = '';
+let otherItemId = '';
+let itemPrice = 0;
+let noteLimit = 180;
+let currencyCode = '';
+let brandNameEn = '';
+let staffTableOrderId = '';
 let configText = '';
 const cookies = {};
 
@@ -253,6 +262,17 @@ async function createGuestOrder() {
   return result.body.order.id;
 }
 
+async function createStaffOrder(cookie, {
+  type = 'table',
+  location = tableId,
+  items = [{ id: itemId, quantity: 1 }],
+  note = ''
+} = {}) {
+  const body = { type, items, note };
+  if (type === 'table') body.location = location;
+  return api('/api/staff/orders', { method: 'POST', cookie, body });
+}
+
 before(async () => {
   mkdirSync(DATA_DIR, { recursive: true });
   const example = JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
@@ -281,9 +301,17 @@ before(async () => {
   const item = menu.body.items.find((entry) => entry.available !== false);
   assert.ok(item, 'the seeded menu has an orderable dish');
   itemId = item.id;
+  itemPrice = item.price;
+  otherItemId = menu.body.items.find((entry) => entry.available !== false && entry.id !== itemId)?.id ?? itemId;
 
   const config = await api('/api/config');
   tableId = config.body.locations.tables[0].id;
+  tableLabel = config.body.locations.tables[0].label;
+  secondTableId = config.body.locations.tables[1]?.id ?? tableId;
+  roomId = config.body.locations.rooms?.[0]?.id ?? '';
+  noteLimit = config.body.service.noteCharacterLimit;
+  currencyCode = config.body.currency.code;
+  brandNameEn = config.body.brand.name.en;
   assert.ok(tableId, 'the test config has a table');
 });
 
@@ -380,7 +408,11 @@ test('waiter sees the board and history but cannot change availability or settin
   assert.equal((await api('/api/orders', { cookie })).status, 200);
   assert.equal((await api('/api/history', { cookie })).status, 200);
   assert.equal((await api('/api/settings', { cookie })).status, 200, 'the pause bar needs the switches');
-  assertDenied(await api('/api/menu/stock', { cookie }), 'waiter reading the stock panel');
+  assert.equal(
+    (await api('/api/menu/stock', { cookie })).status,
+    200,
+    'the composer needs the stock list, so a waiter may read it'
+  );
   assertDenied(
     await api(`/api/menu/items/${itemId}/sold-out`, { method: 'POST', body: { soldOut: true }, cookie }),
     'waiter setting a dish sold out'
@@ -1352,6 +1384,485 @@ test('demo mode and reset-demo are off unless DEMO_MODE=1, and no reset endpoint
   assert.match(`${reset.stdout}${reset.stderr}`, /DEMO_MODE=1/);
   const after = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
   assert.equal(after, before, 'no order was deleted');
+});
+
+/* ------------------------------------------- 2A: staff orders and receipts */
+
+test('staff order and receipt routes refuse anonymous, kitchen, owner and unknown roles', async () => {
+  const seed = await createStaffOrder(cookies.winta);
+  assert.equal(seed.status, 201, JSON.stringify(seed.body));
+  const orderId = seed.body.order.id;
+
+  const hash = staffRow('winta').password_hash;
+  const at = new Date().toISOString();
+  database((db) => db.prepare(`
+    INSERT OR IGNORE INTO STAFF (username, name, role, password_hash, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run('nobody', 'Nobody Unknown', 'barista', hash, at, at));
+  await signIn('nobody', ACCOUNTS.find((a) => a.username === 'winta').password);
+
+  const validBody = { type: 'table', location: tableId, items: [{ id: itemId, quantity: 1 }] };
+  const anonymous = [
+    ['creating an order', () => api('/api/staff/orders', { method: 'POST', body: validBody })],
+    ['reading a receipt', () => api(`/api/orders/${orderId}`)],
+    ['printing a receipt', () => api(`/api/orders/${orderId}/print`, { method: 'POST' })]
+  ];
+  for (const [label, call] of anonymous) {
+    const result = await call();
+    assert.equal(result.status, 401, `${label} is 401 without a session`);
+    assert.equal(result.body.code, 'UNAUTHENTICATED', `${label} carries UNAUTHENTICATED`);
+  }
+
+  const ordersBefore = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  const printsBefore = auditRows().filter(
+    (row) => row.subject === orderId && /^receipt\./.test(row.action)
+  ).length;
+
+  for (const [label, cookie] of [
+    ['kitchen', cookies.kebede],
+    ['owner', cookies.omar],
+    ['unknown role', cookies.nobody]
+  ]) {
+    assertDenied(
+      await api('/api/staff/orders', { method: 'POST', body: validBody, cookie }),
+      `${label} creating an order`
+    );
+    assertDenied(await api(`/api/orders/${orderId}`, { cookie }), `${label} reading a receipt`);
+    assertDenied(
+      await api(`/api/orders/${orderId}/print`, { method: 'POST', cookie }),
+      `${label} printing a receipt`
+    );
+  }
+
+  assert.equal(
+    readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n),
+    ordersBefore,
+    'a refused creation writes no order'
+  );
+  assert.equal(
+    auditRows().filter((row) => row.subject === orderId && /^receipt\./.test(row.action)).length,
+    printsBefore,
+    'a refused print writes no receipt row'
+  );
+});
+
+test('a waiter creates a table order stamped with their account and a server total', async () => {
+  const result = await createStaffOrder(cookies.winta, {
+    items: [{ id: itemId, quantity: 2 }],
+    note: 'no onions'
+  });
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const order = result.body.order;
+  staffTableOrderId = order.id;
+
+  assert.equal(order.order_type, 'table');
+  assert.equal(order.table_or_room, tableId);
+  assert.equal(order.status, 'new');
+  assert.equal(order.created_by, 'winta');
+  assert.equal(order.created_by_name, 'Winta Waiter');
+  assert.equal(order.total, itemPrice * 2, 'the server computes the total');
+  assert.equal(order.wait_minutes, 0, 'a staff order quotes no guest wait');
+  assert.equal(order.guest_language, '', 'a staff order has no guest language');
+  assert.equal(order.note, 'no onions');
+
+  const row = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(order.id));
+  assert.equal(row.order_type, 'table');
+  assert.equal(row.created_by, 'winta');
+  assert.equal(row.created_by_name, 'Winta Waiter');
+  assert.equal(row.wait_minutes, 0);
+  assert.equal(row.guest_language, '');
+
+  const lines = readDatabase((db) => db.prepare('SELECT * FROM ORDER_ITEMS WHERE order_id = ?').all(order.id));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].menu_item_id, itemId);
+  assert.equal(lines[0].quantity, 2);
+  assert.equal(lines[0].unit_price, itemPrice, 'the menu price is copied onto the line');
+
+  const entry = auditRows().find((r) => r.action === 'order.created' && r.subject === order.id);
+  assert.ok(entry, 'staff order creation is audited');
+  assert.equal(entry.actor, 'winta');
+  assert.equal(entry.actor_name, 'Winta Waiter');
+  assert.equal(entry.role, 'waiter');
+  const after = JSON.parse(entry.after_json);
+  assert.equal(after.type, 'table');
+  assert.equal(after.place, tableLabel);
+  assert.equal(after.item_count, 2);
+  assert.equal(after.total, itemPrice * 2);
+});
+
+test('a waiter creates a takeaway with no table and no customer fields', async () => {
+  const result = await api('/api/staff/orders', {
+    method: 'POST',
+    cookie: cookies.winta,
+    body: {
+      type: 'takeaway',
+      items: [{ id: itemId, quantity: 1 }],
+      note: '',
+      customer_name: 'Fake Customer Name',
+      phone: '+251999999999',
+      email: 'fake@example.test',
+      address: 'Fake Street 1'
+    }
+  });
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const order = result.body.order;
+  assert.equal(order.order_type, 'takeaway');
+  assert.equal(order.table_or_room, '', 'a takeaway has no table');
+  assert.equal(order.created_by, 'winta');
+
+  const bodyText = JSON.stringify(result.body);
+  for (const customer of ['Fake Customer Name', '+251999999999', 'fake@example.test', 'Fake Street 1']) {
+    assert.ok(!bodyText.includes(customer), `the order carries no ${customer}`);
+  }
+
+  const row = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(order.id));
+  assert.equal(row.table_or_room, '');
+  assert.equal(row.order_type, 'takeaway');
+  assert.equal(row.created_by, 'winta');
+});
+
+test('client-sent price, total, creator, wait and language are ignored', async () => {
+  const result = await api('/api/staff/orders', {
+    method: 'POST',
+    cookie: cookies.winta,
+    body: {
+      type: 'table',
+      location: tableId,
+      items: [{ id: itemId, quantity: 1, unit_price: 1, price: 1, line_total: 1 }],
+      total: 1,
+      created_by: 'mallory',
+      created_by_name: 'Mallory Fake',
+      wait_minutes: 1,
+      guest_language: 'am'
+    }
+  });
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const order = result.body.order;
+  assert.equal(order.total, itemPrice, 'the stored menu price wins');
+  assert.equal(order.created_by, 'winta', 'the session names the creator');
+  assert.equal(order.created_by_name, 'Winta Waiter');
+  assert.equal(order.wait_minutes, 0);
+  assert.equal(order.guest_language, '');
+
+  const line = readDatabase((db) => db.prepare('SELECT * FROM ORDER_ITEMS WHERE order_id = ?').get(order.id));
+  assert.equal(line.unit_price, itemPrice);
+});
+
+test('an unknown, retired or unavailable dish is refused, and a finished dish is SOLD_OUT', async () => {
+  const count = () => readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  const before = count();
+
+  const unknown = await createStaffOrder(cookies.winta, { items: [{ id: 999999, quantity: 1 }] });
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.body.code, 'UNKNOWN_ITEM');
+
+  try {
+    database((db) => db.prepare('UPDATE MENU_ITEMS SET retired = 1 WHERE id = ?').run(otherItemId));
+    const retired = await createStaffOrder(cookies.winta, { items: [{ id: otherItemId, quantity: 1 }] });
+    assert.equal(retired.status, 409);
+    assert.equal(retired.body.code, 'UNAVAILABLE');
+  } finally {
+    database((db) => db.prepare('UPDATE MENU_ITEMS SET retired = 0 WHERE id = ?').run(otherItemId));
+  }
+
+  try {
+    database((db) => db.prepare('UPDATE MENU_ITEMS SET available = 0 WHERE id = ?').run(otherItemId));
+    const unavailable = await createStaffOrder(cookies.winta, { items: [{ id: otherItemId, quantity: 1 }] });
+    assert.equal(unavailable.status, 409);
+    assert.equal(unavailable.body.code, 'UNAVAILABLE');
+  } finally {
+    database((db) => db.prepare('UPDATE MENU_ITEMS SET available = 1 WHERE id = ?').run(otherItemId));
+  }
+
+  try {
+    database((db) => db.prepare('UPDATE MENU_ITEMS SET sold_out = 1 WHERE id = ?').run(itemId));
+    const finished = await createStaffOrder(cookies.winta, { items: [{ id: itemId, quantity: 1 }] });
+    assert.equal(finished.status, 409);
+    assert.equal(finished.body.code, 'SOLD_OUT');
+  } finally {
+    database((db) => db.prepare('UPDATE MENU_ITEMS SET sold_out = 0 WHERE id = ?').run(itemId));
+  }
+
+  assert.equal(count(), before, 'no refused order was half-written');
+});
+
+test('bad type, table, quantity, cart and note are refused with stable codes', async () => {
+  const count = () => readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  const before = count();
+  const attempts = [
+    ['room type', { type: 'room', location: roomId, items: [{ id: itemId, quantity: 1 }] }, 400, 'BAD_TYPE'],
+    ['unknown table', { type: 'table', location: 'NO-SUCH-TABLE', items: [{ id: itemId, quantity: 1 }] }, 400, 'BAD_LOCATION'],
+    ['takeaway with table', { type: 'takeaway', location: tableId, items: [{ id: itemId, quantity: 1 }] }, 400, 'BAD_LOCATION'],
+    ['empty cart', { type: 'table', location: tableId, items: [] }, 400, 'EMPTY'],
+    ['quantity 0', { type: 'table', location: tableId, items: [{ id: itemId, quantity: 0 }] }, 400, 'BAD_QUANTITY'],
+    ['quantity 51', { type: 'table', location: tableId, items: [{ id: itemId, quantity: 51 }] }, 400, 'BAD_QUANTITY'],
+    ['over-long note', { type: 'table', location: tableId, items: [{ id: itemId, quantity: 1 }], note: 'x'.repeat(noteLimit + 1) }, 400, 'NOTE_TOO_LONG']
+  ];
+  for (const [label, body, status, code] of attempts) {
+    const result = await api('/api/staff/orders', { method: 'POST', body, cookie: cookies.winta });
+    assert.equal(result.status, status, `${label}: ${JSON.stringify(result.body)}`);
+    assert.equal(result.body.code, code, label);
+  }
+  assert.equal(count(), before, 'no refused order was written');
+});
+
+test('two staff create orders at the same time with different numbers and creators', async () => {
+  const [first, second] = await Promise.all([
+    createStaffOrder(cookies.winta, { location: tableId }),
+    createStaffOrder(cookies.makeda, { location: secondTableId })
+  ]);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  const a = first.body.order;
+  const b = second.body.order;
+  assert.notEqual(a.id, b.id, 'the two orders have different numbers');
+  assert.equal(a.created_by, 'winta');
+  assert.equal(b.created_by, 'makeda');
+  assert.equal(a.created_by_name, 'Winta Waiter');
+  assert.equal(b.created_by_name, 'Makeda Manager');
+
+  const board = await api('/api/orders', { cookie: cookies.winta });
+  assert.equal(board.status, 200);
+  const ids = new Set(board.body.orders.map((order) => order.id));
+  assert.ok(ids.has(a.id) && ids.has(b.id), 'both orders are on the board');
+
+  const entries = auditRows().filter(
+    (row) => row.action === 'order.created' && (row.subject === a.id || row.subject === b.id)
+  );
+  assert.equal(entries.length, 2, 'each order has one order.created audit row');
+  assert.deepEqual(
+    Object.fromEntries(entries.map((row) => [row.subject, row.actor])),
+    { [a.id]: 'winta', [b.id]: 'makeda' }
+  );
+});
+
+test('a receipt read returns the saved order and writes no audit row', async () => {
+  const before = auditRows().length;
+  const result = await api(`/api/orders/${staffTableOrderId}`, { cookie: cookies.winta });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const receipt = result.body.order;
+
+  assert.equal(receipt.id, staffTableOrderId);
+  assert.equal(receipt.type, 'table');
+  assert.equal(receipt.place, tableLabel);
+  assert.equal(receipt.created_by, 'winta');
+  assert.equal(receipt.created_by_name, 'Winta Waiter');
+  assert.ok(Number.isFinite(Date.parse(receipt.created_at)), 'the order time is returned');
+  assert.equal(receipt.total, itemPrice * 2);
+  assert.equal(receipt.currency.code, currencyCode);
+  assert.equal(receipt.brand.en, brandNameEn);
+  assert.equal(receipt.items.length, 1);
+  assert.equal(receipt.items[0].quantity, 2);
+  assert.equal(receipt.items[0].price, itemPrice);
+  assert.equal(receipt.items[0].line_total, itemPrice * 2);
+  assert.ok(!('status' in receipt), 'a receipt carries no status');
+  assert.ok(!('note' in receipt), 'the kitchen note is not part of the receipt');
+
+  assert.equal(auditRows().length, before, 'opening a receipt writes nothing');
+
+  const missing = await api('/api/orders/NO-SUCH-ORDER', { cookie: cookies.winta });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.code, 'NOT_FOUND');
+});
+
+test('first print is receipt.printed 1, the next is receipt.reprinted 2, and reads add nothing', async () => {
+  const before = auditRows().filter(
+    (row) => row.subject === staffTableOrderId && /^receipt\./.test(row.action)
+  ).length;
+  assert.equal(before, 0, 'the receipt has not been printed yet');
+
+  const first = await api(`/api/orders/${staffTableOrderId}/print`, {
+    method: 'POST',
+    cookie: cookies.winta
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.reprint, false);
+  assert.equal(first.body.print_number, 1);
+  assert.ok(Number.isFinite(Date.parse(first.body.at)), 'the print time is returned');
+
+  const read = await api(`/api/orders/${staffTableOrderId}`, { cookie: cookies.winta });
+  assert.equal(read.status, 200);
+  assert.equal(
+    auditRows().filter((row) => row.subject === staffTableOrderId && /^receipt\./.test(row.action)).length,
+    1,
+    'a read after printing adds no row'
+  );
+
+  const second = await api(`/api/orders/${staffTableOrderId}/print`, {
+    method: 'POST',
+    cookie: cookies.makeda
+  });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.reprint, true);
+  assert.equal(second.body.print_number, 2);
+
+  const rows = auditRows()
+    .filter((row) => row.subject === staffTableOrderId && /^receipt\./.test(row.action))
+    .sort((a, b) => a.id - b.id);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].action, 'receipt.printed');
+  assert.equal(rows[0].actor, 'winta');
+  assert.equal(rows[0].actor_name, 'Winta Waiter');
+  assert.equal(rows[0].role, 'waiter');
+  assert.equal(rows[0].at, first.body.at);
+  assert.equal(JSON.parse(rows[0].after_json).print_number, 1);
+  assert.equal(rows[1].action, 'receipt.reprinted');
+  assert.equal(rows[1].actor, 'makeda');
+  assert.equal(rows[1].actor_name, 'Makeda Manager');
+  assert.equal(rows[1].role, 'manager');
+  assert.equal(rows[1].at, second.body.at);
+  assert.equal(JSON.parse(rows[1].after_json).print_number, 2);
+});
+
+test('two simultaneous first print taps produce one printed and one reprinted row', async () => {
+  const created = await createStaffOrder(cookies.winta);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+
+  const [one, two] = await Promise.all([
+    api(`/api/orders/${id}/print`, { method: 'POST', cookie: cookies.winta }),
+    api(`/api/orders/${id}/print`, { method: 'POST', cookie: cookies.winta })
+  ]);
+  assert.equal(one.status, 200, JSON.stringify(one.body));
+  assert.equal(two.status, 200, JSON.stringify(two.body));
+
+  const results = [one.body, two.body].sort((a, b) => a.print_number - b.print_number);
+  assert.deepEqual(results.map((entry) => entry.print_number), [1, 2]);
+  assert.deepEqual(results.map((entry) => entry.reprint), [false, true]);
+
+  const rows = auditRows().filter((row) => row.subject === id && /^receipt\./.test(row.action));
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter((row) => row.action === 'receipt.printed').length, 1);
+  assert.equal(rows.filter((row) => row.action === 'receipt.reprinted').length, 1);
+});
+
+test('a guest order still works, has no staff stamp and no receipt', async () => {
+  const id = await createGuestOrder();
+  const row = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  assert.equal(row.order_type, 'table', 'the guest endpoint writes order_type from the table');
+  assert.equal(row.created_by, null);
+  assert.equal(row.created_by_name, null);
+  assert.ok(row.wait_minutes > 0, 'the guest wait is still quoted');
+  assert.equal(row.guest_language, 'en');
+  assert.equal(
+    auditRows().filter((entry) => entry.subject === id && entry.action === 'order.created').length,
+    0,
+    'guest orders stay unaudited until 3A'
+  );
+
+  const read = await api(`/api/orders/${id}`, { cookie: cookies.winta });
+  assert.equal(read.status, 409);
+  assert.equal(read.body.code, 'RECEIPT_NOT_AVAILABLE');
+  const print = await api(`/api/orders/${id}/print`, { method: 'POST', cookie: cookies.winta });
+  assert.equal(print.status, 409);
+  assert.equal(print.body.code, 'RECEIPT_NOT_AVAILABLE');
+
+  assert.ok(roomId, 'the test config has a room');
+  const room = await api('/api/orders', {
+    method: 'POST',
+    body: { location: roomId, items: [{ menu_item_id: itemId, quantity: 1 }], lang: 'en' }
+  });
+  assert.equal(room.status, 201, JSON.stringify(room.body));
+  assert.equal(room.body.order.order_type, 'room', 'a guest room order keeps type room');
+  assert.equal(room.body.order.created_by, null);
+});
+
+test('a waiter may read stock but only kitchen and manager may change it', async () => {
+  const read = await api('/api/menu/stock', { cookie: cookies.winta });
+  assert.equal(read.status, 200, 'the composer needs the stock list');
+  assert.ok(Array.isArray(read.body.items) && read.body.items.length > 0);
+
+  assertDenied(
+    await api(`/api/menu/items/${itemId}/sold-out`, {
+      method: 'POST', body: { soldOut: true }, cookie: cookies.winta
+    }),
+    'waiter setting availability'
+  );
+  for (const [label, cookie] of [['kitchen', cookies.kebede], ['manager', cookies.makeda]]) {
+    const on = await api(`/api/menu/items/${itemId}/sold-out`, {
+      method: 'POST', body: { soldOut: true }, cookie
+    });
+    assert.equal(on.status, 200, `${label} marks a dish finished`);
+    const off = await api(`/api/menu/items/${itemId}/sold-out`, {
+      method: 'POST', body: { soldOut: false }, cookie
+    });
+    assert.equal(off.status, 200, `${label} puts it back`);
+  }
+
+  assertDenied(await api('/api/menu/stock', { cookie: cookies.omar }), 'owner reading stock');
+  assertDenied(
+    await api(`/api/menu/items/${itemId}/sold-out`, {
+      method: 'POST', body: { soldOut: true }, cookie: cookies.omar
+    }),
+    'owner setting availability'
+  );
+});
+
+test('the new audit rows carry no secret-shaped keys and the table is still append-only', () => {
+  const rows = auditRows().filter((row) =>
+    ['order.created', 'receipt.printed', 'receipt.reprinted'].includes(row.action)
+  );
+  assert.ok(rows.length >= 8, 'the suite wrote the new event types');
+  for (const row of rows) {
+    const after = JSON.parse(row.after_json ?? '{}');
+    for (const key of Object.keys(after)) {
+      assert.ok(!/pass(word)?|hash|secret|token/i.test(key), `${row.action} has no secret-shaped key`);
+    }
+    assert.ok(!JSON.stringify(row).includes('scrypt$'), `${row.action} holds no password hash`);
+  }
+
+  const db = new DatabaseSync(DB_FILE);
+  try {
+    assert.throws(() => db.prepare("UPDATE AUDIT_LOG SET actor = 'rewritten'").run(), /append-only/);
+    assert.throws(() => db.prepare('DELETE FROM AUDIT_LOG').run(), /append-only/);
+  } finally {
+    db.close();
+  }
+});
+
+test('an older ORDERS table gains order_type and the staff stamp, and rooms are backfilled', () => {
+  const dir = join(TEMP_ROOT, 'order-type-migration');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'config.json'), configText);
+
+  const db = new DatabaseSync(join(dir, 'orders.db'));
+  db.exec(`
+    CREATE TABLE ORDERS (
+      id             TEXT PRIMARY KEY,
+      table_or_room  TEXT    NOT NULL,
+      status         TEXT    NOT NULL DEFAULT 'new',
+      created_at     TEXT    NOT NULL,
+      updated_at     TEXT    NOT NULL,
+      note           TEXT    NOT NULL DEFAULT '',
+      guest_language TEXT    NOT NULL DEFAULT 'en',
+      wait_minutes   INTEGER NOT NULL DEFAULT 15
+    )
+  `);
+  const stamp = '2026-01-01T00:00:00.000Z';
+  db.prepare(`
+    INSERT INTO ORDERS (id, table_or_room, status, created_at, updated_at)
+    VALUES ('OLD-T', 'T1', 'new', ?, ?), ('OLD-R', '101', 'new', ?, ?)
+  `).run(stamp, stamp, stamp, stamp);
+  db.close();
+
+  const script = `
+    import { readOrder, db } from './src/db.js';
+    console.log('MIG:' + JSON.stringify({ table: readOrder('OLD-T'), room: readOrder('OLD-R') }));
+    db.close();
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dir }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const marked = run.stdout.split(/\r?\n/).find((line) => line.startsWith('MIG:'));
+  assert.ok(marked, 'the child reported the migrated rows');
+  const result = JSON.parse(marked.slice('MIG:'.length));
+  assert.equal(result.table.order_type, 'table');
+  assert.equal(result.room.order_type, 'room', 'a configured room is backfilled as room');
+  assert.equal(result.table.created_by, null);
+  assert.equal(result.room.created_by_name, null);
 });
 
 test('no temporary password, hash or plaintext password reached the audit log or server output', () => {
