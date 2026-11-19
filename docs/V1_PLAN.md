@@ -26,9 +26,10 @@ Slice 3, together with the kitchen and availability work. The final V1 state has
 customer ordering off. Nothing is deployed before V1 is done.
 
 The existing status value `delivered` will stay in the database for V1, but every
-staff-facing label becomes **Completed**. This avoids rewriting the history and
-delivery-time logic that already works. If the owner later wants the database
-value renamed, that is a separate migration.
+staff-facing label becomes **Completed** in Slice 3B. Until then the board and
+history say Delivered and the receipt prints no status. This avoids rewriting the
+history and delivery-time logic that already works. If the owner later wants the
+database value renamed, that is a separate migration.
 
 ---
 
@@ -430,6 +431,9 @@ shows the order number, items, total, and the staff member's name.
 
 **Target time:** about 2 hours.
 
+**Detailed source:** `docs/SLICE_2_PLAN.md` is the detailed, approved plan for
+this slice; where this section is shorter, that file wins.
+
 ### Steps
 
 1. Add migrations in `src/db.js` for `order_type` (`table` / `room` / `takeaway`;
@@ -445,6 +449,10 @@ shows the order number, items, total, and the staff member's name.
    Every created order writes an `order.created` audit entry with before = none
    and after = the saved order summary.
 3. Add `GET /api/orders/:id` (staff only, permitted roles) for receipt reprint.
+   Add `POST /api/orders/:id/print` to record `receipt.printed` on the first
+   print and `receipt.reprinted` with the print number on later prints. The count
+   and the audit insert happen in one transaction, so two simultaneous first taps
+   cannot both be first.
 4. Add a compact “New order” composer to the Orders tab: table/takeaway choice,
    dish search, quantities, note, total, send. Add a separate receipt page at
    `/staff/receipt?id=...` with a print action and large, readable totals. The
@@ -470,6 +478,11 @@ shows the order number, items, total, and the staff member's name.
 - the response and database row carry the waiter's username and display name;
 - the total is the sum of saved line prices, not a value sent by the browser;
 - the receipt payload contains order number, items, total, staff name, and place;
+- the first print writes `receipt.printed` with print number 1, a receipt read
+  writes nothing, and the second print writes `receipt.reprinted` with print
+  number 2;
+- two simultaneous first print taps produce exactly one `receipt.printed` and one
+  `receipt.reprinted`;
 - kitchen and owner get `403` when they try to create an order;
 - an unknown table, empty cart, or finished dish is refused with a stable code;
   the finished check is on the server, not only in the composer;
