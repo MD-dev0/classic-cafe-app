@@ -39,13 +39,20 @@ done the manual phone check. Update this file and commit at the end of every sli
 ## Slice 2 progress
 
 - [x] 2A — data, server, audit and tests (no UI)
-- [ ] 2B — composer, printable receipt, board and history
+- [x] 2B — composer, printable receipt, board and history
 - [ ] 2C — docs, live e2e and owner checklist
 
 2A adds staff table/takeaway order creation stamped with the signed-in account,
 server-side pricing and stock refusal, receipt read, and the transactional
 receipt.printed / receipt.reprinted audit. Guest ordering gains only an
 `order_type` value and stays unaudited and receiptless. No `public/` file changed.
+
+2B adds the waiter/manager order composer (table or takeaway, configured tables
+only, search, steppers, running total, kitchen note, request refusal by dish name
+and stock refresh, no customer fields), the printable receipt at
+`/staff/receipt?id=...` with an 80 mm/A4 toggle and server-recorded print and
+reprint, and Takeaway plus Receipt labels on the board and history. New English
+labels live in one constants block per page, per the V1 exception.
 
 ## Before go-live
 

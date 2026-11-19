@@ -16,7 +16,7 @@ import { applyTheme, renderLogo, escapeHtml } from './theme.js';
  * i18n.js rather than here, because the history panel reads the same stored
  * columns through the same helpers.
  */
-import { makeI18n, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate, createdClock, isoDate } from './i18n.js';
+import { makeI18n, makeMoney, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate, createdClock, isoDate } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,6 +29,60 @@ const copyText = (key, fallback) => {
   const value = state.i18n?.t(key);
   return value && value !== key ? value : fallback;
 };
+
+/*
+ * Slice 2B labels are English only, a recorded V1 exception (AGENTS.md rule 27).
+ * Every new waiter-facing word on the board, in the composer and on a receipt
+ * link lives in one of these blocks, so translating the slice later is one edit
+ * per screen rather than a hunt through the render code. No key is added to
+ * data/config.example.json and no half-translated language map is invented.
+ */
+const COMPOSER_TEXT = Object.freeze({
+  newOrder: 'New order',
+  title: 'New order',
+  close: 'Close',
+  typeLabel: 'Order type',
+  table: 'Table',
+  takeaway: 'Takeaway',
+  chooseTable: 'Choose a table',
+  noTables: 'No tables are configured. Use Takeaway.',
+  searchLabel: 'Find a dish',
+  searchPlaceholder: 'Search the menu',
+  menuTitle: 'Menu',
+  loading: 'Loading the menu…',
+  emptyMenu: 'No dish matches that.',
+  finished: 'Finished',
+  cartTitle: 'Order',
+  cartEmpty: 'Nothing added yet.',
+  noteLabel: 'A note for the kitchen',
+  notePlaceholder: 'Anything the kitchen should know…',
+  noteCount: '{count} of {limit} characters',
+  noteTooLong: 'The kitchen note is longer than {limit} characters.',
+  total: 'Total',
+  send: 'Send to the kitchen',
+  sending: 'Sending…',
+  addOne: 'Add one more: {name}',
+  removeOne: 'Remove one: {name}',
+  removeDish: 'Remove {name}',
+  removedDish: 'Removed from menu',
+  errorEmpty: 'Add at least one dish.',
+  errorTable: 'Choose a table.',
+  errorLoad: 'Could not load the menu.',
+  errorStock: 'This account cannot read the menu stock list.',
+  errorSend: 'Could not send the order.',
+  receipt: 'Receipt',
+  receiptFor: 'Receipt for {id}',
+  by: 'by {name}'
+});
+
+const RECEIPT_ROLES = ['waiter', 'manager'];
+
+/* Slice 2B history labels, English only for V1, kept in one block as above. */
+const HISTORY_TEXT = Object.freeze({
+  takeaway: 'Takeaway',
+  receipt: 'Receipt',
+  receiptFor: 'Receipt for {id}'
+});
 
 const POLL_MS = 4000;
 const POLL_TIMEOUT_MS = 8000;
@@ -70,11 +124,8 @@ const PREV = { preparing: 'new', ready: 'preparing', delivered: 'ready' };
 /* The advance button says what the tap does, not what the next lane is called. */
 const BUTTON_LABEL = { new: 'staff.confirmStart', preparing: 'staff.markReady', ready: 'staff.markDelivered' };
 
-const PLACES = [
-  { key: 'staff.filterAll', kind: null },
-  { key: 'staff.filterTables', kind: 'table' },
-  { key: 'staff.filterRooms', kind: 'room' }
-];
+/* The place filters are built in renderPlaces(), because which filters exist
+   depends on the venue's configured rooms and on takeaway being always offered. */
 
 const state = {
   config: null,
@@ -95,6 +146,24 @@ const state = {
   menu: null,
   stockQuery: '',
   stockOpen: false,
+  /*
+   * The order composer. Kept separate from the Menu panel's state because the
+   * two read the same stock endpoint for different jobs: one marks a dish
+   * finished, the other builds a cart. Closing the sheet keeps the draft until
+   * the next "New order", which starts clean.
+   */
+  composer: {
+    open: false,
+    type: 'table',
+    table: '',
+    query: '',
+    note: '',
+    cart: new Map(),
+    menu: null,
+    loading: false,
+    sending: false,
+    error: ''
+  },
   /*
    * Polling reliability.
    *
@@ -172,6 +241,7 @@ async function boot() {
   state.config = config;
   applyTheme(config);
   state.i18n = makeI18n(config, { storageKey: 'gara.stafflang', detect: false });
+  state.money = makeMoney(config);
   paintLogin();
   renderLangbar();
   hideRetryOverlay();
@@ -283,6 +353,14 @@ function enterApp(staff) {
   /* The speaker and the QR sheet belong to tabs this role may not have. */
   $('sheadSound').hidden = !state.tabs.includes('orders');
   $('printLink').hidden = !state.tabs.includes('codes');
+  /*
+   * Only a waiter or manager may build an order, and a temporary password
+   * session can do nothing but change the password. The server checks the role
+   * again; this only decides whether the control is worth showing.
+   */
+  const canCreate = !state.forcedPassword && RECEIPT_ROLES.includes(staff.role);
+  $('ordersbar').hidden = !canCreate;
+  $('newOrderBtn').textContent = COMPOSER_TEXT.newOrder;
   paintProfile();
   paintTabs();
   tickClock();
@@ -311,6 +389,22 @@ function enterApp(staff) {
   startSoundLoop();
   updateWakeLock();
   gotoTabFromHash();
+  openComposerFromQuery();
+}
+
+/*
+ * The receipt page's "New order" link comes back as /staff?new=order#orders.
+ * The query is consumed once and removed from the address bar, so a reload of
+ * the board is just a board and does not reopen an empty sheet.
+ */
+function openComposerFromQuery() {
+  const url = new URL(location.href);
+  if (url.searchParams.get('new') !== 'order') return;
+  url.searchParams.delete('new');
+  history.replaceState(null, '', url);
+  if (state.tabs.includes('orders') && RECEIPT_ROLES.includes(state.staff?.role) && !state.forcedPassword) {
+    openComposer();
+  }
 }
 
 /*
@@ -618,27 +712,30 @@ function renderTabs(orders) {
 function renderPlaces(all) {
   const { i18n, config } = state;
   const bar = $('placebar');
-  const kinds = new Set([
-    ...(config.locations?.tables ?? []).map(() => 'table'),
-    ...(config.locations?.rooms ?? []).map(() => 'room')
-  ]);
-  if (kinds.size < 2) {
-    bar.hidden = true;
-    bar.innerHTML = '';
-    return;
-  }
+  const hasRooms = (config.locations?.rooms ?? []).length > 0;
+  /*
+   * Takeaway is always offered, so a venue with tables only still gets the
+   * All / Tables / Takeaway filter it needs. Rooms appear only when the venue
+   * has rooms configured; a tables-only café is never shown an empty filter.
+   */
+  const filters = [
+    { label: i18n.t('staff.filterAll'), kind: null },
+    { label: i18n.t('staff.filterTables'), kind: 'table' },
+    ...(hasRooms ? [{ label: i18n.t('staff.filterRooms'), kind: 'room' }] : []),
+    { label: COMPOSER_TEXT.takeaway, kind: 'takeaway' }
+  ];
   bar.hidden = false;
   bar.innerHTML = '';
   const open = all.filter((o) => LANES.includes(o.status));
-  for (const { key, kind } of PLACES) {
+  for (const { label, kind } of filters) {
     const count = kind === null
       ? open.length
-      : open.filter((o) => findPlace(o.table_or_room).kind === kind).length;
+      : open.filter((o) => orderKind(o) === kind).length;
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.place = kind ?? 'all';
     b.setAttribute('aria-pressed', String(state.place === (kind ?? 'all')));
-    b.innerHTML = `${escapeHtml(i18n.t(key))} <span class="tally" data-hot="${kind !== 'room' && count > 0}">${count}</span>`;
+    b.innerHTML = `${escapeHtml(label)} <span class="tally" data-hot="${kind === 'takeaway' ? count > 0 : kind !== 'room' && count > 0}">${count}</span>`;
     b.addEventListener('click', () => {
       state.place = kind ?? 'all';
       render();
@@ -650,8 +747,10 @@ function renderPlaces(all) {
 function visibleOrders(orders) {
   if (state.place === 'all') return orders;
   return orders.filter((o) => {
-    const kind = findPlace(o.table_or_room).kind;
-    return kind === state.place || kind === null;
+    const kind = orderKind(o);
+    /* A takeaway has no table, so it can never match the Tables filter. An
+       order whose location has since left config stays under Tables. */
+    return kind === state.place || (kind === null && state.place !== 'takeaway');
   });
 }
 
@@ -738,6 +837,11 @@ function laneHtml(lane, orders) {
   </section>`;
 }
 
+function orderKind(order) {
+  if (order.order_type === 'takeaway' || !order.table_or_room) return 'takeaway';
+  return findPlace(order.table_or_room).kind;
+}
+
 function findPlace(id) {
   const wanted = String(id);
   const { tables = [], rooms = [] } = state.config?.locations ?? {};
@@ -750,6 +854,7 @@ function findPlace(id) {
 
 function placeLabel(order) {
   const { i18n } = state;
+  if (orderKind(order) === 'takeaway') return COMPOSER_TEXT.takeaway;
   const { kind, loc } = findPlace(order.table_or_room);
   const key = kind === 'room' ? 'guest.roomLabel' : 'guest.tableLabel';
   return `${i18n.t(key)} ${loc?.number ?? order.table_or_room}`;
@@ -781,6 +886,20 @@ function cardHtml(order, lane) {
            ? escapeHtml(i18n.t('staff.notRecorded'))
            : `${escapeHtml(i18n.t('staff.fulfilment'))} ${escapeHtml(took)}`
        }</span>`;
+  /* A staff-created order carries the name it was stamped with. Guest orders
+     have no creator and show no line, rather than a guessed one. */
+  const by = order.created_by_name
+    ? `<p class="card__by">${escapeHtml(COMPOSER_TEXT.by.replace('{name}', order.created_by_name))}</p>`
+    : '';
+  /*
+   * A receipt exists only for a staff-created order, and only waiter and manager
+   * may read it. It is offered on an open card as well as in history so an
+   * order can be reprinted before it is completed.
+   */
+  const receipt = isOpen && order.created_by && RECEIPT_ROLES.includes(state.staff?.role)
+    ? `<a class="card__receipt" href="/staff/receipt?id=${encodeURIComponent(order.id)}"
+         aria-label="${escapeHtml(COMPOSER_TEXT.receiptFor.replace('{id}', order.id))}">${escapeHtml(COMPOSER_TEXT.receipt)}</a>`
+    : '';
 
   return `<li class="card card--${lane} ${late ? 'card--late' : ''}" data-order="${escapeHtml(order.id)}" data-open="${isOpen ? '1' : '0'}" ${state.fresh?.has(order.id) ? 'data-fresh' : ''}>
     <div class="card__top">
@@ -790,12 +909,14 @@ function cardHtml(order, lane) {
         ${timing}
       </span>
     </div>
+    ${by}
     <ul class="card__items">${items}</ul>
     ${note}
     <div class="card__foot">
       <button class="card__advance" type="button" data-next="${escapeHtml(next)}" data-id="${order.id}">
         ${escapeHtml(i18n.t(BUTTON_LABEL[lane]))}
       </button>
+      ${receipt}
       <button class="card__back" type="button" data-back="${escapeHtml(back)}" data-id="${order.id}"
         aria-label="${escapeHtml(i18n.t('staff.back'))}">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -1110,6 +1231,7 @@ async function loadHistory() {
 
 function historyPlaceLabel(order) {
   const { i18n, config } = state;
+  if (order.order_type === 'takeaway' || !order.table_or_room) return HISTORY_TEXT.takeaway;
   const { tables = [], rooms = [] } = config?.locations ?? {};
   const room = rooms.find((r) => String(r.id) === String(order.table_or_room));
   const table = tables.find((t) => String(t.id) === String(order.table_or_room));
@@ -1163,9 +1285,17 @@ function renderHistoryRows() {
     const note = o.note
       ? `<p class="hist__note"><b>${escapeHtml(i18n.t('staff.guestNote'))}:</b> ${escapeHtml(o.note)}</p>`
       : '';
+    /*
+     * A receipt link is offered only where a receipt can exist (a staff-created
+     * order) and only to the two roles the server lets read one.
+     */
+    const receipt = RECEIPT_ROLES.includes(state.staff?.role) && o.created_by
+      ? ` <a class="hist__receipt" href="/staff/receipt?id=${encodeURIComponent(o.id)}"
+           aria-label="${escapeHtml(HISTORY_TEXT.receiptFor.replace('{id}', o.id))}">${escapeHtml(HISTORY_TEXT.receipt)}</a>`
+      : '';
 
     return `<tr class="hist__row">
-      <td data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}"><span class="hist__ref">${escapeHtml(o.id)}</span></td>
+      <td data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}"><span class="hist__ref">${escapeHtml(o.id)}</span>${receipt}</td>
       <td data-label="${escapeHtml(i18n.t('staff.historyFilterDate'))}">${escapeHtml(deliveredDate(o) || i18n.t('staff.notRecorded'))}</td>
       <td data-label="${escapeHtml(i18n.t('staff.sinceSent'))}"><span class="hist__time">${escapeHtml(createdClock(o, i18n))}</span></td>
       <td data-label="${escapeHtml(i18n.t('staff.deliveredAt'))}">${deliveredCell}</td>
@@ -1617,6 +1747,309 @@ function wirePasswordReveal() {
   });
 }
 
+/* ------------------------------------------------------------------ composer */
+
+/*
+ * The composer is one sheet, opened from the Orders tab. It reads the same
+ * /api/menu/stock list the Menu panel reads, but keeps its own copy and its own
+ * cart: marking a dish finished must not disturb a draft somebody is building,
+ * and closing the sheet keeps the draft until the next "New order".
+ */
+
+const composerLimit = () => {
+  const configured = Number(state.config?.service?.noteCharacterLimit);
+  return Number.isFinite(configured) && configured > 0 ? configured : 180;
+};
+
+function composerTables() {
+  return state.config?.locations?.tables ?? [];
+}
+
+function composerItemName(item) {
+  return state.i18n.pick(item.name);
+}
+
+function composerHaystack(item) {
+  return `${Object.values(item.name ?? {}).join(' ')} ${String(item.price)} ${state.config?.currency?.symbol ?? ''}`.toLowerCase();
+}
+
+function composerItem(id) {
+  return state.composer.menu?.items.find((item) => String(item.id) === String(id)) ?? null;
+}
+
+function composerFinished(item) {
+  return !!item.soldOut || item.available === false;
+}
+
+function composerTotal() {
+  let total = 0;
+  for (const [id, quantity] of state.composer.cart) {
+    const item = composerItem(id);
+    if (item) total += Number(item.price) * quantity;
+  }
+  return total;
+}
+
+function paintComposerChrome() {
+  const { i18n } = state;
+  const tables = composerTables();
+  $('composerTitle').textContent = COMPOSER_TEXT.title;
+  $('composerClose').textContent = COMPOSER_TEXT.close;
+  $('composerTypeLabel').textContent = COMPOSER_TEXT.typeLabel;
+  $('composerTypeTable').textContent = COMPOSER_TEXT.table;
+  $('composerTypeTakeaway').textContent = COMPOSER_TEXT.takeaway;
+  $('composerTableLabel').textContent = COMPOSER_TEXT.chooseTable;
+  $('composerSearchLabel').textContent = COMPOSER_TEXT.searchLabel;
+  $('composerSearch').placeholder = COMPOSER_TEXT.searchPlaceholder;
+  $('composerMenuTitle').textContent = COMPOSER_TEXT.menuTitle;
+  $('composerCartTitle').textContent = COMPOSER_TEXT.cartTitle;
+  $('composerCartEmpty').textContent = COMPOSER_TEXT.cartEmpty;
+  $('composerNoteLabel').textContent = COMPOSER_TEXT.noteLabel;
+  $('composerNote').placeholder = COMPOSER_TEXT.notePlaceholder;
+  $('composerTotalLabel').textContent = COMPOSER_TEXT.total;
+
+  const pick = $('composerTablePick');
+  pick.innerHTML = '';
+  if (!tables.length) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = COMPOSER_TEXT.noTables;
+    pick.append(option);
+    pick.disabled = true;
+    $('composerTypeTable').disabled = true;
+    state.composer.type = 'takeaway';
+  } else {
+    pick.disabled = false;
+    $('composerTypeTable').disabled = false;
+    if (!tables.some((table) => String(table.id) === String(state.composer.table))) {
+      state.composer.table = String(tables[0].id);
+    }
+    for (const table of tables) {
+      const option = document.createElement('option');
+      option.value = String(table.id);
+      option.textContent = table.label
+        ?? `${i18n.t('guest.tableLabel')} ${table.number ?? table.id}`;
+      pick.append(option);
+    }
+    pick.value = String(state.composer.table);
+  }
+  $('composerTypeTable').setAttribute('aria-pressed', String(state.composer.type === 'table'));
+  $('composerTypeTakeaway').setAttribute('aria-pressed', String(state.composer.type === 'takeaway'));
+  $('composerTableField').hidden = state.composer.type !== 'table';
+}
+
+function openComposer() {
+  if (!RECEIPT_ROLES.includes(state.staff?.role) || state.forcedPassword) return;
+  const tables = composerTables();
+  state.composer = {
+    open: true,
+    type: tables.length ? 'table' : 'takeaway',
+    table: tables.length ? String(tables[0].id) : '',
+    query: '',
+    note: '',
+    cart: new Map(),
+    menu: null,
+    loading: true,
+    sending: false,
+    error: ''
+  };
+  $('composerSearch').value = '';
+  $('composerNote').value = '';
+  $('composer').hidden = false;
+  paintComposerChrome();
+  renderComposer();
+  $('composerClose').focus({ preventScroll: true });
+  loadComposerMenu();
+}
+
+function closeComposer() {
+  if (state.composer.sending) return;
+  state.composer.open = false;
+  $('composer').hidden = true;
+  $('newOrderBtn').focus({ preventScroll: true });
+}
+
+function setComposerType(type) {
+  if (type === 'table' && !composerTables().length) return;
+  state.composer.type = type;
+  $('composerTypeTable').setAttribute('aria-pressed', String(type === 'table'));
+  $('composerTypeTakeaway').setAttribute('aria-pressed', String(type === 'takeaway'));
+  $('composerTableField').hidden = type !== 'table';
+  renderComposer();
+}
+
+function composerAdd(id, delta = 1) {
+  const item = composerItem(id);
+  if (!item || composerFinished(item)) return;
+  const key = String(id);
+  const next = Math.max(0, Math.min(50, (state.composer.cart.get(key) ?? 0) + delta));
+  if (next === 0) state.composer.cart.delete(key);
+  else state.composer.cart.set(key, next);
+  state.composer.error = '';
+  renderComposer();
+}
+
+function composerDishHtml(item) {
+  const name = composerItemName(item);
+  const alt = state.i18n.secondaryOf(item.name);
+  const finished = composerFinished(item);
+  const quantity = state.composer.cart.get(String(item.id)) ?? 0;
+  return `<li class="composer__dish ${finished ? 'composer__dish--finished' : ''}" data-dish="${item.id}">
+    <span class="composer__dishname">${escapeHtml(name)}${
+      alt ? `<span class="composer__dishalt" lang="${escapeHtml(state.i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''
+    }</span>
+    <span class="composer__dishprice">${escapeHtml(state.money(item.price))}</span>
+    ${finished
+      ? `<span class="composer__finished">${escapeHtml(COMPOSER_TEXT.finished)}</span>`
+      : `<span class="composer__dishstep">
+           ${quantity ? `<span class="count">${quantity}</span>` : ''}
+           <button class="step" type="button" data-cart-plus="${item.id}"
+             aria-label="${escapeHtml(COMPOSER_TEXT.addOne.replace('{name}', name))}">+</button>
+         </span>`}
+  </li>`;
+}
+
+function renderComposer() {
+  const c = state.composer;
+  if (!c.open) return;
+
+  const query = c.query.trim().toLowerCase();
+  let menuHtml;
+  if (c.loading) {
+    menuHtml = `<p class="composer__none">${escapeHtml(COMPOSER_TEXT.loading)}</p>`;
+  } else if (!c.menu) {
+    menuHtml = `<p class="composer__none">${escapeHtml(c.error || COMPOSER_TEXT.errorLoad)}</p>`;
+  } else {
+    const sections = c.menu.categories
+      .map((category) => {
+        const rows = c.menu.items.filter(
+          (item) => item.category === category.id && (!query || composerHaystack(item).includes(query))
+        );
+        if (!rows.length) return '';
+        return `<section class="composer__group">
+          <h4 class="composer__groupname">${escapeHtml(state.i18n.pick(category.name))}</h4>
+          <ul class="composer__dishes">${rows.map(composerDishHtml).join('')}</ul>
+        </section>`;
+      })
+      .join('');
+    menuHtml = sections || `<p class="composer__none">${escapeHtml(COMPOSER_TEXT.emptyMenu)}</p>`;
+  }
+  $('composerMenu').innerHTML = menuHtml;
+
+  const lines = [...c.cart]
+    .map(([id, quantity]) => {
+      const item = composerItem(id);
+      if (!item) return '';
+      const name = composerItemName(item);
+      const amount = state.money(Number(item.price) * quantity);
+      const minusLabel = (quantity === 1 ? COMPOSER_TEXT.removeDish : COMPOSER_TEXT.removeOne)
+        .replace('{name}', name);
+      return `<li class="composer__line">
+        <span class="composer__linename">${escapeHtml(name)}</span>
+        <span class="composer__lineprice">${escapeHtml(amount)}</span>
+        <span class="composer__steps">
+          <button class="step" type="button" data-cart-minus="${escapeHtml(id)}"
+            aria-label="${escapeHtml(minusLabel)}">−</button>
+          <span class="count">${quantity}</span>
+          <button class="step" type="button" data-cart-plus="${escapeHtml(id)}"
+            aria-label="${escapeHtml(COMPOSER_TEXT.addOne.replace('{name}', name))}">+</button>
+        </span>
+      </li>`;
+    })
+    .join('');
+  $('composerCart').innerHTML = lines;
+  $('composerCartEmpty').hidden = c.cart.size > 0;
+
+  const limit = composerLimit();
+  const noteLength = c.note.trim().length;
+  const count = $('composerNoteCount');
+  count.textContent = COMPOSER_TEXT.noteCount
+    .replace('{count}', String(noteLength))
+    .replace('{limit}', String(limit));
+  count.dataset.tone = noteLength > limit ? 'bad' : '';
+
+  const over = noteLength > limit;
+  const message = c.error || (over ? COMPOSER_TEXT.noteTooLong.replace('{limit}', String(limit)) : '');
+  $('composerError').textContent = message;
+  $('composerError').hidden = !message;
+
+  $('composerTotal').textContent = state.money(composerTotal());
+  const send = $('composerSend');
+  send.textContent = c.sending ? COMPOSER_TEXT.sending : COMPOSER_TEXT.send;
+  send.disabled = c.sending || c.cart.size === 0 || over;
+}
+
+async function loadComposerMenu() {
+  const c = state.composer;
+  try {
+    const body = await apiJson('/api/menu/stock');
+    c.menu = { categories: body.categories, items: body.items };
+    c.loading = false;
+    if (c.error === COMPOSER_TEXT.errorLoad || c.error === COMPOSER_TEXT.errorStock) c.error = '';
+  } catch (err) {
+    c.loading = false;
+    if (err.status === 401) {
+      closeComposer();
+      showLogin();
+      return;
+    }
+    c.error = err.status === 403 ? COMPOSER_TEXT.errorStock : COMPOSER_TEXT.errorLoad;
+  }
+  renderComposer();
+}
+
+async function sendComposer() {
+  const c = state.composer;
+  if (c.sending) return;
+  c.error = '';
+
+  const items = [...c.cart].map(([id, quantity]) => ({ id: Number(id), quantity }));
+  if (!items.length) {
+    c.error = COMPOSER_TEXT.errorEmpty;
+    renderComposer();
+    return;
+  }
+  if (c.type === 'table' && !c.table) {
+    c.error = COMPOSER_TEXT.errorTable;
+    renderComposer();
+    return;
+  }
+  const limit = composerLimit();
+  const note = c.note.trim();
+  if (note.length > limit) {
+    c.error = COMPOSER_TEXT.noteTooLong.replace('{limit}', String(limit));
+    renderComposer();
+    return;
+  }
+
+  c.sending = true;
+  renderComposer();
+  try {
+    const body = { type: c.type, items, note };
+    if (c.type === 'table') body.location = c.table;
+    const { order } = await apiJson('/api/staff/orders', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+    location.href = `/staff/receipt?id=${encodeURIComponent(order.id)}`;
+  } catch (err) {
+    c.sending = false;
+    if (err.status === 401) {
+      closeComposer();
+      showLogin();
+      return;
+    }
+    c.error = err.message || COMPOSER_TEXT.errorSend;
+    renderComposer();
+    /*
+     * The menu the composer was holding was stale. The server named the dish it
+     * refused; now re-read the stock list so that dish is disabled and labelled
+     * Finished before the next attempt, rather than being refused twice.
+     */
+    if (err.code === 'SOLD_OUT' || err.code === 'UNAVAILABLE') loadComposerMenu();
+  }
+}
+
 /* ---------------------------------------------------------------- wire */
 
 function wire() {
@@ -1644,6 +2077,35 @@ function wire() {
   });
 
   wirePasswordReveal();
+
+  /*
+   * The composer. One delegated listener handles the dish and cart steppers,
+   * because both are rebuilt on every render and per-button listeners would be
+   * re-attached dozens of times per keystroke.
+   */
+  $('newOrderBtn').addEventListener('click', openComposer);
+  $('composerClose').addEventListener('click', closeComposer);
+  $('composerTypeTable').addEventListener('click', () => setComposerType('table'));
+  $('composerTypeTakeaway').addEventListener('click', () => setComposerType('takeaway'));
+  $('composerTablePick').addEventListener('change', (e) => {
+    state.composer.table = e.target.value;
+  });
+  $('composerSearch').addEventListener('input', (e) => {
+    state.composer.query = e.target.value;
+    renderComposer();
+  });
+  $('composerNote').addEventListener('input', (e) => {
+    state.composer.note = e.target.value;
+    renderComposer();
+  });
+  $('composerSend').addEventListener('click', sendComposer);
+  $('composer').addEventListener('click', (e) => {
+    if (e.target === $('composer')) return closeComposer();
+    const plus = e.target.closest('[data-cart-plus]');
+    if (plus) return composerAdd(plus.dataset.cartPlus, 1);
+    const minus = e.target.closest('[data-cart-minus]');
+    if (minus) return composerAdd(minus.dataset.cartMinus, -1);
+  });
 
   document.addEventListener('click', (e) => {
     const fwd = e.target.closest('[data-next]');
@@ -1778,6 +2240,10 @@ function wire() {
       const temp = $('tempDialog');
       if (temp.open) {
         closeTempDialog();
+        return;
+      }
+      if (!$('composer').hidden) {
+        closeComposer();
         return;
       }
       if (!$('profileSheet').hidden) closeProfile();

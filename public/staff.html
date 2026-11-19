@@ -137,6 +137,14 @@
 
   <!-- ============================== orders ============================== -->
   <section class="panel" id="panel-orders">
+    <!--
+      Waiter and manager only. The button opens the composer sheet below; the
+      server still refuses an order from any other role, so hiding it here is
+      convenience rather than access control.
+    -->
+    <div class="ordersbar" id="ordersbar" hidden>
+      <button class="plate plate--brass ordersbar__new" type="button" id="newOrderBtn"></button>
+    </div>
     <nav class="tabs" id="tabs" aria-label="Order status"></nav>
     <nav class="placebar" id="placebar" hidden></nav>
     <main class="lanes" id="lanes"></main>
@@ -306,6 +314,67 @@
         <button class="plate plate--block plate--quiet" type="button" id="signOutBtn"></button>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ============================== order composer ============================== -->
+<!--
+  The order sheet. It is opened only for waiter and manager accounts and the
+  server checks the role again. There is deliberately no customer name, phone,
+  email or address field: a takeaway is identified by its order number alone.
+  Every visible label is filled from COMPOSER_TEXT in staff.js, the one English
+  constants block for Slice 2B, because these labels are English-only for V1.
+-->
+<div class="composer" id="composer" hidden role="dialog" aria-modal="true" aria-labelledby="composerTitle">
+  <div class="composer__panel" id="composerPanel">
+    <header class="composer__head">
+      <h2 class="composer__title" id="composerTitle"></h2>
+      <button class="composer__close" type="button" id="composerClose"></button>
+    </header>
+    <div class="composer__body">
+      <div class="composer__types" role="group" aria-labelledby="composerTypeLabel">
+        <span class="visually-hidden" id="composerTypeLabel"></span>
+        <button class="composer__type" type="button" id="composerTypeTable" data-order-type="table" aria-pressed="true"></button>
+        <button class="composer__type" type="button" id="composerTypeTakeaway" data-order-type="takeaway" aria-pressed="false"></button>
+      </div>
+
+      <div class="composer__field" id="composerTableField">
+        <label class="composer__label" for="composerTablePick" id="composerTableLabel"></label>
+        <select id="composerTablePick"></select>
+      </div>
+
+      <div class="composer__field">
+        <label class="composer__label" for="composerSearch" id="composerSearchLabel"></label>
+        <input type="search" id="composerSearch" autocomplete="off" autocapitalize="none"
+               spellcheck="false" enterkeyhint="search">
+      </div>
+
+      <section class="composer__section" aria-labelledby="composerMenuTitle">
+        <h3 class="composer__heading" id="composerMenuTitle"></h3>
+        <div class="composer__menu" id="composerMenu"></div>
+      </section>
+
+      <section class="composer__section" aria-labelledby="composerCartTitle">
+        <h3 class="composer__heading" id="composerCartTitle"></h3>
+        <ul class="composer__cart" id="composerCart"></ul>
+        <p class="composer__cartempty" id="composerCartEmpty" hidden></p>
+      </section>
+
+      <div class="composer__field">
+        <label class="composer__label" for="composerNote" id="composerNoteLabel"></label>
+        <textarea id="composerNote" rows="2"></textarea>
+        <p class="composer__count" id="composerNoteCount"></p>
+      </div>
+
+      <p class="composer__error" id="composerError" role="alert" hidden></p>
+    </div>
+    <footer class="composer__foot">
+      <p class="composer__total">
+        <span id="composerTotalLabel"></span>
+        <strong id="composerTotal"></strong>
+      </p>
+      <button class="plate plate--brass composer__send" type="button" id="composerSend"></button>
+    </footer>
   </div>
 </div>
 

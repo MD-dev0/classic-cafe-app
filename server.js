@@ -149,6 +149,16 @@ const server = createServer(async (req, res) => {
     await serveStatic(res, req, 'history.html');
     return;
   }
+  /*
+   * The printable receipt. Same rule as /staff and /staff/history: this returns
+   * a shell and nothing else. The order number in the query is not read here,
+   * and the page itself holds no order data - receipt.js asks the API, which
+   * checks the signed-in role and refuses a guest order or an unknown id.
+   */
+  if (url.pathname === '/staff/receipt' || url.pathname === '/staff/receipt/') {
+    await serveStatic(res, req, 'receipt.html');
+    return;
+  }
   if (url.pathname === '/print' || url.pathname === '/print/') {
     await serveStatic(res, req, 'print.html');
     return;

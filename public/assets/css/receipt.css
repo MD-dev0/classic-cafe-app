@@ -1,0 +1,340 @@
+/* =============================================================================
+   receipt.css — the printable order receipt.
+
+   Two papers from one page: an 80 mm roll by default and A4 on demand. The
+   screen shows a preview of the chosen paper; the print stylesheet removes the
+   toolbar, the shell and the preview edges so only the receipt reaches the
+   printer. @page itself is set by a style element in receipt.html because a
+   class cannot change the paper size the browser hands the printer.
+
+   No shadows, no gradients, no external fonts. Prices line up on a tabular
+   figure and the total is the heaviest line on the paper.
+   ========================================================================== */
+
+.receipt {
+  background: var(--chalk-deep);
+  color: var(--ink);
+}
+
+.receipt__shell {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 22px var(--gutter) 48px;
+}
+
+.receipt__loading {
+  padding: 40px 0;
+  text-align: center;
+  font-size: 0.9375rem;
+  color: var(--ink-mute);
+}
+
+/* ------------------------------- refused ------------------------------- */
+
+.receipt__refused {
+  max-width: 420px;
+  margin: 40px auto 0;
+  padding: 22px var(--gutter);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  text-align: center;
+}
+
+.receipt__refusedtitle {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+
+.receipt__refusedtext {
+  margin-top: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--ink-mute);
+}
+
+.receipt__refused .plate { margin-top: 20px; }
+
+/* ------------------------------- toolbar ------------------------------- */
+
+.receipt__toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 18px;
+  padding: 10px 0;
+  background: var(--chalk-deep);
+}
+
+.receipt__sizes {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.receipt__size {
+  min-width: 68px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-right: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.receipt__size:last-child { border-right: 0; }
+.receipt__size:hover { color: var(--ink); background: var(--chalk-deep); }
+
+.receipt__size[aria-pressed='true'] {
+  background: var(--petrol);
+  color: var(--on-petrol);
+}
+
+.receipt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.receipt__actions .plate {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 0.875rem;
+}
+
+.receipt__error {
+  flex: 1 1 100%;
+  order: 3;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--oxblood) 45%, var(--line));
+  border-radius: var(--radius);
+  background: var(--oxblood-tint);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+/* -------------------------------- paper -------------------------------- */
+
+.paper {
+  width: 80mm;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 5mm 4mm;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A4 preview on screen. The print rule below removes this width again. */
+.receipt--a4 .paper {
+  width: min(100%, 180mm);
+  padding: 14mm 16mm;
+}
+
+.paper__reprint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 8px;
+  margin-bottom: 4mm;
+  padding: 3px 0;
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: var(--ink);
+}
+
+.paper__reprint strong {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.paper__reprint span { color: var(--ink-mute); }
+
+.paper__head {
+  padding-bottom: 3mm;
+  border-bottom: 1px solid var(--ink);
+  text-align: center;
+}
+
+.paper__brand {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+  color: var(--ink);
+}
+
+.paper__disclaimer {
+  margin-top: 1.5mm;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.paper__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+  padding: 3mm 0;
+}
+
+.paper__metarow {
+  display: flex;
+  gap: 3mm;
+  font-size: 0.8125rem;
+}
+
+.paper__metarow dt {
+  flex: 0 0 17mm;
+  color: var(--ink-mute);
+}
+
+.paper__metarow dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.paper__items {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 1px solid var(--line-strong);
+}
+
+.paper__items td {
+  padding: 2mm 0 1.5mm;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.paper__qty {
+  width: 6mm;
+  padding-right: 2mm;
+  font-family: var(--font-display);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.paper__name {
+  overflow-wrap: anywhere;
+}
+
+.paper__amount {
+  width: 18mm;
+  padding-left: 2mm;
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.paper__total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4mm;
+  margin-top: 2mm;
+  padding-top: 2.5mm;
+  border-top: 2px solid var(--ink);
+  font-size: 0.9375rem;
+}
+
+.paper__total strong {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.125rem;
+  white-space: nowrap;
+}
+
+.paper__taken {
+  margin-top: 6mm;
+  font-size: 0.8125rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------- print -------------------------------- */
+
+@media print {
+  /* The toolbar, the refused screen and the loading line are screen furniture. */
+  .receipt__toolbar,
+  .receipt__loading,
+  .receipt__refused {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    min-height: 0;
+  }
+
+  .receipt__shell {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .receipt__wrap { margin: 0; }
+
+  /* The page box already carries the margin; the preview's own edges would
+     otherwise print as a border inside the paper. */
+  .paper,
+  .receipt--a4 .paper {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #fff;
+  }
+
+  .paper__brand,
+  .paper__metarow dd,
+  .paper__qty,
+  .paper__amount,
+  .paper__total,
+  .paper__taken {
+    color: #000;
+  }
+
+  .paper__disclaimer,
+  .paper__metarow dt,
+  .paper__reprint span {
+    color: #333;
+  }
+}
+
+/* ------------------------------- phone -------------------------------- */
+
+@media (max-width: 520px) {
+  .receipt__shell { padding: 14px var(--gutter) 40px; }
+  .receipt__toolbar { position: static; }
+  .receipt__actions { width: 100%; margin-left: 0; }
+  .receipt__actions .plate { flex: 1 1 auto; }
+  .receipt__size { min-width: 0; flex: 1 1 auto; }
+}

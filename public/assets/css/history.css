@@ -172,6 +172,32 @@
   color: var(--ink);
 }
 
+/*
+ * The receipt link beside a ticket. It is only drawn for waiter and manager and
+ * only on a staff-created order, so its presence is itself information: this
+ * order has a receipt that can be reopened.
+ */
+.hist__receipt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-left: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-decoration: none;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.hist__receipt:hover { border-color: var(--ink-faint); color: var(--ink); }
+
 /* Times and durations are figures, and figures line up when they are tabular. This
    is the one place a numeric face is legitimate: comparing two durations at a
    glance. It is not used for small metadata elsewhere. */

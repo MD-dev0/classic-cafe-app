@@ -95,7 +95,8 @@ const PAGE_SCRIPTS = [
   'assets/js/staff.js',
   'assets/js/guest.js',
   'assets/js/history.js',
-  'assets/js/print.js'
+  'assets/js/print.js',
+  'assets/js/receipt.js'
 ];
 const withoutJsComments = (src) =>
   src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -1017,11 +1018,11 @@ for (const [name, doc] of [['config.json', config], ['menu.json', menu]]) {
 /* Any http(s) reference in a served file is a request leaving this server. */
 let served = 0;
 for (const rel of [
-  'index.html', 'staff.html', 'print.html', 'history.html',
+  'index.html', 'staff.html', 'print.html', 'history.html', 'receipt.html',
   'assets/css/theme.css', 'assets/css/base.css', 'assets/css/guest.css', 'assets/css/staff.css', 'assets/css/print.css',
-  'assets/css/history.css',
+  'assets/css/history.css', 'assets/css/receipt.css',
   'assets/js/theme.js', 'assets/js/i18n.js', 'assets/js/guest.js', 'assets/js/staff.js',
-  'assets/js/print.js', 'assets/js/history.js'
+  'assets/js/print.js', 'assets/js/history.js', 'assets/js/receipt.js'
 ]) {
   const full = join(PUBLIC_DIR, rel);
   let src;

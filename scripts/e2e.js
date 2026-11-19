@@ -1572,6 +1572,67 @@ group('5. One-page menu contract');
     printJs.text.includes('qcard__name') && printJs.text.includes('qcard__url') && printJs.text.includes('qcard__alt'));
 }
 
+/* 5b. The staff composer and the printable receipt. */
+group('5b. Staff composer and printable receipt');
+{
+  const receipt = await call('/staff/receipt');
+  const receiptSlash = await call('/staff/receipt/');
+  const receiptJs = (await call('/assets/js/receipt.js')).text;
+  const staffPage = await call('/staff');
+  const staffJs = (await call('/assets/js/staff.js')).text;
+
+  /*
+   * 2B is checked as a contract, not as pixels: tapping +, sending, and the
+   * print dialog need a real browser and belong to the phone check. What is
+   * asserted here is what can silently disappear - the served page, the exact
+   * required wording, the reprint banner, the New order control, and the
+   * absence of the customer fields V1 excludes. The two English strings are
+   * the documented V1 exception (AGENTS.md rule 27), so they are pinned here
+   * rather than in copy, and no other English-literal check is relaxed.
+   */
+  check('the printable receipt page is served', receipt.status === 200, `got ${receipt.status}`);
+  check('  ...at the trailing-slash URL too', receiptSlash.status === 200, `got ${receiptSlash.status}`);
+  check('  ...as a shell that holds no order data',
+    !/\b[A-Z]{2}-\d{4}\b/.test(receipt.text) && !receipt.text.includes('menu_item_id'),
+    'the receipt asks the API rather than embedding an order');
+
+  check('the receipt carries the exact required disclaimer',
+    receiptJs.includes("disclaimer: 'Order receipt, not a tax invoice'"));
+  check('  ...and the exact reprint banner',
+    receiptJs.includes("reprint: 'REPRINT'"));
+  check('  ...drawn from the server\'s reprint answer, not a local guess',
+    /result\.reprint/.test(receiptJs) && /result\.at/.test(receiptJs));
+
+  check('the receipt offers New order and Back to board',
+    ['receiptNewOrder', 'receiptBack'].every((id) => receipt.text.includes(`id="${id}"`)));
+  check('  ...and the board offers New order to waiter and manager accounts only',
+    staffPage.text.includes('id="newOrderBtn"') &&
+      /RECEIPT_ROLES = \['waiter', 'manager'\]/.test(staffJs) &&
+      /\$\('ordersbar'\)\.hidden = !canCreate/.test(staffJs),
+    'one role list gates the control and the composer');
+
+  /*
+   * The order sheet collects a place, dishes and a kitchen note; it never
+   * collects a customer profile. The slice is cut where the composer starts and
+   * where the sign-out dialog begins, so a field elsewhere on the board cannot
+   * make this pass or fail.
+   */
+  const composerStart = staffPage.text.indexOf('<div class="composer" id="composer"');
+  const composerEnd = staffPage.text.indexOf('sign out confirm', composerStart);
+  const composer = composerStart >= 0 && composerEnd > composerStart
+    ? staffPage.text.slice(composerStart, composerEnd)
+    : '';
+  check('the order composer has no customer name, phone, email or address field',
+    composer.length > 0 &&
+      !/type="(?:tel|email)"/i.test(composer) &&
+      !/\b(?:id|name)="[^"]*(?:customer|phone|email|address)/i.test(composer),
+    composer ? 'a place, a dish search and a kitchen note only' : 'composer markup not found');
+  check('  ...and offers table and takeaway only, never a room',
+    /id="composerTypeTable"/.test(composer) &&
+      /id="composerTypeTakeaway"/.test(composer) &&
+      !/id="composerTypeRoom"/.test(composer));
+}
+
 /* 6. Staff access. */
 group('6. Staff access');
 {

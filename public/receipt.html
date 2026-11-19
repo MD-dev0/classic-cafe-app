@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- theme-color is filled from data/config.json by theme.js at boot. -->
+<title>Order receipt</title>
+<!-- No external requests: no CDN, no webfont, no analytics. Fonts come from the device. -->
+<link rel="stylesheet" href="/assets/css/theme.css">
+<link rel="stylesheet" href="/assets/css/base.css">
+<link rel="stylesheet" href="/assets/css/receipt.css">
+<!--
+  The print page size is swapped by receipt.js between the 80 mm roll and A4.
+  It is a style element rather than a class because @page cannot be changed by a
+  class selector: only a rule in the document can set the paper size the browser
+  hands the printer.
+-->
+<style id="pageRule">@page { size: 80mm auto; margin: 4mm; }</style>
+</head>
+<body class="receipt">
+
+<!--
+  The page shell contains no order data. receipt.js asks /api/orders/:id, which
+  checks the signed-in role and refuses an unknown order or a guest order. The
+  id in the query string is only ever sent to the API, never rendered on its own.
+-->
+<main class="receipt__shell">
+  <p class="receipt__loading" id="receiptLoading" role="status"></p>
+
+  <section class="receipt__refused" id="receiptRefused" hidden>
+    <h1 class="receipt__refusedtitle" id="receiptRefusedTitle"></h1>
+    <p class="receipt__refusedtext" id="receiptRefusedText"></p>
+    <a class="plate plate--brass" href="/staff" id="receiptRefusedBack"></a>
+  </section>
+
+  <section class="receipt__wrap" id="receiptWrap" hidden>
+    <!--
+      Everything in the toolbar is screen-only: the print stylesheet hides it so
+      the paper carries the receipt and nothing else.
+    -->
+    <div class="receipt__toolbar" id="receiptToolbar">
+      <div class="receipt__sizes" role="group" id="receiptSizes">
+        <button class="receipt__size" type="button" data-size="80" aria-pressed="true" id="receiptSize80"></button>
+        <button class="receipt__size" type="button" data-size="a4" aria-pressed="false" id="receiptSizeA4"></button>
+      </div>
+      <p class="receipt__error" id="receiptError" role="alert" hidden></p>
+      <div class="receipt__actions">
+        <a class="plate plate--quiet" href="/staff?new=order#orders" id="receiptNewOrder"></a>
+        <a class="plate plate--quiet" href="/staff#orders" id="receiptBack"></a>
+        <button class="plate plate--brass" type="button" id="receiptPrint"></button>
+      </div>
+    </div>
+
+    <article class="paper" id="receiptPaper">
+      <!-- A reprint banner prints with the page; on a first print it is hidden. -->
+      <p class="paper__reprint" id="receiptReprint" hidden>
+        <strong id="receiptReprintLabel"></strong>
+        <span id="receiptReprintAt"></span>
+      </p>
+
+      <header class="paper__head">
+        <h1 class="paper__brand" id="receiptBrand"></h1>
+        <p class="paper__disclaimer" id="receiptDisclaimer"></p>
+      </header>
+
+      <dl class="paper__meta">
+        <div class="paper__metarow">
+          <dt id="receiptOrderLabel"></dt>
+          <dd id="receiptOrder"></dd>
+        </div>
+        <div class="paper__metarow">
+          <dt id="receiptPlaceLabel"></dt>
+          <dd id="receiptPlace"></dd>
+        </div>
+        <div class="paper__metarow">
+          <dt id="receiptTimeLabel"></dt>
+          <dd id="receiptTime"></dd>
+        </div>
+      </dl>
+
+      <table class="paper__items" id="receiptItemsTable">
+        <tbody id="receiptItems"></tbody>
+      </table>
+
+      <p class="paper__total">
+        <span id="receiptTotalLabel"></span>
+        <strong id="receiptTotal"></strong>
+      </p>
+
+      <p class="paper__taken" id="receiptTaken"></p>
+    </article>
+  </section>
+</main>
+
+<script type="module" src="/assets/js/receipt.js"></script>
+</body>
+</html>

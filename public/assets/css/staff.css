@@ -888,6 +888,14 @@
    a little more weight than the live figure beside it. */
 .card__age--done { font-weight: 600; }
 
+/* The staff member the order is stamped with. Small and quiet: it is a fact on
+   the card, not a control, and the ticket, place and timer still lead. */
+.card__by {
+  margin-top: 3px;
+  font-size: 0.75rem;
+  color: var(--ink-mute);
+}
+
 /* Late is the one thing on a card that has to interrupt: a waiter needs to find
    it among twenty without reading any of them, so it is the largest figure in
    the corner and the loudest colour in the palette. */
@@ -983,6 +991,29 @@
 }
 
 .card__back:hover { border-color: var(--ink-faint); color: var(--ink); }
+
+/* The receipt control sits beside the advance and back buttons. It is an <a>
+   because it opens a page, styled as the same plate as the back control so the
+   three read as one row. */
+.card__receipt {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.card__receipt:hover { border-color: var(--ink-faint); color: var(--ink); }
 
 /* One attention moment: a card that has just arrived. It is used once per order,
    never as a general hover effect. The colour-only longhand, and it lands on the
@@ -1671,6 +1702,330 @@
 .stafflist__empty {
   font-size: 0.8125rem;
   color: var(--ink-mute);
+}
+
+/* ============================== order composer =========================== */
+
+/*
+ * The New order bar. It sits above the status tabs, only for waiter and manager,
+ * and is the one control on the board that starts work rather than moves it. It
+ * is not sticky: the status tabs stay the only fixed chrome.
+ */
+.ordersbar {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 12px var(--gutter) 0;
+}
+
+.ordersbar__new { min-height: 48px; }
+
+/*
+ * The sheet. On a phone it rises from the bottom and uses the full width; on a
+ * wide screen it is a centred panel. The body scrolls, the head and foot stay
+ * put, so Send is always reachable without scrolling past a long menu.
+ */
+.composer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+.composer__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 560px);
+  max-height: 94svh;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+
+.composer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+
+.composer__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.125rem;
+  color: var(--ink);
+}
+
+.composer__close {
+  min-height: 44px;
+  padding: 0 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.composer__close:hover { color: var(--petrol); border-bottom-color: var(--petrol); }
+
+.composer__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px var(--gutter) 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.composer__types {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.composer__type {
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.composer__type[aria-pressed='true'] {
+  background: var(--petrol);
+  border-color: var(--petrol);
+  color: var(--on-petrol);
+}
+
+.composer__type[disabled] { opacity: 0.45; pointer-events: none; }
+
+.composer__field { display: flex; flex-direction: column; gap: 5px; }
+
+.composer__label {
+  font-size: 0.8125rem;
+  color: var(--ink-mute);
+}
+
+.composer__field input,
+.composer__field select,
+.composer__field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--chalk-deep);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.composer__field textarea { resize: vertical; line-height: 1.4; }
+
+.composer__field input:focus,
+.composer__field select:focus,
+.composer__field textarea:focus {
+  outline: none;
+  border-color: var(--petrol);
+}
+
+.composer__field input:focus-visible,
+.composer__field select:focus-visible,
+.composer__field textarea:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 1px;
+}
+
+.composer__count {
+  font-size: 0.75rem;
+  color: var(--ink-mute);
+  text-align: right;
+}
+
+.composer__count[data-tone='bad'] { color: var(--oxblood); font-weight: 600; }
+
+.composer__section { display: flex; flex-direction: column; gap: 6px; }
+
+.composer__heading {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.composer__group { margin-top: 8px; }
+
+.composer__groupname {
+  padding-bottom: 3px;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-mute);
+}
+
+.composer__dishes { list-style: none; }
+
+.composer__dish {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+
+.composer__dishname {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+.composer__dishalt {
+  display: block;
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink-mute);
+}
+
+.composer__dishprice {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--petrol);
+  white-space: nowrap;
+}
+
+.composer__dishstep { display: inline-flex; align-items: center; gap: 5px; }
+
+.composer__dishstep .count { min-width: 20px; }
+
+.composer__dish--finished .composer__dishname,
+.composer__dish--finished .composer__dishprice { color: var(--ink-mute); }
+
+.composer__finished {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--chalk-deep);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-mute);
+  white-space: nowrap;
+}
+
+.composer__none {
+  padding: 12px 0;
+  font-size: 0.875rem;
+  color: var(--ink-mute);
+}
+
+.composer__cart { list-style: none; }
+
+.composer__line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: 48px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.composer__linename {
+  min-width: 0;
+  flex: 1 1 140px;
+  font-size: 0.9375rem;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+.composer__lineprice {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--petrol);
+  white-space: nowrap;
+}
+
+.composer__steps { display: inline-flex; align-items: center; gap: 5px; }
+
+.composer__cartempty {
+  padding: 8px 0;
+  font-size: 0.875rem;
+  color: var(--ink-mute);
+}
+
+.composer__error {
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--oxblood) 45%, var(--line));
+  border-radius: var(--radius);
+  background: var(--oxblood-tint);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.composer__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px var(--gutter) max(12px, env(safe-area-inset-bottom, 0));
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.composer__total {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-right: auto;
+  font-size: 0.75rem;
+  color: var(--ink-mute);
+}
+
+.composer__total strong {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.composer__send {
+  flex: 1 1 auto;
+  max-width: 260px;
+  min-height: 48px;
+}
+
+@media (min-width: 720px) {
+  .composer { align-items: center; padding: 24px; }
+  .composer__panel { border-radius: var(--radius-card); max-height: 88svh; }
+}
+
+@media (max-width: 380px) {
+  .composer__body { padding-left: 14px; padding-right: 14px; }
+  .composer__foot { gap: 8px; padding-left: 14px; padding-right: 14px; }
+  .composer__send { max-width: none; padding: 0 12px; }
+  .composer__dish { grid-template-columns: minmax(0, 1fr) auto; }
+  .composer__dishstep { grid-column: 2; justify-self: end; }
 }
 
 /* ============================== temporary password ====================== */

@@ -41,6 +41,19 @@ const PAGE_LIMIT = 100;
    right screen; the refusal itself is the server's job. */
 const HISTORY_ROLES = ['waiter', 'kitchen', 'manager'];
 
+/*
+ * Slice 2B labels, English only for V1 (AGENTS.md rule 27). One block, so the
+ * receipt link and the Takeaway place can be translated in one edit later.
+ */
+const HISTORY_TEXT = Object.freeze({
+  takeaway: 'Takeaway',
+  receipt: 'Receipt',
+  receiptFor: 'Receipt for {id}'
+});
+
+/* Only these two roles may read a receipt; the server enforces it too. */
+const RECEIPT_ROLES = ['waiter', 'manager'];
+
 const state = {
   config: null,
   i18n: null,
@@ -253,6 +266,7 @@ function enter() {
  *  id for a table that has been taken out of service since the order was placed. */
 function placeLabel(order) {
   const { i18n, config } = state;
+  if (order.order_type === 'takeaway' || !order.table_or_room) return HISTORY_TEXT.takeaway;
   const { tables = [], rooms = [] } = config?.locations ?? {};
   const room = rooms.find((r) => String(r.id) === String(order.table_or_room));
   const table = tables.find((t) => String(t.id) === String(order.table_or_room));
@@ -319,6 +333,13 @@ function renderRows() {
       ? `<p class="hist__note"><b>${escapeHtml(i18n.t('staff.guestNote'))}:</b> ${escapeHtml(o.note)}</p>`
       : '';
 
+    /* A receipt exists only for a staff-created order, and only these two roles
+       may open one. The server refuses the rest regardless of this link. */
+    const receipt = RECEIPT_ROLES.includes(state.staff?.role) && o.created_by
+      ? ` <a class="hist__receipt" href="/staff/receipt?id=${encodeURIComponent(o.id)}"
+           aria-label="${escapeHtml(HISTORY_TEXT.receiptFor.replace('{id}', o.id))}">${escapeHtml(HISTORY_TEXT.receipt)}</a>`
+      : '';
+
     /*
      * data-label on every cell so the phone layout can restyle the table into
      * stacked records without a second set of markup or a second render path. The
@@ -330,7 +351,7 @@ function renderRows() {
      * and the status last. A comment in the stylesheet says the same thing.
      */
     return `<tr class="hist__row">
-      <td data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}"><span class="hist__ref">${escapeHtml(o.id)}</span></td>
+      <td data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}"><span class="hist__ref">${escapeHtml(o.id)}</span>${receipt}</td>
       <td data-label="${escapeHtml(i18n.t('staff.historyFilterDate'))}">${escapeHtml(deliveredDate(o) || i18n.t('staff.notRecorded'))}</td>
       <td data-label="${escapeHtml(i18n.t('staff.sinceSent'))}"><span class="hist__time">${escapeHtml(createdClock(o, i18n))}</span></td>
       <td data-label="${escapeHtml(i18n.t('staff.deliveredAt'))}">${deliveredCell}</td>
