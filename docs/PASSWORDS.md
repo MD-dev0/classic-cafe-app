@@ -62,13 +62,12 @@ copy the real `data\config.json`, `orders.db` or `.session-secret`.
    set DATA_DIR=C:\Users\user\AppData\Local\Temp\opencode\classic-cafe-data
    ```
 
-6. CMD window: Server — test folder. A phone on the same private network can
-   reach the test server only when `HOST` is set; without it, only this PC can
-   connect. Never use the customer Wi-Fi.
+6. CMD window: Server — test folder. Leave `HOST` unset: the test server stays on
+   loopback and only this PC can connect. For a phone, use the optional home-Wi-Fi
+   section below, never the café network or the customer Wi-Fi.
 
    ```cmd
    set PORT=3125
-   set HOST=0.0.0.0
    ```
 
 7. CMD window: Server — test folder.
