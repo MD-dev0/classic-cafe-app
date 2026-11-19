@@ -432,7 +432,9 @@ shows the order number, items, total, and the staff member's name.
 
 ### Steps
 
-1. Add migrations in `src/db.js` for `order_type` (`table` / `room` / `takeaway`),
+1. Add migrations in `src/db.js` for `order_type` (`table` / `room` / `takeaway`;
+   staff orders are **table or takeaway only**, the staff endpoint rejects `room`,
+   and `room` remains only for legacy guest orders and hotel mode in V4),
    `created_by` (username snapshot), and `created_by_name` (display-name
    snapshot). Backfill existing rows from configured locations. Guest orders keep
    no staff stamp.
@@ -444,16 +446,21 @@ shows the order number, items, total, and the staff member's name.
    and after = the saved order summary.
 3. Add `GET /api/orders/:id` (staff only, permitted roles) for receipt reprint.
 4. Add a compact “New order” composer to the Orders tab: table/takeaway choice,
-   dish search, quantities, note, total, send. Add a receipt view with a print
-   action and large, readable totals. Every staff-facing status and receipt
-   wording says **Completed**, never Delivered.
+   dish search, quantities, note, total, send. Add a separate receipt page at
+   `/staff/receipt?id=...` with a print action and large, readable totals. The
+   receipt prints no status. Board lane and history labels still say **Delivered**
+   until 3B; that wording change stays in 3B.
 5. Add the section to `scripts/test-v1.js`.
 
 ### Files expected
 
-`src/db.js`, `src/api.js`, `public/staff.html`,
+`src/db.js`, `src/api.js`, `server.js`, `public/staff.html`,
 `public/assets/js/staff.js`, `public/assets/css/staff.css`,
-`public/assets/js/i18n.js`, `scripts/test-v1.js`.
+`public/receipt.html`, `public/assets/js/receipt.js`,
+`public/assets/css/receipt.css`, `public/history.html`,
+`public/assets/js/history.js`, `public/assets/css/history.css`,
+`scripts/e2e.js`, `scripts/lint-data.js`, `scripts/test-v1.js`,
+`README.md`.
 
 ### Test that proves it
 
