@@ -2084,6 +2084,143 @@ let histFixture = null;
   await step('delivered');
 }
 
+/* 7d. Staff order entry, the receipt and the recorded print. */
+group('7d. Staff order entry, receipt and print');
+{
+  /*
+   * The live counterpart to the 5b static checks: a real staff order over HTTP,
+   * a real receipt read, two real prints, and the audit rows they must leave.
+   * Everything is read back from DATA_DIR, so this proves what the server
+   * stored rather than what a response promised.
+   *
+   * It sits after 7c on purpose: group 7 checks that the board's newest order is
+   * the one group 3 placed, so an order created earlier here would displace it.
+   *
+   * The suite's documented run is the manager test account (SLICE_2_PLAN 2C).
+   * A kitchen or owner account cannot take an order at all, so that case is a
+   * failed setup check with a readable reason rather than a silent skip.
+   */
+  const me = (await call('/api/session')).json?.staff ?? null;
+  const table = TABLES[0] ?? null;
+  const a = orderFixture.first;
+  const b = orderFixture.second;
+  const canTakeOrders = ['waiter', 'manager'].includes(me?.role);
+
+  const auditRows = (subject) => {
+    const raw = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+    try {
+      return raw
+        .prepare('SELECT at, actor, actor_name, role, action, after_json FROM AUDIT_LOG WHERE subject = ? ORDER BY id')
+        .all(subject);
+    } finally {
+      raw.close();
+    }
+  };
+  const detailOf = (row) => {
+    try { return JSON.parse(row?.after_json ?? '{}'); } catch { return {}; }
+  };
+
+  check('the e2e account may take an order and print a receipt',
+    canTakeOrders, `role ${me?.role ?? 'none'} - run as the manager test account`);
+
+  if (!canTakeOrders || !table || !a || !b) {
+    console.log('  skipped  staff order and receipt checks (need a waiter or manager account and a configured table)');
+  } else {
+    const expectedTotal = a.price * 2 + b.price;
+    const created = await call('/api/staff/orders', {
+      method: 'POST',
+      body: {
+        type: 'table',
+        location: table.id,
+        items: [{ id: a.id, quantity: 2 }, { id: b.id, quantity: 1 }],
+        note: 'e2e staff order',
+        // None of these may be trusted: the server prices and stamps the order.
+        unit_price: 1,
+        total: 1,
+        created_by: 'somebody-else',
+        created_by_name: 'Somebody Else'
+      }
+    });
+    const placed = created.json?.order ?? null;
+    const staffOrderId = placed?.id ?? null;
+    const orderPath = `/api/orders/${encodeURIComponent(staffOrderId ?? '')}`;
+
+    check('a manager creates a table order from the board', created.status === 201,
+      `got ${created.status} ${created.text.slice(0, 80)}`);
+    check('  ...stamped with the signed-in account and name',
+      placed?.created_by === USER && placed?.created_by_name === me.name,
+      `${placed?.created_by} / ${placed?.created_by_name}`);
+    check('  ...as a table order at the chosen table, starting New',
+      placed?.order_type === 'table' && placed?.table_or_room === table.id && placed?.status === 'new',
+      `${placed?.order_type} ${placed?.table_or_room} ${placed?.status}`);
+    check('  ...with the total recomputed from the saved line prices',
+      placed?.total === expectedTotal, `${placed?.total} against ${expectedTotal}`);
+    check('  ...so a price or a staff name sent by the browser was ignored',
+      placed?.total !== 1 && placed?.created_by !== 'somebody-else');
+
+    const receipt = await call(orderPath);
+    check('the receipt reads back over HTTP', receipt.status === 200, `got ${receipt.status}`);
+    check('  ...with the order number, place, staff name and total',
+      receipt.json?.order?.id === staffOrderId &&
+      receipt.json?.order?.place === (table.label ?? table.id) &&
+      receipt.json?.order?.created_by_name === me.name &&
+      receipt.json?.order?.total === expectedTotal,
+      receipt.json?.order?.place);
+    check('  ...and every line with its quantity and line total',
+      receipt.json?.order?.items?.length === 2 &&
+      receipt.json?.order?.items?.find((l) => l.menu_item_id === a.id)?.quantity === 2 &&
+      receipt.json?.order?.items?.find((l) => l.menu_item_id === a.id)?.line_total === a.price * 2);
+    check('  ...carrying no status, kitchen note or customer field',
+      !('status' in (receipt.json?.order ?? {})) &&
+      !('note' in (receipt.json?.order ?? {})) &&
+      !('customer_name' in (receipt.json?.order ?? {})));
+
+    const afterRead = auditRows(staffOrderId);
+    check('opening a receipt writes nothing to the audit log',
+      afterRead.length === 1 && afterRead[0]?.action === 'order.created',
+      afterRead.map((r) => r.action).join(',') || 'no rows');
+    check('  ...while order.created names the account, its name and its role',
+      afterRead[0]?.actor === USER && afterRead[0]?.actor_name === me.name &&
+      afterRead[0]?.role === me.role && !!afterRead[0]?.at);
+
+    const first = await call(`${orderPath}/print`, { method: 'POST' });
+    check('the first print is recorded as print number 1',
+      first.status === 200 && first.json?.reprint === false && first.json?.print_number === 1,
+      `got ${first.status} ${JSON.stringify(first.json)}`);
+    const afterFirst = auditRows(staffOrderId).filter((r) => r.action.startsWith('receipt.'));
+    check('  ...as one receipt.printed row naming the account and role',
+      afterFirst.length === 1 &&
+      afterFirst[0]?.action === 'receipt.printed' &&
+      afterFirst[0]?.actor === USER &&
+      afterFirst[0]?.actor_name === me.name &&
+      afterFirst[0]?.role === me.role,
+      afterFirst.map((r) => r.action).join(','));
+    check('  ...carrying print number 1', detailOf(afterFirst[0]).print_number === 1);
+
+    const second = await call(`${orderPath}/print`, { method: 'POST' });
+    check('a second tap is recorded as a reprint with the next number',
+      second.status === 200 && second.json?.reprint === true && second.json?.print_number === 2,
+      `got ${second.status} ${JSON.stringify(second.json)}`);
+
+    const afterBoth = auditRows(staffOrderId);
+    const printedRows = afterBoth.filter((r) => r.action === 'receipt.printed');
+    const reprintRows = afterBoth.filter((r) => r.action === 'receipt.reprinted');
+    check('the audit log holds exactly one receipt.printed and one receipt.reprinted',
+      printedRows.length === 1 && reprintRows.length === 1,
+      afterBoth.map((r) => r.action).join(','));
+    check('  ...the reprint naming the account and carrying print number 2',
+      reprintRows[0]?.actor === USER && reprintRows[0]?.actor_name === me.name &&
+      reprintRows[0]?.role === me.role && detailOf(reprintRows[0]).print_number === 2);
+
+    // Leave no open test order behind for whoever reads the board next.
+    if (me.role === 'manager') {
+      for (const step of ['preparing', 'ready', 'delivered']) {
+        await call(`${orderPath}/status`, { method: 'POST', body: { status: step } });
+      }
+    }
+  }
+}
+
 /* 8. The QR codes. */
 group('8. QR codes');
 {

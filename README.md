@@ -592,6 +592,57 @@ venue nothing to run.
 
 ---
 
+## Receipts and the audit trail
+
+Staff take orders on `/staff` with **New order**: table or takeaway only, no room
+picker and no customer field. The order is stamped with the signed-in person's
+username and name, and every price is copied from the menu on the server, so a
+browser cannot choose a total.
+
+A receipt is opened from the board card or the history row by a waiter or manager.
+Kitchen and owner get no access to one (`403`). The page is:
+
+```text
+http://localhost:3125/staff/receipt?id=<order number>
+```
+
+It shows the brand, the exact line **Order receipt, not a tax invoice**, the order
+number (prefix from `service.ticketPrefix`), the place (Table 4 or Takeaway), the
+order time, every line with its quantity and line total, the total in the
+configured currency, and **Taken by <staff name>**. It prints no status, no
+kitchen note, no tax number and no customer data.
+
+**Printing is recorded.** The page's **Print** button calls
+`POST /api/orders/:id/print` before the browser dialog opens:
+
+- the first print writes `receipt.printed` with print number 1;
+- every later print writes `receipt.reprinted` with the next print number, and
+  the page adds a **REPRINT** banner with the reprint time;
+- opening a receipt records nothing; a cancelled dialog still counts, because the
+  tap is the recorded event;
+- printing from the browser's own menu is not recorded. Use the page's button.
+
+80 mm roll is the default and **A4** is selectable on the page. Both go through the
+browser's own print dialog; there is no printer driver or hardware integration.
+Receipt and composer labels are **English only** in V1, kept in one constants block
+per page (`AGENTS.md` rule 27).
+
+The last 20 audit rows can be read without a browser:
+
+```cmd
+npm.cmd run audit
+```
+
+It reads `DATA_DIR\orders.db` (or the default `data\orders.db`), prints the time,
+actor name, role, action and subject, and never prints the stored before/after
+detail. It opens the database read-only and writes nothing, so it is safe to run
+beside a live server.
+
+The audit log itself is append-only: the database refuses `UPDATE` and `DELETE` on
+`AUDIT_LOG`. `AGENTS.md` rule 11 lists every event that must be recorded.
+
+---
+
 ## Testing
 
 ```
@@ -607,6 +658,7 @@ npm run test:e2e    # the full gate over real HTTP (server must be running,
                     # and STAFF_PASSWORD must be set - see below)
 npm run backup           # a consistent copy of the database, server running
 npm run restore-check    # open the newest backup and count the orders in it
+npm run audit            # the last 20 audit rows, read-only, never the detail
 npm run reset-demo       # DEMO_MODE=1 and --yes required; backs up first
 ```
 

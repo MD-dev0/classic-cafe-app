@@ -14,7 +14,8 @@ done the manual phone check. Update this file and commit at the end of every sli
 - [ ] **Slice 2 — Staff order entry and receipt**
   Staff can create table or takeaway orders. Each order is stamped with the staff
   member's username and name. A receipt shows order number, items, total, staff
-  name, and place.
+  name, and place. Code complete 2026-11-20 (2A, 2B and 2C committed); awaiting
+  the owner's phone check before the slice is ticked.
 
 - [ ] **Slice 3 — Customer ordering off, kitchen flow, item availability**
   Customers can browse but cannot send orders. Staff move orders
@@ -40,7 +41,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 
 - [x] 2A — data, server, audit and tests (no UI)
 - [x] 2B — composer, printable receipt, board and history
-- [ ] 2C — docs, live e2e and owner checklist
+- [x] 2C — docs, live e2e and owner checklist
 
 2A adds staff table/takeaway order creation stamped with the signed-in account,
 server-side pricing and stock refusal, receipt read, and the transactional
@@ -53,6 +54,12 @@ and stock refresh, no customer fields), the printable receipt at
 `/staff/receipt?id=...` with an 80 mm/A4 toggle and server-recorded print and
 reprint, and Takeaway plus Receipt labels on the board and history. New English
 labels live in one constants block per page, per the V1 exception.
+
+2C records the receipt and its print/reprint audit in `README.md` and
+`docs/V1_PLAN.md` §6, and adds the live e2e checks as the manager account: staff
+order creation, receipt read, first print, reprint, and the audit rows each one
+leaves behind. The existing guest-order checks are unchanged. Slice 2 is code
+complete and stays unticked until the owner's phone check passes.
 
 ## Before go-live
 

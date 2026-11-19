@@ -431,6 +431,11 @@ shows the order number, items, total, and the staff member's name.
 
 **Target time:** about 2 hours.
 
+**Status (2C, 2026-11-20):** code complete and committed in three parts —
+`45dbbfb` (2A: data, server, audit, tests), `6fe6f71` (2B: composer, receipt,
+board and history) and 2C (docs and live e2e). Slice 2 is **not ticked**: the
+owner's phone check below is still outstanding.
+
 **Detailed source:** `docs/SLICE_2_PLAN.md` is the detailed, approved plan for
 this slice; where this section is shorter, that file wins.
 
@@ -458,7 +463,19 @@ this slice; where this section is shorter, that file wins.
    `/staff/receipt?id=...` with a print action and large, readable totals. The
    receipt prints no status. Board lane and history labels still say **Delivered**
    until 3B; that wording change stays in 3B.
+   The page's Print button is the only recorded print path: it calls
+   `POST /api/orders/:id/print` before the browser dialog opens, so opening a
+   receipt records nothing while a cancelled dialog still counts. Printing from
+   the browser's own menu is not recorded (`AGENTS.md` rule 11). The receipt is
+   80 mm roll by default with A4 selectable, through the browser only.
+   New receipt and composer labels are **English only** in V1, in one constants
+   block per page (`AGENTS.md` rule 27).
 5. Add the section to `scripts/test-v1.js`.
+6. 2C adds the live e2e checks as the manager account: staff order creation,
+   receipt read, first print, reprint, and the audit rows. The existing
+   guest-order checks stay untouched. 2C also documents receipt printing in
+   `README.md`, and adds `scripts/show-audit.js` with `npm run audit` to read the
+   last 20 audit rows read-only.
 
 ### Files expected
 
@@ -468,7 +485,7 @@ this slice; where this section is shorter, that file wins.
 `public/assets/css/receipt.css`, `public/history.html`,
 `public/assets/js/history.js`, `public/assets/css/history.css`,
 `scripts/e2e.js`, `scripts/lint-data.js`, `scripts/test-v1.js`,
-`README.md`.
+`scripts/show-audit.js`, `package.json`, `README.md`.
 
 ### Test that proves it
 
@@ -491,15 +508,36 @@ this slice; where this section is shorter, that file wins.
 - the order appears on the board as New, and an `order.created` audit entry
   exists for each order.
 
+2C adds the live e2e checks against a throwaway `DATA_DIR`, run as the manager
+account:
+
+- a staff table order is created over HTTP and stamped with the signed-in
+  account, and the total is recomputed from the saved line prices;
+- the receipt reads back with the order number, place, staff name and total, and
+  writing no audit row;
+- the first print answers `receipt.printed` with print number 1, the second
+  `receipt.reprinted` with print number 2;
+- `AUDIT_LOG` holds exactly one `order.created`, one `receipt.printed` and one
+  `receipt.reprinted` for that order, each with the actor name and role;
+- `npm run audit` prints the last 20 rows read-only and never the before/after
+  detail.
+
 ### Manual phone check
 
 As a waiter, create one table order and one takeaway order. Open the receipt on
 the phone: it must show the order number, every item, the total, and your own name.
 Print or save it once. Confirm the order appears on the board with the right place.
+The receipt and composer labels are English in this slice (recorded exception,
+`AGENTS.md` rule 27); the 80 mm and A4 layouts must both fit the roll and the
+sheet without a second page.
 
 ### Commit
 
-`v1 slice 2: staff order entry and receipt`
+Three commits, one per part:
+
+- `v1 slice 2a: add staff order creation, receipt data and print audit`
+- `v1 slice 2b: add staff order composer and printable receipt`
+- `v1 slice 2c: document and verify staff order entry`
 
 ---
 
