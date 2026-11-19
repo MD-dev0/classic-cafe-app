@@ -127,8 +127,8 @@ it refuses a folder that already holds accounts it did not create.
    ```
 
    The suite signs in with the temporary password, replaces it through the API,
-   then runs all 347 checks as manager. Afterwards that account has
-   `E2E_STAFF_PASSWORD`.
+   then runs all checks as manager; all checks should pass. Afterwards that
+   account has `E2E_STAFF_PASSWORD`.
 
 4. Clean up.
 
