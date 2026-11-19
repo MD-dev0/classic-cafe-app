@@ -54,6 +54,7 @@ The owner checklist before the café uses this app. Every line must be true.
 - [ ] Remove the imported showcase/demo staff accounts from `STAFF`.
 - [ ] Create real per-person accounts with `scripts/add-staff.js`.
 - [ ] Remove the demo hint from the login screen (1B removed it; confirm it is gone).
+- [ ] Set the venue config to tables only — no rooms.
 - [ ] Confirm `service.customerOrdering` is `false`.
 - [ ] Confirm the app is not reachable from the internet or the café network while
       it has demo or showcase accounts, or while `service.customerOrdering` is on.
