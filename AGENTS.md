@@ -51,9 +51,13 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     reason, and record who did it.
 11. **The audit log is append-only.** No update or delete of audit entries. It
     must cover: order created, every status change, void, edit, availability
-    change, expense added, and login success and failure. Edits store before and
-    after values, not just “edited”. Never record a password or password hash in
-    the audit log.
+    change, receipt printed (`receipt.printed`), receipt reprinted
+    (`receipt.reprinted`, with the print number), expense added, and login success
+    and failure. Edits store before and after values, not just “edited”. Never
+    record a password or password hash in the audit log. Guest orders are a
+    recorded exception only until 3A: the guest endpoint is switched off in 3A,
+    nothing is deployed before then, and guest ordering must write an
+    `order.created` audit entry before it is ever enabled for any venue.
 12. **Call it “sales minus recorded expenses”, never profit.** This includes UI
     copy, API field names, tests, and comments.
 13. **Run tests after every change.** At minimum `npm.cmd test`. Run
@@ -111,6 +115,10 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     variables or config (`PORT`, `HOST`, `DATA_DIR`, and the venue config), never
     from code that only works on one host. With no `HOST`, the server listens on
     `127.0.0.1` only; the café start script sets `HOST=0.0.0.0` explicitly.
+27. **New Slice 2 receipt and composer labels are English only.** This is a
+    recorded exception for V1. Keep every new English string in one clearly named
+    constants block so translating later is one edit. Do not add partial keys to
+    `data/config.example.json`, and do not invent translations.
 
 ## 3. V1 scope — nothing more
 
@@ -126,7 +134,9 @@ V1 is exactly:
 - Customer ordering is **off** and **fails closed**: missing or anything other
   than `true` counts as off. The server rejects guest submissions however they are
   sent, and the guest page has no cart and no send button.
-- Staff create orders, table or takeaway, stamped with the staff member's name.
+- Staff create orders of type **table or takeaway only**, stamped with the staff
+  member's username and display name. The staff endpoint rejects `room`; the
+  database may still hold `room` for legacy guest orders and hotel mode (V4).
 - A receipt showing order number, items, total, and staff name.
 - Kitchen statuses: **New → Preparing → Ready → Completed**.
 - Item availability: **available / low / finished**.
@@ -158,6 +168,7 @@ Roles are canonical lowercase keys, not display strings. Confirmed matrix:
 | View all active orders | yes | yes | yes | no |
 | View sales totals | no | no | yes | yes |
 | Create table/takeaway order | yes | no | yes | no |
+| Open and print a receipt | yes | no | yes | no |
 | Move New → Preparing | no | yes | yes | no |
 | Move Preparing → Ready | no | yes | yes | no |
 | Move Ready → Completed | yes | no | yes | no |
@@ -204,17 +215,21 @@ value into chat, a file, or a commit.
 
 ## 6. Where things live
 
-- `server.js` — static routing, QR redirects, boot, port selection, WAL checkpoint.
+- `server.js` — static routing, the `/staff/receipt` page route, QR redirects,
+  boot, port selection, WAL checkpoint.
 - `src/api.js` — every JSON route and the current staff-only gate.
 - `src/auth.js` — scrypt hashing, sessions, cookies, signed-in staff lookup from
   the `STAFF` table.
 - `src/db.js` — schema, migrations, menu seed, orders, staff accounts, audit log,
   settings, stock.
 - `src/config.js` — reads config/menu from `data/`, env overrides.
-- `public/staff.html`, `public/assets/js/staff.js` — staff board, menu, history,
-  codes, profile.
+- `public/staff.html`, `public/assets/js/staff.js` — staff board, order composer,
+  menu, history, codes, profile.
 - `public/history.html`, `public/assets/js/history.js` — standalone history page.
 - `public/print.html`, `public/assets/js/print.js` — printable QR sheet.
+- `public/receipt.html`, `public/assets/js/receipt.js`,
+  `public/assets/css/receipt.css` — printable staff order receipt, 80 mm roll or
+  A4 through the browser.
 - `public/index.html`, `public/assets/js/guest.js` — guest menu/ordering.
 - `data/config.json` — venue data only (brand, currency, languages, locations,
   `service.customerOrdering`); never printed.
@@ -223,7 +238,8 @@ value into chat, a file, or a commit.
 - `scripts/backup.js`, `scripts/restore-check.js`, `scripts/nightly.js`,
   `scripts/install-nightly-backup.js` — backup, restore proof, scheduled wrapper,
   and the Task Scheduler installer.
-- `scripts/e2e.js`, `scripts/test-hosting.js`, `scripts/test-v1.js` — tests.
+- `scripts/e2e.js`, `scripts/test-hosting.js`, `scripts/lint-data.js`,
+  `scripts/test-v1.js` — tests and data lint.
 
 ## 7. Definition of done for V1
 
