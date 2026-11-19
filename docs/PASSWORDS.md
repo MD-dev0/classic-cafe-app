@@ -106,19 +106,20 @@ it refuses a folder that already holds accounts it did not create.
    working when each person chooses their own password. Note the manager's
    temporary password — you need it in step 3.
 
-2. Server window — start the server on port 3125 against that folder.
+2. Server window — start the server on port 3125 against that folder. Leave
+   `HOST` unset: the preview then stays on loopback and only this computer can
+   connect.
 
    ```cmd
    set DATA_DIR=C:\Users\user\AppData\Local\Temp\opencode\classic-cafe-preview
    set PORT=3125
-   set HOST=0.0.0.0
    npm.cmd start
    ```
 
 3. Scripts window — run e2e with the manager's temporary password.
 
    ```cmd
-   set BASE=http://localhost:3125
+   set BASE=http://127.0.0.1:3125
    set E2E_STAFF_USERNAME=preview-manager
    set E2E_STAFF_TEMP_PASSWORD=<the manager's temporary password from step 1>
    set E2E_STAFF_PASSWORD=<a new password, 8 characters or more>
@@ -139,8 +140,40 @@ it refuses a folder that already holds accounts it did not create.
      rd /s /q "%DATA_DIR%"
      ```
 
+   - Clear the variable from the window:
+
+     ```cmd
+     set DATA_DIR=
+     ```
+
    The preview folder is fake data only. Never copy it over `data\`, and never
    point `DATA_DIR` at the café's folder.
+
+## Phone check on my own home Wi-Fi only (never the café network)
+
+Optional. Skip it for a preview on the café PC. Never do this on the café network
+or on the customer Wi-Fi: passwords cross plain HTTP on the local network.
+
+1. Server window — press Ctrl+C to stop the loopback server, then start it again
+   so a phone can connect. `DATA_DIR` and `PORT` stay as they are.
+
+   ```cmd
+   set HOST=0.0.0.0
+   npm.cmd start
+   ```
+
+2. Phone — connect to your own private home Wi-Fi, open the LAN address the
+   server prints (for example `http://192.168.1.20:3125/staff`) and do the same
+   steps as on the café PC.
+
+3. Server window — when the check is done, press Ctrl+C to stop the server, and
+   clear the variable so the next start stays on loopback.
+
+   ```cmd
+   set HOST=
+   ```
+
+Do not leave a server started with `HOST=0.0.0.0` running after the check.
 
 ## 1. Create a new person's account
 
