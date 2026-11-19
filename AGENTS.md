@@ -25,8 +25,10 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
    owner explicitly asks.
 2. **Never push, never change git remotes, never deploy.** Local commits are
    allowed. A commit is not a release.
-3. **Never delete files.** This includes backups, old data, screenshots, and
-   “unused” code. If something looks disposable, ask first.
+3. **Never delete files.** This binds the agent: never run a delete command, and
+   never remove backups, old data, screenshots, or “unused” code. The owner may
+   delete a throwaway preview folder outside the repository by hand; the agent
+   never runs delete commands. If something looks disposable, ask first.
 4. **Never print, echo, paste, or commit secrets.** That includes `.env` values,
    the contents of `data/config.json`, `data/.session-secret`, and password
    hashes. Scripts may read them; chat output and commits must not contain them.
@@ -53,11 +55,12 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     must cover: order created, every status change, void, edit, availability
     change, receipt printed (`receipt.printed`), receipt reprinted
     (`receipt.reprinted`, with the print number), expense added, and login success
-    and failure. Edits store before and after values, not just “edited”. Never
-    record a password or password hash in the audit log. Guest orders are a
-    recorded exception only until 3A: the guest endpoint is switched off in 3A,
-    nothing is deployed before then, and guest ordering must write an
-    `order.created` audit entry before it is ever enabled for any venue.
+    and failure. Printing from the browser's own menu is not recorded; the receipt
+    page's Print button is the supported path. Edits store before and after values,
+    not just “edited”. Never record a password or password hash in the audit log.
+    Guest orders are a recorded exception only until 3A: the guest endpoint is
+    switched off in 3A, nothing is deployed before then, and guest ordering must
+    write an `order.created` audit entry before it is ever enabled for any venue.
 12. **Call it “sales minus recorded expenses”, never profit.** This includes UI
     copy, API field names, tests, and comments.
 13. **Run tests after every change.** At minimum `npm.cmd test`. Run
@@ -68,12 +71,14 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
     slice until its test passes and the manual phone check is done.
 16. **Ask before any decision not already written down.** Proposed defaults live
     in `docs/V1_PLAN.md`; they are not approved until the owner says so.
-17. **Customers can never place an order.** `service.customerOrdering` is on only
-    for the literal value `true`; missing, false, or anything else means off. While
-    it is off the server refuses the guest order endpoint, even for a hand-made
-    request, and the guest page shows no cart and no send button. Only a signed-in
-    staff account whose role allows it can create an order. The old guest-ordering
-    code stays, unreachable while the flag is off.
+17. **Customers can never place an order.** From Slice 3A on,
+    `service.customerOrdering` is on only for the literal value `true`; missing,
+    false, or anything else means off. While it is off the server refuses the
+    guest order endpoint, even for a hand-made request, and the guest page shows
+    no cart and no send button. Only a signed-in staff account whose role allows
+    it can create an order. Until 3A the guest endpoint exists for development and
+    tests only: nothing is exposed or deployed (rules 21 to 26). The old
+    guest-ordering code stays, unreachable while the flag is off.
 18. **Password recovery never reveals a password.** Anyone signed in may change
     their own password by entering the current one. A manager may reset a waiter or
     kitchen account and may unlock a locked account; the one-time temporary
@@ -150,8 +155,10 @@ V1 is exactly:
   backup folder, and USB copy folder are configurable; a missed run can be
   documented to start as soon as possible.
 
-Status mapping: the database keeps `delivered` and `delivered_at`; every
-staff-facing label, receipt line, and history wording says **Completed**.
+Status mapping: the database keeps `delivered` and `delivered_at`. Every
+staff-facing label, receipt line, and history wording becomes **Completed** in
+Slice 3B, not before. Until 3B the board and history say **Delivered**, and the
+receipt prints no status.
 
 Out of scope for V1: customer ordering, customer accounts, customer data,
 payments, delivery, loyalty, stock counts, supplier purchasing, multi-venue,
@@ -248,9 +255,13 @@ passes, the live end-to-end suite passes, the audit log covers every required
 event, and the owner has done each slice's manual phone check. No slice is “done”
 because the code looks right.
 
+Before any app update on the café PC, back up `orders.db` and run the restore
+check first.
+
 ## 8. Decisions and next step
 
 The owner confirmed the planning defaults on 2026-11-15, and approved the Slice 1
 plan the same day with the additions recorded in `docs/V1_PLAN.md` §3 (simple
-passwords, 7-day temporary passwords, the 3A go-live rule). Slice 1 work is in
-progress; `PROGRESS.md` records which sub-step is done.
+passwords, 7-day temporary passwords, the 3A go-live rule). Slice 1 is done
+(2026-11-19) and Slice 2 is in progress; `PROGRESS.md` records the current
+sub-step.
