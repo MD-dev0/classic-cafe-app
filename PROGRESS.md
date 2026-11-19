@@ -7,7 +7,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 
 ## The five slices
 
-- [ ] **Slice 1 — Access, accounts and server-side roles** — code complete, awaiting owner checks
+- [x] **Slice 1 — Access, accounts and server-side roles** — done 2026-11-19; tests and owner checks passed
   Per-person accounts with `waiter` / `kitchen` / `manager` / `owner` roles, and
   server checks on every protected route. Owner is read-only.
 
@@ -34,7 +34,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 - [x] 1A — roles, server-side route permissions, append-only audit foundation
 - [x] 1B — accounts in the database
 - [x] 1C — passwords, resets and unlock
-- [ ] 1D — tests and cleanup — code complete, awaiting owner checks
+- [x] 1D — tests and cleanup
 
 ## Before go-live
 
@@ -80,3 +80,5 @@ The owner checklist before the café uses this app. Every line must be true.
   server-restricted to waiter and kitchen accounts; owner may only change their
   own password; every change/reset/unlock is audited with no secrets. add-staff
   and set-password.js store only hashes and never print secrets.
+- Slice 1 marked done on 2026-11-19: `npm.cmd test` passed, the preview e2e
+  passed, and the owner finished the manual hand checks. Slice 2 has not started.
