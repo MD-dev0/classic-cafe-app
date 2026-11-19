@@ -516,6 +516,7 @@ scripts/
   check-order-ids.js      proves ticket numbering past GH-9999
   backup.js               a consistent copy of the database, server running
   restore-check.js        opens a backup and counts the orders in it
+  show-audit.js           the last 20 audit rows, read-only
   reset-demo.js           clears demo orders after a guarded, backed-up reset
   lint-data.js            copy, translations, prices, photos, fonts, hosts
   check-deps.js           proves there are no runtime dependencies
@@ -635,8 +636,9 @@ npm.cmd run audit
 
 It reads `DATA_DIR\orders.db` (or the default `data\orders.db`), prints the time,
 actor name, role, action and subject, and never prints the stored before/after
-detail. It opens the database read-only and writes nothing, so it is safe to run
-beside a live server.
+detail. It opens the database read-only and writes no data, so it is safe to run
+beside a live server. SQLite may refresh its own `-shm` memory map; no row, table
+or file content changes.
 
 The audit log itself is append-only: the database refuses `UPDATE` and `DELETE` on
 `AUDIT_LOG`. `AGENTS.md` rule 11 lists every event that must be recorded.

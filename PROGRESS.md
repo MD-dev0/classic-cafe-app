@@ -109,3 +109,7 @@ The owner checklist before the café uses this app. Every line must be true.
 - Slice 1 marked done on 2026-11-19: `npm.cmd test` passed, the preview e2e
   passed, and the owner finished the manual hand checks. Slice 2 started the same
   day; 2A is committed and Slice 2 stays unticked until its phone check passes.
+- 2C also adds `npm run audit` (`scripts/show-audit.js`): read-only, the last 20
+  `AUDIT_LOG` rows with time, actor name, role, action and subject. It never
+  selects or prints the before/after detail and writes no row or file content
+  (SQLite may refresh its own `-shm` memory map of a running WAL database).
