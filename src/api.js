@@ -2,7 +2,7 @@ import {
   readMenu, db, nextOrderId, nowIso, readOrders, readOrder, readHistory, STATUSES, readSettings, writeSettings,
   setSoldOut, readStock, audit
 } from './db.js';
-import { config, qrBaseUrl, demoMode } from './config.js';
+import { config, qrBaseUrl, demoMode, customerOrdering } from './config.js';
 import { qrToSVG } from './qr.js';
 import {
   verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE,
@@ -63,7 +63,13 @@ function publicConfig() {
        * so the page needs to know, and the only honest place for it is here rather
        * than in a variable the guest page invented.
        */
-      orderingPaused: readSettings().orderingPaused
+      orderingPaused: readSettings().orderingPaused,
+      /*
+       * Slice 3A: whether the guest page may offer a cart at all. It is the
+       * server's answer, not a value the page invents, so the page and the
+       * endpoint cannot disagree. Only the literal true in config turns it on.
+       */
+      customerOrdering: customerOrdering(c)
     },
     locations: { tables: c.locations?.tables ?? [], rooms: c.locations?.rooms ?? [] },
     /*
@@ -165,6 +171,21 @@ const routes = [
     method: 'POST',
     path: /^\/api\/orders$/,
     handle: async (req, res) => {
+      /*
+       * Slice 3A: customer ordering is off and fails closed. This is the first
+       * thing the route does, before the body is read or a location resolved, so
+       * a hand-made request gets the same refusal as the page and nothing about
+       * the venue leaks through a different error. The legacy handler below stays
+       * in place for the recorded exception in AGENTS.md rule 17; it is
+       * unreachable while this returns.
+       */
+      if (!customerOrdering()) {
+        return json(res, 403, {
+          error: 'customer ordering is off; please order with staff',
+          code: 'CUSTOMER_ORDERING_OFF'
+        });
+      }
+
       const body = await readBody(req);
       const location = resolveLocation(body.location);
       if (!location) {

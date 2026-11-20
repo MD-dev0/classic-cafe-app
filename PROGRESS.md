@@ -20,6 +20,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 - [ ] **Slice 3 — Customer ordering off, kitchen flow, item availability**
   Customers can browse but cannot send orders. Staff move orders
   New → Preparing → Ready → Completed. Dishes are available / low / finished.
+  3A is done (2026-11-20); 3B and 3C remain.
 
 - [ ] **Slice 4 — Void/edit with reason, and audit log**
   Manager can void or edit with a required reason; the order row is never deleted.
@@ -60,6 +61,32 @@ labels live in one constants block per page, per the V1 exception.
 order creation, receipt read, first print, reprint, and the audit rows each one
 leaves behind. The existing guest-order checks are unchanged. Slice 2 is code
 complete and stays unticked until the owner's phone check passes.
+
+## Slice 3 progress
+
+- [x] 3A — customer ordering off (2026-11-20)
+- [ ] 3B — kitchen flow
+- [ ] 3C — item availability
+
+3A sets `service.customerOrdering` to `false` in the committed example and in the
+live config, and turns it on only for the literal boolean `true`. `POST /api/orders`
+now returns `403 CUSTOMER_ORDERING_OFF` before reading the body, so a valid cart,
+an empty one, an unknown table and a room are all refused the same way. The guest
+page is a menu with no cart, steppers, add buttons, order bar or send button; one
+English-only note tells the guest to order with staff. The legacy handler and cart
+code stay in place behind the flag, unreachable in V1.
+
+Order fixtures in `test-v1.js` and `e2e.js` now create staff orders through
+`POST /api/staff/orders`. `test-hosting.js` keeps the limiter checks on the legacy
+guest path, in a throwaway data folder whose config deliberately sets the flag to
+`true`, so those ceilings stay proven without making the path reachable for a
+venue. The live e2e location check now proves all 10 tables are accepted as staff
+order locations and all 10 rooms are refused, because rooms are legacy/hotel-only
+in V1.
+
+`npm.cmd test` passes **70 tests** (22 hosting, 48 V1), and the live e2e run against
+a throwaway manager account on port 3125 passes **all 392 checks**. Slice 3 stays
+unticked until 3B, 3C and the owner's phone check are done.
 
 ## Before go-live
 

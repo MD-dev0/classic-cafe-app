@@ -249,7 +249,24 @@ function assertDenied(result, label) {
   assert.equal(result.body.code, 'FORBIDDEN', `${label} carries the stable code`);
 }
 
-async function createGuestOrder() {
+/**
+ * A staff order used only as a fixture for the board/status tests.
+ *
+ * Slice 3A turns the guest endpoint off, so a fixture is created the only way a
+ * V1 order can be created: by a signed-in manager through the staff endpoint.
+ */
+async function createFixtureOrder() {
+  const result = await createStaffOrder(cookies.makeda);
+  assert.equal(result.status, 201, `fixture order was created: ${JSON.stringify(result.body)}`);
+  return result.body.order.id;
+}
+
+/**
+ * The legacy guest order. Used only by the test that switches the temporary
+ * config's `service.customerOrdering` to true on purpose, to prove the old path
+ * still exists behind the flag. It is never a normal fixture in 3A.
+ */
+async function createLegacyGuestOrder() {
   const result = await api('/api/orders', {
     method: 'POST',
     body: {
@@ -258,7 +275,7 @@ async function createGuestOrder() {
       lang: 'en'
     }
   });
-  assert.equal(result.status, 201, `fixture order was created: ${JSON.stringify(result.body)}`);
+  assert.equal(result.status, 201, `legacy guest order was created: ${JSON.stringify(result.body)}`);
   return result.body.order.id;
 }
 
@@ -426,7 +443,7 @@ test('waiter sees the board and history but cannot change availability or settin
 
 test('kitchen can move the first two statuses and set availability', async () => {
   const cookie = cookies.kebede;
-  const orderId = await createGuestOrder();
+  const orderId = await createFixtureOrder();
 
   assertDenied(
     await api(`/api/orders/${orderId}/status`, { method: 'POST', body: { status: 'preparing' }, cookie: cookies.winta }),
@@ -467,7 +484,7 @@ test('kitchen can move the first two statuses and set availability', async () =>
 });
 
 test('a waiter may complete any Ready order, but not step one backwards', async () => {
-  const orderId = await createGuestOrder();
+  const orderId = await createFixtureOrder();
   const kitchen = cookies.kebede;
   assert.equal((await api(`/api/orders/${orderId}/status`, {
     method: 'POST', body: { status: 'preparing' }, cookie: kitchen
@@ -503,7 +520,7 @@ test('a waiter may complete any Ready order, but not step one backwards', async 
 });
 
 test('a jump between statuses is refused, and so is an owner move', async () => {
-  const orderId = await createGuestOrder();
+  const orderId = await createFixtureOrder();
   const jump = await api(`/api/orders/${orderId}/status`, {
     method: 'POST', body: { status: 'delivered' }, cookie: cookies.makeda
   });
@@ -1736,35 +1753,111 @@ test('two simultaneous first print taps produce one printed and one reprinted ro
   assert.equal(rows.filter((row) => row.action === 'receipt.reprinted').length, 1);
 });
 
-test('a guest order still works, has no staff stamp and no receipt', async () => {
-  const id = await createGuestOrder();
-  const row = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
-  assert.equal(row.order_type, 'table', 'the guest endpoint writes order_type from the table');
-  assert.equal(row.created_by, null);
-  assert.equal(row.created_by_name, null);
-  assert.ok(row.wait_minutes > 0, 'the guest wait is still quoted');
-  assert.equal(row.guest_language, 'en');
-  assert.equal(
-    auditRows().filter((entry) => entry.subject === id && entry.action === 'order.created').length,
-    0,
-    'guest orders stay unaudited until 3A'
-  );
+test('customer ordering is off, refuses every guest order, and the legacy path needs an explicit true', async () => {
+  /*
+   * Slice 3A. The committed example says false, so the temporary server this
+   * suite starts must refuse a guest order before it reads the body - a valid
+   * cart, an empty one, an unknown table and a room all get the same answer.
+   * The count proves a refused request wrote nothing.
+   */
+  const config = await api('/api/config');
+  assert.equal(config.status, 200);
+  assert.equal(config.body.service.customerOrdering, false, 'the example turns customer ordering off');
 
-  const read = await api(`/api/orders/${id}`, { cookie: cookies.winta });
-  assert.equal(read.status, 409);
-  assert.equal(read.body.code, 'RECEIPT_NOT_AVAILABLE');
-  const print = await api(`/api/orders/${id}/print`, { method: 'POST', cookie: cookies.winta });
-  assert.equal(print.status, 409);
-  assert.equal(print.body.code, 'RECEIPT_NOT_AVAILABLE');
+  const before = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  const attempts = [
+    ['a valid cart', { location: tableId, items: [{ menu_item_id: itemId, quantity: 1 }], lang: 'en' }],
+    ['an empty cart', { location: tableId, items: [] }],
+    ['an unknown table', { location: 'T999', items: [{ menu_item_id: itemId, quantity: 1 }] }],
+    ['a room', { location: roomId, items: [{ menu_item_id: itemId, quantity: 1 }] }]
+  ];
+  for (const [label, body] of attempts) {
+    const refused = await api('/api/orders', { method: 'POST', body });
+    assert.equal(refused.status, 403, `${label} is refused with 403`);
+    assert.equal(refused.body.code, 'CUSTOMER_ORDERING_OFF', `${label} carries the 3A code`);
+  }
+  const after = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  assert.equal(after, before, 'a refused guest order wrote no row');
 
-  assert.ok(roomId, 'the test config has a room');
-  const room = await api('/api/orders', {
+  /*
+   * Missing, the string "true" and an explicit false all mean off. This is the
+   * fail-closed half of rule 17: only the literal boolean true may open the old
+   * path, and this suite's temporary data folder is the only place that is done.
+   */
+  const writeConfig = (mutate) => {
+    const parsed = JSON.parse(configText);
+    mutate(parsed);
+    writeFileSync(join(DATA_DIR, 'config.json'), `${JSON.stringify(parsed, null, 2)}\n`);
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+  try {
+    for (const [label, mutate] of [
+      ['a missing flag', (c) => { delete c.service.customerOrdering; }],
+      ['the string "true"', (c) => { c.service.customerOrdering = 'true'; }],
+      ['an explicit false', (c) => { c.service.customerOrdering = false; }]
+    ]) {
+      writeConfig(mutate);
+      await settle();
+      const served = await api('/api/config');
+      assert.equal(served.body.service.customerOrdering, false, `${label} is reported as off`);
+      const refused = await api('/api/orders', {
+        method: 'POST',
+        body: { location: tableId, items: [{ menu_item_id: itemId, quantity: 1 }] }
+      });
+      assert.equal(refused.status, 403, `${label} still refuses a guest order`);
+      assert.equal(refused.body.code, 'CUSTOMER_ORDERING_OFF', `${label} carries the 3A code`);
+    }
+
+    /*
+     * The old handler still exists behind the flag. It is exercised only here, in
+     * a throwaway DATA_DIR, to keep its stored shape and the receipt refusal
+     * honest; 3A never enables it for a venue.
+     */
+    writeConfig((c) => { c.service.customerOrdering = true; });
+    await settle();
+    assert.equal((await api('/api/config')).body.service.customerOrdering, true);
+
+    const id = await createLegacyGuestOrder();
+    const row = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+    assert.equal(row.order_type, 'table', 'the legacy endpoint writes order_type from the table');
+    assert.equal(row.created_by, null);
+    assert.equal(row.created_by_name, null);
+    assert.ok(row.wait_minutes > 0, 'the legacy guest wait is still quoted');
+    assert.equal(row.guest_language, 'en');
+    assert.equal(
+      auditRows().filter((entry) => entry.subject === id && entry.action === 'order.created').length,
+      0,
+      'the legacy path stays unaudited; 3A keeps it unreachable'
+    );
+
+    const read = await api(`/api/orders/${id}`, { cookie: cookies.winta });
+    assert.equal(read.status, 409);
+    assert.equal(read.body.code, 'RECEIPT_NOT_AVAILABLE');
+    const print = await api(`/api/orders/${id}/print`, { method: 'POST', cookie: cookies.winta });
+    assert.equal(print.status, 409);
+    assert.equal(print.body.code, 'RECEIPT_NOT_AVAILABLE');
+
+    assert.ok(roomId, 'the test config has a room');
+    const room = await api('/api/orders', {
+      method: 'POST',
+      body: { location: roomId, items: [{ menu_item_id: itemId, quantity: 1 }], lang: 'en' }
+    });
+    assert.equal(room.status, 201, JSON.stringify(room.body));
+    assert.equal(room.body.order.order_type, 'room', 'a legacy guest room order keeps type room');
+    assert.equal(room.body.order.created_by, null);
+  } finally {
+    // Put the temporary config back where every other test expects it.
+    writeConfig((c) => { c.service.customerOrdering = false; });
+    await settle();
+  }
+
+  const restored = await api('/api/orders', {
     method: 'POST',
-    body: { location: roomId, items: [{ menu_item_id: itemId, quantity: 1 }], lang: 'en' }
+    body: { location: tableId, items: [{ menu_item_id: itemId, quantity: 1 }] }
   });
-  assert.equal(room.status, 201, JSON.stringify(room.body));
-  assert.equal(room.body.order.order_type, 'room', 'a guest room order keeps type room');
-  assert.equal(room.body.order.created_by, null);
+  assert.equal(restored.status, 403, 'customer ordering is off again after the legacy proof');
+  assert.equal(restored.body.code, 'CUSTOMER_ORDERING_OFF');
 });
 
 test('a waiter may read stock but only kitchen and manager may change it', async () => {

@@ -264,6 +264,25 @@ body {
 .welcome .langbar { order: 2; }
 
 /*
+ * Slice 3A: one quiet line under the header, before the menu. It is not a
+ * disabled cart and not a warning: the menu is the whole page, and the guest is
+ * told once how to order. English only under the recorded exception in
+ * AGENTS.md rule 27; the string lives in ORDERING_OFF_COPY in guest.js.
+ */
+.menunote {
+  max-width: var(--menu-outer);
+  margin: 0 auto;
+  padding: var(--space-2) var(--gutter);
+  background: var(--brass-tint);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-mute);
+  font-family: var(--font-display);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/*
  * The switch sits between the brand and the table pill on one line where there
  * is room for all three, and wraps below it where there is not. It is never
  * hidden and never collapsed: a guest who cannot read the menu is the guest who

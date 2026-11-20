@@ -404,6 +404,48 @@ group('2. Branding and menu come from data');
 }
 
 /* 2b. The locations themselves: 10 tables, 10 rooms, all of them reachable. */
+/*
+ * Slice 3A: the guest endpoint is off, so the location and ordering checks need
+ * a signed-in staff member. Sign in once here and replace a temporary password
+ * if the run was given one. Group 6 still checks the wrong and unknown password
+ * refusals, and re-establishes the session with the final password.
+ */
+const earlyPassword = TEMP_PASS || PASS;
+const earlyLogin = await call('/api/auth/login', {
+  method: 'POST',
+  body: { username: USER, password: earlyPassword }
+});
+check('the run account signs in before the staff order checks', earlyLogin.status === 200, `got ${earlyLogin.status}`);
+if (earlyLogin.status !== 200) {
+  console.error(
+    '\n  The run account could not sign in, so the staff order checks cannot run.\n' +
+    '  Check E2E_STAFF_USERNAME and E2E_STAFF_PASSWORD (or the temporary password\n' +
+    '  pair) and run again. The values are never echoed.\n'
+  );
+  process.exit(1);
+}
+if (TEMP_PASS) {
+  check('  ...and the account asks for a new password first',
+    earlyLogin.json?.staff?.mustChangePassword === true);
+  const changed = await call('/api/auth/change-password', {
+    method: 'POST',
+    body: { currentPassword: TEMP_PASS, newPassword: PASS }
+  });
+  check('the temporary password is replaced with the run password',
+    changed.status === 200, `got ${changed.status}`);
+  check('  ...and the forced change is over',
+    changed.json?.staff?.mustChangePassword === false);
+} else if (earlyLogin.json?.staff?.mustChangePassword) {
+  console.error(
+    '\n  This account still has a temporary password, so every board route will\n' +
+    '  be refused until it is changed. Set both variables and run again:\n\n' +
+    '    set E2E_STAFF_TEMP_PASSWORD=<the temporary password>\n' +
+    '    set E2E_STAFF_PASSWORD=<the new password to choose>\n\n' +
+    '  The run then replaces it through the API and continues.\n'
+  );
+  process.exit(1);
+}
+
 group('2b. Ten tables and ten rooms, driven by data');
 {
   const cfg = (await call('/api/config')).json;
@@ -435,24 +477,40 @@ group('2b. Ten tables and ten rooms, driven by data');
   check('every one of the 20 scans: /t/<id> and /room/<id> redirect correctly',
     redirected === LOCATIONS.length, `${redirected} of ${LOCATIONS.length}`);
 
-  /* And every one must be orderable, which is the only thing that proves the
-     server resolved it rather than merely serving it. */
-  let accepted = 0;
-  const refusals = [];
+  /*
+   * Slice 3A: a staff order is table or takeaway only. Every table must resolve
+   * as a staff order location; every room must still be served and redirected
+   * above, but refused as a staff order location, because rooms are legacy/hotel
+   * only in V1.
+   */
+  let tablesAccepted = 0;
+  const tableRefusals = [];
+  let roomsRefused = 0;
+  const roomRefusals = [];
   for (const loc of LOCATIONS) {
-    const res = await call('/api/orders', {
+    const res = await call('/api/staff/orders', {
       method: 'POST',
-      body: { location: loc.id, items: [] }
+      body: { type: 'table', location: loc.id, items: [] }
     });
-    // An empty order for a known location is refused as EMPTY, not BAD_LOCATION.
-    if (res.json?.code === 'EMPTY') accepted++;
-    else refusals.push(`${loc.id}:${res.json?.code ?? res.status}`);
+    if (loc.kind === 'table') {
+      // An empty order for a known table is refused as EMPTY, not BAD_LOCATION.
+      if (res.json?.code === 'EMPTY') tablesAccepted++;
+      else tableRefusals.push(`${loc.id}:${res.json?.code ?? res.status}`);
+    } else if (res.json?.code === 'BAD_LOCATION') {
+      roomsRefused++;
+    } else {
+      roomRefusals.push(`${loc.id}:${res.json?.code ?? res.status}`);
+    }
   }
-  check('every one of the 20 is accepted as an order location',
-    accepted === LOCATIONS.length, `${accepted} of ${LOCATIONS.length}${refusals.length ? ` (${refusals.join(' ')})` : ''}`);
+  check('every one of the 10 tables is accepted as a staff order location',
+    tablesAccepted === TABLES.length,
+    `${tablesAccepted} of ${TABLES.length}${tableRefusals.length ? ` (${tableRefusals.join(' ')})` : ''}`);
+  check('every one of the 10 rooms is refused as a staff order location, as V1 requires',
+    roomsRefused === ROOMS.length,
+    `${roomsRefused} of ${ROOMS.length}${roomRefusals.length ? ` (${roomRefusals.join(' ')})` : ''}`);
 }
 
-/* 3. Ordering, and the guards around it. */
+/* 3. Ordering: guests refused, staff orders accepted, and the guards around both. */
 group('3. Ordering');
 let orderId = null;
 {
@@ -460,66 +518,104 @@ let orderId = null;
   const b = orderFixture.second;
   const expectedTotal = a.price * 2 + b.price;
 
-  const bad = await call('/api/orders', { method: 'POST', body: { location: 'T999', items: [{ menu_item_id: a.id, quantity: 1 }] } });
-  check('unknown table is refused', bad.status === 400 && bad.json?.code === 'BAD_LOCATION', `got ${bad.status}`);
+  /*
+   * Slice 3A. The guest endpoint is off before it reads the body, so a valid
+   * cart, an empty one, an unknown table and a room all get the same stable
+   * refusal. This is the check that would fail if a page or a hand-made request
+   * could still create an order without a staff session.
+   */
+  const guestCfg = await call('/api/config');
+  check('the guest config says customer ordering is off',
+    guestCfg.json?.service?.customerOrdering === false,
+    String(guestCfg.json?.service?.customerOrdering));
+  const guestAttempts = [
+    ['a valid guest cart', { location: 'T7', items: [{ menu_item_id: a.id, quantity: 2 }], lang: 'am' }],
+    ['an empty guest cart', { location: 'T7', items: [] }],
+    ['an unknown table', { location: 'T999', items: [{ menu_item_id: a.id, quantity: 1 }] }],
+    ['a room', { location: ROOMS[0]?.id ?? '201', items: [{ menu_item_id: a.id, quantity: 1 }] }]
+  ];
+  for (const [label, body] of guestAttempts) {
+    const refused = await call('/api/orders', { method: 'POST', body });
+    check(`${label} is refused with CUSTOMER_ORDERING_OFF`,
+      refused.status === 403 && refused.json?.code === 'CUSTOMER_ORDERING_OFF',
+      `got ${refused.status} ${refused.json?.code ?? ''}`);
+  }
 
-  const empty = await call('/api/orders', { method: 'POST', body: { location: 'T7', items: [] } });
-  check('empty order is refused', empty.status === 400 && empty.json?.code === 'EMPTY', `got ${empty.status}`);
-
-  const ghost = await call('/api/orders', {
+  /* The staff endpoint is now the only way a V1 order is created. */
+  const bad = await call('/api/staff/orders', {
     method: 'POST',
-    body: { location: 'T7', items: [{ menu_item_id: 999999, quantity: 1 }] }
+    body: { type: 'table', location: 'T999', items: [{ id: a.id, quantity: 1 }] }
   });
-  check('an item id that is not on the menu is refused', ghost.status >= 400, `got ${ghost.status}`);
+  check('staff order: unknown table is refused',
+    bad.status === 400 && bad.json?.code === 'BAD_LOCATION', `got ${bad.status}`);
+
+  const empty = await call('/api/staff/orders', {
+    method: 'POST',
+    body: { type: 'table', location: 'T7', items: [] }
+  });
+  check('staff order: empty order is refused',
+    empty.status === 400 && empty.json?.code === 'EMPTY', `got ${empty.status}`);
+
+  const ghost = await call('/api/staff/orders', {
+    method: 'POST',
+    body: { type: 'table', location: 'T7', items: [{ id: 999999, quantity: 1 }] }
+  });
+  check('staff order: an item id that is not on the menu is refused',
+    ghost.status >= 400, `got ${ghost.status}`);
 
   /*
    * A dish taken off the menu keeps its row, so a past order can still name it,
    * which means its id still resolves. It must not be orderable.
    */
   for (const id of RETIRED_IDS.slice(0, 3)) {
-    const gone = await call('/api/orders', {
+    const gone = await call('/api/staff/orders', {
       method: 'POST',
-      body: { location: 'T7', items: [{ menu_item_id: id, quantity: 1 }] }
+      body: { type: 'table', location: 'T7', items: [{ id, quantity: 1 }] }
     });
-    check(`a dish taken off the menu cannot be ordered (id ${id})`, gone.status >= 400, `got ${gone.status}`);
+    check(`staff order: a dish taken off the menu cannot be ordered (id ${id})`,
+      gone.status >= 400, `got ${gone.status}`);
   }
 
-  const so = await call('/api/orders', {
+  const so = await call('/api/staff/orders', {
     method: 'POST',
-    body: { location: 'T7', items: [{ menu_item_id: (orderFixture.soldOut ?? a).id, quantity: 1 }] }
+    body: { type: 'table', location: 'T7', items: [{ id: (orderFixture.soldOut ?? a).id, quantity: 1 }] }
   });
   if (orderFixture.soldOut) {
-    check(`an unavailable item is refused (${orderFixture.soldOut.name.en})`,
+    check(`staff order: an unavailable item is refused (${orderFixture.soldOut.name.en})`,
       so.status === 409 && so.json?.code === 'SOLD_OUT', `got ${so.status}`);
   } else {
-    check('an available item is accepted by the same guard that refuses sold-out ones', so.status === 201, `got ${so.status}`);
+    check('staff order: an available item is accepted by the same guard that refuses sold-out ones',
+      so.status === 201, `got ${so.status}`);
   }
 
-  const ok = await call('/api/orders', {
+  const ok = await call('/api/staff/orders', {
     method: 'POST',
     body: {
+      type: 'table',
       location: 'T7',
       items: [
-        { menu_item_id: a.id, quantity: 2 },
-        { menu_item_id: b.id, quantity: 1 }
+        { id: a.id, quantity: 2 },
+        { id: b.id, quantity: 1 }
       ],
-      note: 'One without sugar, please.',
-      lang: 'am'
+      note: 'One without sugar, please.'
     }
   });
-  check('a real order is accepted', ok.status === 201, `got ${ok.status} ${ok.text.slice(0, 80)}`);
+  check('a real staff order is accepted', ok.status === 201, `got ${ok.status} ${ok.text.slice(0, 80)}`);
   orderId = ok.json?.order?.id;
   check('  ...and gets a readable reference', /^GH-\d{4}$/.test(orderId ?? ''), orderId);
   check('  ...it knows the table', ok.json?.order?.table_or_room === 'T7');
   check('  ...it starts as new', ok.json?.order?.status === 'new');
-  check('  ...it carries the guest language', ok.json?.order?.guest_language === 'am');
-  check('  ...it quotes a wait time', ok.json?.wait_minutes > 0, `${ok.json?.wait_minutes} min`);
+  check('  ...it is stamped with the signed-in account',
+    ok.json?.order?.created_by === USER, ok.json?.order?.created_by ?? 'no stamp');
+  check('  ...and carries no guest language or guest wait',
+    ok.json?.order?.guest_language === '' && ok.json?.order?.wait_minutes === 0,
+    `${ok.json?.order?.guest_language} / ${ok.json?.order?.wait_minutes}`);
   check('  ...the note is kept', ok.json?.order?.note?.startsWith('One without sugar'));
   check('  ...quantities are right', ok.json?.order?.items?.find((l) => l.menu_item_id === a.id)?.quantity === 2);
   check('  ...the total is right', ok.json?.order?.total === expectedTotal,
     `${ok.json?.order?.total} against ${expectedTotal}`);
   check('  ...item count is right', ok.json?.order?.item_count === 3, `${ok.json?.order?.item_count}`);
-  check('  ...and it names the dishes in the guest language',
+  check('  ...and it names the dishes in every menu language',
     ok.json?.order?.items?.every((l) => typeof l.name?.am === 'string' && l.name.am.length));
 }
 
@@ -1636,7 +1732,12 @@ group('5b. Staff composer and printable receipt');
 /* 6. Staff access. */
 group('6. Staff access');
 {
-  const anon = await call('/api/orders');
+  /*
+   * Slice 3A signed the run account in before group 2b, so this check must be
+   * anonymous on purpose: it is proving the route has no session, not that the
+   * helper happens to be holding one.
+   */
+  const anon = await call('/api/orders', { anonymous: true });
   check('orders are refused without a session', anon.status === 401, `got ${anon.status}`);
 
   const wrong = await call('/api/auth/login', { method: 'POST', body: { username: USER, password: 'wrong' } });
@@ -1646,32 +1747,14 @@ group('6. Staff access');
   check('an unknown user is refused', ghost.status === 401, `got ${ghost.status}`);
   check('  ...with the same message, so accounts cannot be probed', ghost.json?.error === wrong.json?.error);
 
-  const loginPassword = TEMP_PASS || PASS;
-  const good = await call('/api/auth/login', { method: 'POST', body: { username: USER, password: loginPassword } });
+  /*
+   * The early sign-in already proved the right password and replaced a temporary
+   * one. Re-establish the session with the final password here, so the checks
+   * below run against the credential the run will use from now on.
+   */
+  const good = await call('/api/auth/login', { method: 'POST', body: { username: USER, password: PASS } });
   check('the right password is accepted', good.status === 200, `got ${good.status}`);
   check('  ...and a session cookie is set', cookie.startsWith('gara_session='), cookie.slice(0, 24));
-
-  if (TEMP_PASS) {
-    check('  ...and the account asks for a new password first',
-      good.json?.staff?.mustChangePassword === true);
-    const changed = await call('/api/auth/change-password', {
-      method: 'POST',
-      body: { currentPassword: TEMP_PASS, newPassword: PASS }
-    });
-    check('the temporary password is replaced with the run password',
-      changed.status === 200, `got ${changed.status}`);
-    check('  ...and the forced change is over',
-      changed.json?.staff?.mustChangePassword === false);
-  } else if (good.status === 200 && good.json?.staff?.mustChangePassword) {
-    console.error(
-      '\n  This account still has a temporary password, so every board route will\n' +
-      '  be refused until it is changed. Set both variables and run again:\n\n' +
-      '    set E2E_STAFF_TEMP_PASSWORD=<the temporary password>\n' +
-      '    set E2E_STAFF_PASSWORD=<the new password to choose>\n\n' +
-      '  The run then replaces it through the API and continues.\n'
-    );
-    process.exit(1);
-  }
 
   const session = await call('/api/session');
   check('the session resolves to a staff member', session.json?.staff?.username === USER);
@@ -1748,20 +1831,21 @@ group('7b. Sold out and pause');
   check('  ...the guest menu shows it unavailable, so no Add button is drawn for it',
     shown?.available === false);
 
-  const refused = await call('/api/orders', {
+  const refused = await call('/api/staff/orders', {
     method: 'POST',
-    body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }] }
+    body: { type: 'table', location: 'T7', items: [{ id: a.id, quantity: 1 }] }
   });
-  check('  ...and the server refuses an order containing it, not only the button',
+  check('  ...and the server refuses a staff order containing it, not only the button',
     refused.status === 409 && refused.json?.code === 'SOLD_OUT', `got ${refused.status}`);
 
-  const mixed = await call('/api/orders', {
+  const mixed = await call('/api/staff/orders', {
     method: 'POST',
     body: {
+      type: 'table',
       location: 'T7',
       items: [
-        { menu_item_id: b.id, quantity: 1 },
-        { menu_item_id: a.id, quantity: 1 }
+        { id: b.id, quantity: 1 },
+        { id: a.id, quantity: 1 }
       ]
     }
   });
@@ -1796,9 +1880,9 @@ group('7b. Sold out and pause');
 
   // Placed and then walked to delivered, so this run does not leave a dish on the
   // New board for the person demoing it.
-  const again = await call('/api/orders', {
+  const again = await call('/api/staff/orders', {
     method: 'POST',
-    body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }] }
+    body: { type: 'table', location: 'T7', items: [{ id: a.id, quantity: 1 }] }
   });
   check('  ...after which it orders normally again', again.status === 201, `got ${again.status}`);
   if (again.json?.order?.id) {
@@ -1824,8 +1908,20 @@ group('7b. Sold out and pause');
     method: 'POST',
     body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }] }
   });
-  check('  ...while a new order is refused by the server',
-    held.status === 503 && held.json?.code === 'ORDERING_PAUSED', `got ${held.status}`);
+  check('  ...while a guest order is refused by the 3A flag, before the pause is even read',
+    held.status === 403 && held.json?.code === 'CUSTOMER_ORDERING_OFF', `got ${held.status} ${held.json?.code ?? ''}`);
+
+  const staffHeld = await call('/api/staff/orders', {
+    method: 'POST',
+    body: { type: 'table', location: 'T7', items: [{ id: a.id, quantity: 1 }] }
+  });
+  check('  ...while staff can still take an order, because the pause is a guest switch',
+    staffHeld.status === 201, `got ${staffHeld.status}`);
+  if (staffHeld.json?.order?.id) {
+    for (const step of ['preparing', 'ready', 'delivered']) {
+      await call(`/api/orders/${staffHeld.json.order.id}/status`, { method: 'POST', body: { status: step } });
+    }
+  }
 
   const browsable = await call('/api/menu');
   check('  ...but the menu is still served, because a guest is held and not turned away',
@@ -1844,13 +1940,35 @@ group('7b. Sold out and pause');
 
   check('the guest page has somewhere for the paused message', guestPage.includes('id="pausedNote"'));
   check('  ...which takes the place of Send rather than sitting above it',
-    guestJs.includes("$('sendBtn').hidden = paused") && guestJs.includes("$('pausedNote').hidden = !paused"));
+    /\$\('sendBtn'\)\.hidden = paused/.test(guestJs) &&
+    /\$\('pausedNote'\)\.hidden = !paused/.test(guestJs));
   check('  ...and the guest re-reads it when the order is opened, not only at boot',
     guestJs.includes('refreshService'));
   check('  ...because the server refuses the order, the page asks first',
     /code === 'ORDERING_PAUSED'/.test(guestJs));
   check('  ...the wording is in copy, in every language',
     ALL_LANGS.every((l) => typeof guestCopy.orderingPaused?.[l] === 'string' && guestCopy.orderingPaused[l].trim().length));
+
+  /*
+   * Slice 3A: the page is a menu with no cart. These checks hold the three
+   * places the ordering path could come back: the note, the render gate and the
+   * single quantity writer. The string block is English only under the recorded
+   * exception, and no partial keys were added to the copy.
+   */
+  check('the guest page says it is a menu only while ordering is off',
+    guestPage.includes('id="menuNote"'));
+  check('  ...from one English block, not partial translation keys',
+    guestJs.includes('ORDERING_OFF_COPY') && guestJs.includes('Menu only') &&
+    !('menuOnly' in guestCopy) && !('orderingOff' in guestCopy));
+  check('  ...and the page takes the flag from the server, literal true only',
+    /state\.customerOrdering = config\.service\?\.customerOrdering === true/.test(guestJs));
+  check('  ...draws no add control while it is off',
+    /if \(!state\.customerOrdering\) return '';/.test(guestJs));
+  check('  ...hides the order bar and the dish sheet buy row',
+    /if \(!state\.customerOrdering\) \{[\s\S]{0,160}bar\.hidden = true/.test(guestJs) &&
+    /\$\('dishBuy'\)\.hidden = !item\.available \|\| !state\.customerOrdering/.test(guestJs));
+  check('  ...and the only cart writer refuses too',
+    /function setQty\([\s\S]{0,500}if \(!state\.customerOrdering\) return;/.test(guestJs));
 
   check('a dish that goes sold out is marked on the order sheet, not quietly dropped',
     guestJs.includes('line--out') && guestJs.includes("i18n.t('guest.soldOut')"));
@@ -1911,10 +2029,15 @@ let histFixture = null;
   check('  ...and it never embeds an order id in the markup',
     !/\b[A-Z]{2}-\d{4}\b/.test(anonPage.text));
 
-  // A fresh order of our own, so the checks below are not racing another fixture.
-  const placed = await call('/api/orders', {
+  // A fresh staff order of our own, so the checks below are not racing another fixture.
+  const placed = await call('/api/staff/orders', {
     method: 'POST',
-    body: { location: 'T7', items: [{ menu_item_id: a.id, quantity: 1 }, { menu_item_id: b.id, quantity: 2 }], note: 'history check', lang: 'en' }
+    body: {
+      type: 'table',
+      location: 'T7',
+      items: [{ id: a.id, quantity: 1 }, { id: b.id, quantity: 2 }],
+      note: 'history check'
+    }
   });
   histFixture = placed.json?.order?.id ?? null;
   check('a fixture order for the history checks was placed', placed.status === 201, histFixture);

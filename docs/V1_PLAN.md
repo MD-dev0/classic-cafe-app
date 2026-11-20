@@ -1,6 +1,7 @@
 # Classic Café — V1 Plan
 
-Status: **planning only**. No V1 code has been written yet.
+Status: **Slice 1 done; Slice 2 code complete and awaiting the owner's phone
+check; Slice 3A done (2026-11-20).**
 Branch: `v1-staff-ops`.
 Companion files: `AGENTS.md` (rules) and `PROGRESS.md` (checklist).
 
@@ -565,6 +566,15 @@ Ready → Completed; each dish is available, low, or finished.
    a temporary data folder whose config sets the flag to `true`, to prove the old
    code still works when deliberately enabled. Add one test that proves the live
    default refuses guest orders, and one that proves a missing flag refuses them.
+
+**Status (3A, 2026-11-20):** done and committed. The committed example and the live
+config carry `service.customerOrdering: false`; the flag is on only for the literal
+boolean `true`. `POST /api/orders` returns `403 CUSTOMER_ORDERING_OFF` before it
+reads the body, and the guest page draws the menu with one English-only note and no
+cart, steppers, add buttons, order bar or send button. The legacy handler and cart
+code stay in place behind the flag, unreachable in V1. `npm.cmd test` passes 70
+tests (22 hosting, 48 V1), and the live e2e run on port 3125 passes all 392 checks.
+3B and 3C remain.
 
 ### Step 3B — kitchen flow (~30 min)
 

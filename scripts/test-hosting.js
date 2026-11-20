@@ -89,6 +89,21 @@ function readExample() {
   return JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
 }
 
+/**
+ * A temporary data folder that deliberately turns the legacy guest endpoint on.
+ *
+ * Slice 3A ships it off. Only the limiter tests use this, because they exist to
+ * prove the old guest-path ceilings still work; every other server in this file
+ * starts from the committed example and must refuse guests.
+ */
+function legacyGuestDataDir() {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'legacy-guest-'));
+  const config = readExample();
+  config.service = { ...(config.service ?? {}), customerOrdering: true };
+  writeFileSync(join(dir, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
+  return dir;
+}
+
 async function waitForServer(child, output, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -219,12 +234,13 @@ test('first start creates a demo-safe config from the committed example', () => 
   const script = `
     import { existsSync } from 'node:fs';
     import { join } from 'node:path';
-    import { DATA_DIR, config, dataFile, demoMode, qrBaseUrl, qrBaseUrlSource } from './src/config.js';
+    import { DATA_DIR, config, dataFile, demoMode, qrBaseUrl, qrBaseUrlSource, customerOrdering } from './src/config.js';
     const c = config();
     console.log(JSON.stringify({
       dataDir: DATA_DIR,
       created: existsSync(join(DATA_DIR, 'config.json')),
       demoAllowed: c.demo?.allowUnscannedDemo,
+      customerOrdering: customerOrdering(c),
       demoNoteEn: c.copy?.guest?.demoOrderNote?.en,
       demoNoteAm: c.copy?.guest?.demoOrderNote?.am,
       rateLimited: c.copy?.guest?.rateLimited?.en,
@@ -249,6 +265,7 @@ test('first start creates a demo-safe config from the committed example', () => 
   assert.equal(result.dataDir, dataDir);
   assert.equal(result.created, true, 'config.json is created on first import');
   assert.equal(result.demoAllowed, true, 'the example allows an unscanned demo');
+  assert.equal(result.customerOrdering, false, 'the example turns customer ordering off');
   assert.equal(result.demoNoteEn, "Demo: orders aren't real");
   assert.ok(result.demoNoteAm && result.demoNoteAm.trim(), 'the demo note exists in Amharic');
   assert.ok(result.rateLimited && result.tooManyOpen, 'both limit messages are present');
@@ -261,6 +278,7 @@ test('first start creates a demo-safe config from the committed example', () => 
   const example = readExample();
   assert.deepEqual(created, example, 'first start copies the example byte-for-byte in meaning');
   assert.equal(example.demo.allowUnscannedDemo, true);
+  assert.equal(example.service.customerOrdering, false, 'the example turns customer ordering off');
   assert.equal(example.qr.baseUrl, 'https://example.com');
   assert.ok(!JSON.stringify(example).includes('qr.garahouse.et'), 'the example carries no production host');
   assert.equal(example.staff, undefined, 'the example carries no accounts; they live in STAFF');
@@ -433,8 +451,44 @@ test('the rate limiter allows five orders in ten minutes per address', () => {
   assert.equal(limiter.isLimited('one'), false, 'the window slides open again');
 });
 
+test('customer ordering is off by default and fails closed on a missing or non-boolean flag', async () => {
+  const cases = [
+    ['the committed example', undefined, 403],
+    ['a missing flag', null, 403],
+    ['the string "true"', 'true', 403],
+    ['the literal true', true, 201]
+  ];
+  for (const [label, value, expected] of cases) {
+    let dataDir;
+    if (value !== undefined) {
+      dataDir = mkdtempSync(join(TEMP_ROOT, 'ordering-flag-'));
+      const config = readExample();
+      if (value === null) delete config.service.customerOrdering;
+      else config.service.customerOrdering = value;
+      writeFileSync(join(dataDir, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
+    }
+    const server = await startServer({ dataDir });
+    try {
+      const cfg = await getJson(server.port, '/api/config');
+      assert.equal(
+        cfg.body.service.customerOrdering,
+        expected === 201,
+        `${label}: /api/config reports customer ordering ${expected === 201 ? 'on' : 'off'}`
+      );
+      const item = await firstOrderableItem(server.port);
+      const result = await placeOrder(server.port, item.id);
+      assert.equal(result.status, expected, `${label}: guest order status`);
+      if (expected === 403) {
+        assert.equal(result.body.code, 'CUSTOMER_ORDERING_OFF', `${label}: refusal code`);
+      }
+    } finally {
+      await stopServer(server.child);
+    }
+  }
+});
+
 test('the API returns 429 RATE_LIMITED after five accepted orders', async () => {
-  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  const server = await startServer({ env: { DEMO_MODE: '1' }, dataDir: legacyGuestDataDir() });
   try {
     const item = await firstOrderableItem(server.port);
     for (let i = 1; i <= 5; i++) {
@@ -450,7 +504,10 @@ test('the API returns 429 RATE_LIMITED after five accepted orders', async () => 
 });
 
 test('the API returns 503 TOO_MANY_OPEN after forty open orders', async () => {
-  const server = await startServer({ env: { DEMO_MODE: '1', TRUST_PROXY: '1' } });
+  const server = await startServer({
+    env: { DEMO_MODE: '1', TRUST_PROXY: '1' },
+    dataDir: legacyGuestDataDir()
+  });
   try {
     const item = await firstOrderableItem(server.port);
     for (let i = 1; i <= 40; i++) {
@@ -643,7 +700,7 @@ test('fonts answer conditional requests with 304 and never double-respond', asyn
 });
 
 test('the order limiter only runs when DEMO_MODE=1', async () => {
-  const live = await startServer({});
+  const live = await startServer({ dataDir: legacyGuestDataDir() });
   try {
     const item = await firstOrderableItem(live.port);
     for (let i = 1; i <= 6; i++) {
@@ -654,7 +711,7 @@ test('the order limiter only runs when DEMO_MODE=1', async () => {
     await stopServer(live.child);
   }
 
-  const demo = await startServer({ env: { DEMO_MODE: '1' } });
+  const demo = await startServer({ env: { DEMO_MODE: '1' }, dataDir: legacyGuestDataDir() });
   try {
     const item = await firstOrderableItem(demo.port);
     for (let i = 1; i <= ORDER_LIMIT; i++) {
@@ -670,7 +727,10 @@ test('the order limiter only runs when DEMO_MODE=1', async () => {
 });
 
 test('ORDER_LIMIT_MAX and ORDER_LIMIT_WINDOW_MIN set the demo limits', async () => {
-  const server = await startServer({ env: { DEMO_MODE: '1', ORDER_LIMIT_MAX: '2' } });
+  const server = await startServer({
+    env: { DEMO_MODE: '1', ORDER_LIMIT_MAX: '2' },
+    dataDir: legacyGuestDataDir()
+  });
   try {
     const item = await firstOrderableItem(server.port);
     await placeOrder(server.port, item.id);
@@ -684,7 +744,7 @@ test('ORDER_LIMIT_MAX and ORDER_LIMIT_WINDOW_MIN set the demo limits', async () 
 });
 
 test('the open-order ceiling only runs when DEMO_MODE=1', async () => {
-  const live = await startServer({});
+  const live = await startServer({ dataDir: legacyGuestDataDir() });
   try {
     const item = await firstOrderableItem(live.port);
     for (let i = 1; i <= 41; i++) {

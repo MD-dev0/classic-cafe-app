@@ -1,8 +1,8 @@
 # Gara House — QR table & room ordering
 
-A guest scans a code on their table, browses the menu, and sends an order to the
-kitchen. Staff watch a live board and move each order along with one tap. That is
-the whole product.
+A guest scans a code on their table and browses the menu. Staff take the order at
+the table, watch a live board and move each order along with one tap. That is the
+whole product in V1: customers can browse, but they cannot send an order.
 
 It is built as a **reusable white-label product**: the business name, logo,
 colours, menu, languages, table list and staff accounts all live in `data/`, so
@@ -510,7 +510,7 @@ data/
   QUESTIONS-for-owner.txt the venue's open decisions (11 numbered questions)
 fonts/                    self-hosted woff2, served from /fonts
 scripts/
-  e2e.js                  the full gate over real HTTP (needs STAFF_PASSWORD)
+  e2e.js                  the full gate over real HTTP (needs E2E_STAFF_*)
   test-hosting.js         bootstrap, env, demo copy, limits, healthz, reset
   verify-qr.js            proves the QR encoder against a reference
   check-order-ids.js      proves ticket numbering past GH-9999
@@ -649,27 +649,28 @@ The audit log itself is append-only: the database refuses `UPDATE` and `DELETE` 
 
 ```
 npm test            # the offline gate: zero-dep check + ticket numbering +
-                    # QR encoder + data lint + hosting tests (no browser).
+                    # QR encoder + data lint + hosting tests + staff-route
+                    # check + V1 integration tests (no browser).
                     # Exits non-zero on any failure.
 npm run test:qr     # the encoder alone, against a reference implementation
 npm run test:order-ids  # the numbering alone, past GH-9999
-npm run test:hosting    # bootstrap, env overrides, demo copy, limits, reset
+npm run test:hosting    # bootstrap, env overrides, demo copy, ordering flag, limits, reset
 npm run lint:data   # data/ copy, translations, prices, photos, fonts, hosts
 npm run check:deps  # proves the app imports nothing outside node:
 npm run test:e2e    # the full gate over real HTTP (server must be running,
-                    # and STAFF_PASSWORD must be set - see below)
+                    # and E2E_STAFF_USERNAME / E2E_STAFF_PASSWORD set - see below)
 npm run backup           # a consistent copy of the database, server running
 npm run restore-check    # open the newest backup and count the orders in it
 npm run audit            # the last 20 audit rows, read-only, never the detail
 npm run reset-demo       # DEMO_MODE=1 and --yes required; backs up first
 ```
 
-**The structure of the gate.** `npm test` is five read-only scripts in sequence
+**The structure of the gate.** `npm test` is seven read-only scripts in sequence
 and needs no server:
 
 1. `check-deps.js` walks every source file outside `node_modules` and fails on
    any import that is not a `node:` builtin. It allows exactly one specifier,
-   `qrcode`, and only in the test path. It currently scans **23 source files**.
+   `qrcode`, and only in the test path. It currently scans **34 source files**.
 2. `check-order-ids.js` proves ticket numbering past the four-digit padding, on a
    throwaway database in the system temp directory. It creates its own `ORDERS`
    table, so it writes no row into the venue's real history and depends on none of
@@ -692,26 +693,40 @@ and needs no server:
    `node server.js`, and checks the menu, `/healthz`, the demo copy, both order
    limits, the environment overrides, first-start bootstrap and the two
    `reset-demo` guards. Every server it starts gets its own `DATA_DIR`, so the
-   live database is never touched.
+   live database is never touched. It also proves the committed example turns
+   customer ordering off and that a missing or non-boolean flag still refuses a
+   guest order; the limiter checks that need the legacy guest path use a separate
+   temporary folder with the flag deliberately on.
+6. `check-staff-narrow.js` proves every staff-only route stays behind the session
+   and role checks.
+7. `test-v1.js` starts the real server against a temporary `DATA_DIR` with fake
+   accounts and a throwaway database. It covers roles, passwords and locks, the
+   staff order and receipt routes, the append-only audit log, and the 3A guest
+   refusal. It never reads or writes the live `data/config.json`.
+
+The current run passes **22 hosting tests and 48 V1 tests (70 in total)**; the
+static scripts report their own checks.
 
 **`npm run test:e2e` is the integration gate**, run against a live server over
 real HTTP. It is grouped rather than flat: the scanned code, branding and menu,
-the 20 locations, ordering and its guards, self-contained served pages, the
-one-page menu contract, staff access, the service board, sold out and pause, the
-QR codes, and signing out. Many expectations are read from `data/` rather than
-written into the test, so the suite follows the venue's own menu instead of
+the 20 locations, guest refusal and staff ordering, self-contained served pages,
+the one-page menu contract, staff access, the service board, sold out and pause,
+the QR codes, and signing out. Many expectations are read from `data/` rather
+than written into the test, so the suite follows the venue's own menu instead of
 asserting a number that has to be rewritten each time the menu changes.
 
 It points at `http://localhost:3100` by default; set `BASE` for another port.
 
-**`STAFF_PASSWORD` is required and there is no default.** If it is unset the
-script prints what to do and exits non-zero before it touches anything. The
-previous hardcoded fallback is gone: it would sign in against this demo venue's
-published password without saying so, and it made a run pass or fail for reasons
-that had nothing to do with what was being tested.
+**`E2E_STAFF_USERNAME` and `E2E_STAFF_PASSWORD` are required and there is no
+default.** If either is unset the script prints what to do and exits non-zero
+before it touches anything. Use a throwaway per-person account created with
+`scripts/add-staff.js`; for a fresh preview account, set
+`E2E_STAFF_TEMP_PASSWORD` as well and the run replaces it through the API. The
+values are never echoed. The previous hardcoded fallback is gone: it would sign
+in against this demo venue's published password without saying so.
 
-On 2026-10-06 the owner ran `npm.cmd run test:e2e` after Slice A (commit
-`34481eb`): **all 316 checks passed.**
+On 2026-11-20 the 3A run against a throwaway manager account on port 3125 passed
+**all 392 checks.**
 
 ### Backups
 
@@ -782,25 +797,29 @@ limiting, and guest-side order tracking. Multiple staff roles are also absent �
 every `staffOnly` route has the same authority and the `role` field on an account
 is decorative today.
 
-**The guest cart does persist.** It is written to `localStorage` under
-`gara.cart.<location id>` as `{ v: 1, items }` — item ids and quantities only, no
-names, prices or the guest's note, so nothing in storage can go stale or say who
-placed the order. It is restored after the catalogue is built (never before, or
-the prices would come from the wrong menu), an emptied cart is removed rather than
-written as an empty array, and a successful order clears the stored copy inside the
-same `try` that got the 201 — so a refused order keeps everything the guest built.
-A stored cart whose shape or version is not recognised is discarded rather than
-guessed at — a guest handed yesterday's basket quoting yesterday's prices is worse
-than one who loses it. A dish no longer on the menu is dropped from it; a dish
-merely marked sold out is **kept**, because the server refuses the order naming
-the dish rather than subtracting it silently, and the guest removes it themselves.
-A storage failure is swallowed — private mode or a full quota must never lose an
-order the guest can still send.
+**The guest cart is off in V1.** While `service.customerOrdering` is false, the
+guest page draws no cart, steppers, add buttons, order bar or send button, and it
+does not restore a stored basket; the menu stays readable with one note saying to
+order with staff. The legacy cart code remains behind the flag, unreachable unless
+a venue deliberately sets the literal boolean `true`. In that case it writes to
+`localStorage` under `gara.cart.<location id>` as `{ v: 1, items }` — item ids and
+quantities only, no names, prices or the guest's note, so nothing in storage can
+go stale or say who placed the order. It is restored after the catalogue is built
+(never before, or the prices would come from the wrong menu), an emptied cart is
+removed rather than written as an empty array, and a successful order clears the
+stored copy inside the same `try` that got the 201 — so a refused order keeps
+everything the guest built. A stored cart whose shape or version is not recognised
+is discarded rather than guessed at — a guest handed yesterday's basket quoting
+yesterday's prices is worse than one who loses it. A dish no longer on the menu is
+dropped from it; a dish merely marked sold out is **kept**, because the server
+refuses the order naming the dish rather than subtracting it silently, and the
+guest removes it themselves. A storage failure is swallowed — private mode or a
+full quota must never lose an order the guest can still send.
 
-Staff can already mark a dish sold out, pause ordering for the whole venue, and
-filter the board to one part of the venue. Those switches live in a
-`VENUE_SETTINGS` table rather than on the orders, because they are facts about
-the venue right now, not about an order.
+Staff can mark a dish sold out, pause guest ordering, and filter the board to one
+part of the venue. The pause is a guest switch; staff can still take an order
+while it is on. Those switches live in a `VENUE_SETTINGS` table rather than on the
+orders, because they are facts about the venue right now, not about an order.
 
 Also worth naming: **there is no cancellation and no refunds**, because a kitchen
 board that lets you unsend a dish is worse than one that does not. The status

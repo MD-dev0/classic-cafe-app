@@ -992,6 +992,8 @@
   },
   "service": {
     "_note": "Wait times are shown to the guest in minutes. Staff see the same numbers, so nobody has to guess out loud.",
+    "_customerOrderingNote": "Slice 3A: customers cannot place orders. Only the literal boolean true turns the guest cart and POST /api/orders back on; missing, false, the string \"true\" and every other value all mean off. Leave this false for Classic Cafe.",
+    "customerOrdering": false,
     "waitMinutes": {
       "default": 18,
       "preparing": 10,

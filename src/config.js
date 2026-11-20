@@ -102,6 +102,18 @@ export function demoMode() {
 }
 
 /**
+ * Whether guests may place an order.
+ *
+ * Off unless the venue file says the literal boolean true. Missing, false, the
+ * string "true" and every other value all mean off: Slice 3A turns customer
+ * ordering off and it must fail closed, so a typo or a hand-edited file cannot
+ * quietly open the guest endpoint. See AGENTS.md rule 17.
+ */
+export function customerOrdering(c = config()) {
+  return c?.service?.customerOrdering === true;
+}
+
+/**
  * The address stamped inside every printed QR code.
  *
  * PUBLIC_BASE_URL is the deployment's own address and wins for this boot, which

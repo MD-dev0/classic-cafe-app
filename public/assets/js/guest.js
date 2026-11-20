@@ -22,6 +22,17 @@ import { makeI18n, makeMoney } from './i18n.js';
 const $ = (id) => document.getElementById(id);
 
 /*
+ * Slice 3A guest-page copy. Customer ordering is off, so the page is a menu and
+ * nothing else. These strings are English only under the same recorded exception
+ * as the Slice 2 receipt and composer labels (AGENTS.md rule 27). Keeping every
+ * 3A string in this one block means translating later is one edit, and no
+ * partial keys are added to data/config.example.json.
+ */
+const ORDERING_OFF_COPY = {
+  note: 'Menu only — please order with staff.'
+};
+
+/*
  * How long the back-to-top control stays after the last upward scroll. Long
  * enough to reach for after the thumb stops, short enough that it is gone before
  * it can cover a dish the guest has stopped to read.
@@ -67,7 +78,13 @@ const state = {
    * turned on while they are reading the menu and the server refusing the order
    * is a poor way to find out.
    */
-  orderingPaused: false
+  orderingPaused: false,
+  /*
+   * Slice 3A: whether this page may offer a cart at all. Only the server's
+   * literal true turns it on, so a missing or malformed flag leaves the page as
+   * a menu with no ordering controls, matching the endpoint's refusal.
+   */
+  customerOrdering: false
 };
 
 /* ------------------------------------------------------------------ boot */
@@ -168,6 +185,7 @@ async function boot() {
   state.i18n = makeI18n(config);
   state.money = makeMoney(config);
   state.orderingPaused = !!config.service?.orderingPaused;
+  state.customerOrdering = config.service?.customerOrdering === true;
 
   resolveLocationFromUrl();
   /*
@@ -193,7 +211,12 @@ async function boot() {
    * place when the rows are first drawn, which means the order bar and the
    * steppers come up already correct and nothing has to be re-rendered twice.
    */
-  restoreCart();
+  /*
+   * Slice 3A: a cart is only restored when the server says guests may order.
+   * A stored basket from before the flip must not bring an order bar back onto
+   * a page that has no way to send it.
+   */
+  if (state.customerOrdering) restoreCart();
 
   renderMenu();
   renderTiles();
@@ -365,6 +388,14 @@ function paintChrome() {
    */
   $('demoNote').hidden = !config.demoMode;
   $('demoNote').textContent = config.demoMode ? i18n.t('guest.demoOrderNote') : '';
+
+  /*
+   * Slice 3A: the one line that tells a guest the menu is the whole page. It is
+   * not a disabled cart and not a greyed-out Send button; there is no ordering
+   * control to mistake for one.
+   */
+  $('menuNote').hidden = state.customerOrdering;
+  $('menuNote').textContent = state.customerOrdering ? '' : ORDERING_OFF_COPY.note;
 
   $('searchLabel').textContent = i18n.t('guest.search');
   $('search').placeholder = i18n.t('guest.search');
@@ -827,6 +858,12 @@ function dishRow(item, wide = false) {
  * to aria-label - which is where a screen reader was already reading it from.
  */
 function actionHtml(item, i18n = state.i18n) {
+  /*
+   * Slice 3A: with customer ordering off there is no control to draw. The card
+   * still opens the dish sheet, so a guest can read the whole dish; the sheet's
+   * buy row is hidden in the same state.
+   */
+  if (!state.customerOrdering) return '';
   const qty = state.items.get(item.id) ?? 0;
   if (qty > 0) {
     return `<span class="stepper">
@@ -1098,7 +1135,7 @@ function renderDishSheet(item) {
   const out = $('dishOut');
   out.hidden = item.available;
   if (!item.available) out.textContent = i18n.t('guest.soldOut');
-  $('dishBuy').hidden = !item.available;
+  $('dishBuy').hidden = !item.available || !state.customerOrdering;
 
   const qty = state.items.get(item.id) ?? 0;
   $('dishQty').innerHTML = `
@@ -1442,6 +1479,12 @@ const cartCount = () => cartLines().reduce((n, l) => n + l.qty, 0);
 const cartTotal = () => cartLines().reduce((n, l) => n + l.qty * l.item.price, 0);
 
 function setQty(id, qty) {
+  /*
+   * Slice 3A: the only writer of the cart refuses too. The controls are not
+   * drawn while ordering is off, and this guard means a stale handler, a
+   * restored page or a hand-dispatched click still cannot build a basket.
+   */
+  if (!state.customerOrdering) return;
   if (qty <= 0) state.items.delete(id);
   else state.items.set(id, Math.min(CART_MAX_QTY, qty));
 
@@ -1527,6 +1570,15 @@ function measureOrderBar() {
 function renderOrderBar() {
   const { i18n } = state;
   const bar = $('orderbar');
+  /*
+   * Slice 3A: no order bar while customer ordering is off. It is not merely
+   * empty: there is no cart behind it to open.
+   */
+  if (!state.customerOrdering) {
+    bar.hidden = true;
+    updateToTop();
+    return;
+  }
   const count = cartCount();
   if (count === 0) {
     bar.hidden = true;
@@ -1548,6 +1600,7 @@ function renderOrderBar() {
 }
 
 function openReview() {
+  if (!state.customerOrdering) return;
   $('review').hidden = false;
   document.body.style.overflow = 'hidden';
   renderReview();
@@ -1568,6 +1621,10 @@ async function refreshService() {
   try {
     const config = await api('/api/config');
     state.orderingPaused = !!config.service?.orderingPaused;
+    // The flag only ever turns off here. A page that booted with ordering off
+    // has no controls to re-enable, and a page that booted on must not be
+    // switched back on by a stale tab.
+    if (config.service?.customerOrdering !== true) state.customerOrdering = false;
     paintSend();
   } catch {
     /* The send itself is still guarded by the server, so a failed check here
@@ -1643,16 +1700,26 @@ function renderReview() {
  */
 function paintSend() {
   const paused = state.orderingPaused;
-  $('pausedNote').hidden = !paused;
+  /*
+   * Slice 3A: no Send button while customer ordering is off, whether or not the
+   * board has paused. The review sheet cannot open in this state; this is the
+   * second guard for a page that was open when the flag changed.
+   */
+  $('pausedNote').hidden = !paused || !state.customerOrdering;
   $('pausedNote').textContent = state.i18n.t('guest.orderingPaused');
-  $('sendBtn').hidden = paused;
-  $('sendBtn').disabled = paused || cartCount() === 0;
+  $('sendBtn').hidden = paused || !state.customerOrdering;
+  $('sendBtn').disabled = paused || !state.customerOrdering || cartCount() === 0;
 }
 
 /* ============================================================= submitting */
 
 async function submitOrder() {
   const { i18n } = state;
+  /*
+   * Slice 3A: the page cannot send an order while customer ordering is off.
+   * The endpoint refuses first regardless; this keeps the page from even trying.
+   */
+  if (!state.customerOrdering) return;
   const lines = cartLines();
   if (!lines.length) return;
 
