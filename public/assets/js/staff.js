@@ -943,6 +943,16 @@ async function move(id, status) {
     });
     await refresh();
   } catch (err) {
+    /*
+     * 409 means the board is out of date: somebody else moved the order, or the
+     * tap asked for a step that is not allowed from where it now sits. Reloading
+     * is the whole answer - no new wording, and no invented retry.
+     */
+    if (err.status === 409) {
+      await refresh();
+      if (btn) btn.disabled = false;
+      return;
+    }
     toast(err.message, 'bad');
     if (btn) btn.disabled = false;
   }

@@ -515,10 +515,10 @@
         "so": "Waa diyaar yahay"
       },
       "delivered": {
-        "en": "Delivered",
-        "am": "ተልኳል",
-        "af": "Argame",
-        "so": "Waa la geeyay"
+        "en": "Completed",
+        "am": "Completed",
+        "af": "Completed",
+        "so": "Completed"
       },
       "advance": {
         "en": "Move on",
@@ -553,10 +553,10 @@
         "so": "Dababaka dalabka"
       },
       "historyIntro": {
-        "en": "Every order delivered from this device's venue, newest first.",
-        "am": "ሁሉም የተላኩ ትዕዛዞች፣ አዲሱው መጀመሪያ።",
-        "af": "Galmaa hundaa argame, kan dhuffe dhugaa.",
-        "so": "Dalab kasta oo la geeyay, cusub markii hore."
+        "en": "Every order completed from this device's venue, newest first.",
+        "am": "Every order completed from this device's venue, newest first.",
+        "af": "Every order completed from this device's venue, newest first.",
+        "so": "Every order completed from this device's venue, newest first."
       },
       "historyBack": {
         "en": "Back to the board",
@@ -571,10 +571,10 @@
         "so": "Dalab raadi"
       },
       "historyFilterDate": {
-        "en": "Delivered on",
-        "am": "የተላከበት ቀን",
-        "af": "Argame guyuu",
-        "so": "La geeyay maalmo"
+        "en": "Completed on",
+        "am": "Completed on",
+        "af": "Completed on",
+        "so": "Completed on"
       },
       "historyFilterRef": {
         "en": "Ticket number",
@@ -602,16 +602,16 @@
       },
       "_historyEmptyNote": "Shown when nothing matches. It says the filters may be the reason, because a history that silently shows nothing after a filter is the most confusing state a staff screen can be in.",
       "historyEmpty": {
-        "en": "Nothing delivered matches those filters.",
-        "am": "ተያዘው ማጣሪያዎች የሚዛመድ ትዕዛዝ የለም።",
-        "af": "Galmaa argame hin tokko seenu.",
-        "so": "Dalab la geeyay kuma qabu taarjimahaada."
+        "en": "Nothing completed matches those filters.",
+        "am": "Nothing completed matches those filters.",
+        "af": "Nothing completed matches those filters.",
+        "so": "Nothing completed matches those filters."
       },
       "historyCount": {
-        "en": "{shown} of {total} delivered",
-        "am": "ከ{total} የተላኩ {shown}",
-        "af": "{shown} {total} keessaa argame",
-        "so": "{shown} ka mid {total} la geeyay"
+        "en": "{shown} of {total} completed",
+        "am": "{shown} of {total} completed",
+        "af": "{shown} of {total} completed",
+        "so": "{shown} of {total} completed"
       },
       "_historyMoreNote": "Shown when the page holds more orders than it is showing. It is a count of what is there, not a promise about paging.",
       "historyMore": {
@@ -654,12 +654,12 @@
         "af": "dhufee",
         "so": "Ayuu qaatay"
       },
-      "_deliveredAtNote": "When an order reached the table, read from the delivered_at stamp the server recorded. Paired with notRecorded for any order delivered before this product began recording one.",
+      "_deliveredAtNote": "When an order was completed, read from the delivered_at stamp the server recorded. The stored status value and column name stay `delivered`; the label says Completed from Slice 3B. Paired with notRecorded for any order completed before this product began recording one.",
       "deliveredAt": {
-        "en": "Delivered",
-        "am": "ተልኳል",
-        "af": "Argame",
-        "so": "La geeyay"
+        "en": "Completed at",
+        "am": "Completed at",
+        "af": "Completed at",
+        "so": "Completed at"
       },
       "waiting": {
         "en": "waiting",
@@ -864,10 +864,10 @@
         "so": "Diyaar u dhig"
       },
       "markDelivered": {
-        "en": "Mark delivered",
-        "am": "ተልኳል ቁልፍ",
-        "af": "Ergame godhi",
-        "so": "Gaarsiin u dhig"
+        "en": "Mark completed",
+        "am": "Mark completed",
+        "af": "Mark completed",
+        "so": "Mark completed"
       },
       "_reliabilityNote": "The boot retry overlay and the offline bar. {time} is the clock time of the last successful refresh, substituted by the board.",
       "wakingUp": {
@@ -894,7 +894,7 @@
         "af": "Yeroo kun banameera ta'e keessatti dalabyi hin ergamu.",
         "so": "Inta tani shidan tahay, macaamiishu dalab ma diri karaan."
       },
-      "_historyFiltersNote": "The history page's status filter and the day-summary line. Delivered is the stored event the page lists; the label stays the one this venue uses for the fourth status.",
+      "_historyFiltersNote": "The history page's status filter and the day-summary line. The stored event is still `delivered`; the label says Completed from Slice 3B, in every language slot until the owner approves translated wording.",
       "historyFilterStatus": {
         "en": "Status",
         "am": "ሁኔታ",
@@ -908,16 +908,16 @@
         "so": "Dhammaan"
       },
       "historyFilterDelivered": {
-        "en": "Delivered",
-        "am": "ተልኳል",
-        "af": "Argame",
-        "so": "La geeyay"
+        "en": "Completed",
+        "am": "Completed",
+        "af": "Completed",
+        "so": "Completed"
       },
       "summaryDelivered": {
-        "en": "Orders delivered",
-        "am": "የተልኳሉ ትዕዛዞች",
-        "af": "Ajajoota ergaman",
-        "so": "Dalabyo la geeyay"
+        "en": "Orders completed",
+        "am": "Orders completed",
+        "af": "Orders completed",
+        "so": "Orders completed"
       },
       "summaryAverage": {
         "en": "Average time",

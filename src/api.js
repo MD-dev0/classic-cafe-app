@@ -551,20 +551,43 @@ const routes = [
       const body = await readBody(req);
       const next = String(body.status ?? '');
       if (!STATUSES.includes(next)) {
-        return json(res, 400, { error: `status must be one of ${STATUSES.join(', ')}` });
+        return json(res, 400, {
+          error: `status must be one of ${STATUSES.join(', ')}`,
+          code: 'INVALID_STATUS'
+        });
       }
       const order = db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id);
-      if (!order) return json(res, 404, { error: 'no such order' });
-      if (order.status === next) return json(res, 200, { order: hydrate(id) });
+      if (!order) return json(res, 404, { error: 'no such order', code: 'NOT_FOUND' });
+
+      /*
+       * Repeating the current status is not a transition. It is refused rather
+       * than answered 200, so a stale board cannot quietly claim a move that
+       * never happened.
+       */
+      if (order.status === next) {
+        return json(res, 409, {
+          error: 'that order is already in that status',
+          code: 'STATUS_UNCHANGED'
+        });
+      }
 
       /*
        * The role matrix decides the move, not the button that sent it. A waiter
        * may only finish food that is Ready; the kitchen owns New -> Preparing
        * and Preparing -> Ready and stops there; the manager may do all of those
        * and may step a mis-tap backwards. A pair that is not listed here -
-       * including a jump such as New -> Delivered invented by hand - is refused.
+       * including a jump such as New -> Completed invented by hand - is an
+       * invalid transition, not a role refusal.
        */
-      if (!canMove(ctx.staff.role, order.status, next)) {
+      const from = order.status;
+      const allowed = MOVE_ROLES[`${from}>${next}`];
+      if (!allowed) {
+        return json(res, 409, {
+          error: 'that is not a valid status transition',
+          code: 'INVALID_TRANSITION'
+        });
+      }
+      if (!allowed.includes(ctx.staff.role)) {
         return json(res, 403, {
           error: 'your role cannot make that change',
           code: 'FORBIDDEN'
@@ -572,35 +595,43 @@ const routes = [
       }
 
       /*
-       * The status write, and the delivery stamp beside it.
-       *
-       * delivered_at is WRITE-ONCE. It is set only on the transition INTO
-       * delivered, and only while it is still NULL - hence COALESCE rather than a
-       * plain assignment: re-delivering an order that already carries a stamp
-       * leaves the FIRST delivery time alone.
-       *
-       * Stepping a delivered order backwards deliberately does NOT clear it. A
-       * waiter correcting a mis-tap has not un-delivered the food, and the column
-       * answers "when did this reach the table", which is a historical fact. The
-       * status says where the order sits now; delivered_at says what happened, and
-       * the two are allowed to disagree. Clearing it would make the record depend
-       * on whether somebody noticed their own mistake, and would delete the only
-       * honest fulfilment time the venue has.
-       *
-       * updated_at keeps its existing meaning - last modification - and is still
-       * re-stamped on every write, including a step backwards. Nothing that
-       * displays a delivery time may read it.
+       * The status write and its audit entry are one transaction: a status that
+       * moved with no record, or a record with no move, is not a state this
+       * server can leave behind. delivered_at stays WRITE-ONCE, so a back-step
+       * keeps the first honest delivery time; updated_at keeps its existing
+       * meaning, last modification, and moves on every write including a step
+       * backwards. Nothing that displays a delivery time may read updated_at.
        */
-      db.prepare(`
-        UPDATE ORDERS
-           SET status = ?,
-               updated_at = ?,
-               delivered_at = CASE
-                 WHEN ? = 'delivered' THEN COALESCE(delivered_at, ?)
-                 ELSE delivered_at
-               END
-         WHERE id = ?
-      `).run(next, nowIso(), next, nowIso(), id);
+      const stamp = nowIso();
+      const action = isBackward(from, next)
+        ? 'order.status.corrected'
+        : `order.status.${STATUS_AUDIT_NAMES[next] ?? next}`;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(`
+          UPDATE ORDERS
+             SET status = ?,
+                 updated_at = ?,
+                 delivered_at = CASE
+                   WHEN ? = 'delivered' THEN COALESCE(delivered_at, ?)
+                   ELSE delivered_at
+                 END
+           WHERE id = ?
+        `).run(next, stamp, next, stamp, id);
+        audit({
+          actor: ctx.staff.username,
+          actorName: ctx.staff.name,
+          role: ctx.staff.role,
+          action,
+          subject: id,
+          before: { from },
+          after: { to: next }
+        });
+        db.exec('COMMIT');
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+        throw err;
+      }
       json(res, 200, { order: hydrate(id) });
     }
   },
@@ -1099,9 +1130,10 @@ function hydrate(id) {
  *
  * Forward moves follow the confirmed matrix: the kitchen moves New -> Preparing
  * and Preparing -> Ready and stops there; a waiter or manager completes a Ready
- * order. A backwards correction is manager-only until Slice 3B gives the kitchen
- * its own back-step rule. Any pair not listed - a jump, or an unknown status -
- * is refused for everybody, so a hand-made request cannot invent a transition.
+ * order. The backwards correction stays manager-only: it is for a mis-tap, not
+ * a second way for the kitchen to undo its own work. Any pair not listed - a
+ * jump, or an unknown status - is refused for everybody, so a hand-made request
+ * cannot invent a transition.
  */
 const MOVE_ROLES = {
   'new>preparing': ['kitchen', 'manager'],
@@ -1112,8 +1144,19 @@ const MOVE_ROLES = {
   'delivered>ready': ['manager']
 };
 
-function canMove(role, from, to) {
-  return (MOVE_ROLES[`${from}>${to}`] ?? []).includes(role);
+/*
+ * The staff-facing name for a forward move in an audit action. The stored value
+ * stays `delivered`; the action says `completed`, which is what the board and
+ * history call the fourth status and what `npm run audit` must show.
+ */
+const STATUS_AUDIT_NAMES = {
+  preparing: 'preparing',
+  ready: 'ready',
+  delivered: 'completed'
+};
+
+function isBackward(from, to) {
+  return STATUSES.indexOf(to) < STATUSES.indexOf(from);
 }
 
 function estimateWait(openOrders, itemCount) {

@@ -1428,12 +1428,12 @@ group('5. One-page menu contract');
     /\$\('stockSearch'\)\.placeholder = i18n\.t\('staff\.stockSearch'\)/.test(staffJs.text));
 
   /*
-   * The Delivered today tab with a place filter that has no delivered orders
+   * The Completed today tab with a place filter that has no completed orders
    * used to hide the panel entirely, so the tab answered with nothing at all.
    * The panel now stays and its own list says the filter is empty.
    */
   const renderBody = staffJs.text.match(/function render\(\)\s*\{[\s\S]*?\n}/)?.[0] ?? '';
-  check('the Delivered today tab stays on screen and says when the filter has nothing',
+  check('the Completed today tab stays on screen and says when the filter has nothing',
     /const showServedOnly = state\.lane === 'delivered'/.test(renderBody) &&
       /const showServedBox = served\.length > 0 \|\| showServedOnly/.test(renderBody) &&
       /servedBox\.hidden = !showServedBox/.test(renderBody) &&
@@ -1991,8 +1991,8 @@ group('7b. Sold out and pause');
       .every((k) => typeof guestCfg.json?.copy?.staff?.[k]?.[l] === 'string' && guestCfg.json.copy.staff[k][l].trim().length)));
 }
 
-/* 7c. delivered_at: the one honest record of when an order was delivered. */
-group('7c. Delivered timestamp and order history');
+/* 7c. delivered_at: the one honest record of when an order was completed. */
+group('7c. Completed timestamp and order history');
 let histFixture = null;
 {
   /*
@@ -2065,7 +2065,7 @@ let histFixture = null;
 
   const delivered = await step('delivered');
   const stamped = readRow(histFixture);
-  check('moving to Delivered writes delivered_at', !!stamped?.delivered_at, String(stamped?.delivered_at));
+  check('moving to Completed writes delivered_at', !!stamped?.delivered_at, String(stamped?.delivered_at));
   check('  ...and the API returns it, so the board and history read the same field',
     delivered?.delivered_at === stamped?.delivered_at, `${delivered?.delivered_at} vs ${stamped?.delivered_at}`);
   check('  ...created_at is untouched by the transition',
@@ -2341,6 +2341,139 @@ group('7d. Staff order entry, receipt and print');
         await call(`${orderPath}/status`, { method: 'POST', body: { status: step } });
       }
     }
+  }
+}
+
+/* 7e. Strict status transitions and the audit trail they leave. */
+group('7e. Status transitions and the audit trail');
+{
+  const staffJs = (await call('/assets/js/staff.js')).text;
+  const staffCopy = (await call('/api/config')).json?.copy?.staff ?? {};
+  const sameInEveryLanguage = (key, value) =>
+    ALL_LANGS.every((l) => staffCopy[key]?.[l] === value);
+
+  check('a 409 on a status tap reloads the board rather than raising a toast',
+    /if \(err\.status === 409\) \{\s*await refresh\(\);/.test(staffJs),
+    'the board reloads on a conflict');
+  const conflictBranch = staffJs.match(/if \(err\.status === 409\) \{[\s\S]*?\n    \}/)?.[0] ?? '';
+  check('  ...without adding a new user-facing message',
+    conflictBranch.length > 0 && !/toast\(/.test(conflictBranch),
+    conflictBranch ? 'the branch only refreshes' : 'the 409 branch was not found');
+
+  check('the fourth status is labelled Completed in every language slot',
+    sameInEveryLanguage('delivered', 'Completed') &&
+    sameInEveryLanguage('markDelivered', 'Mark completed') &&
+    sameInEveryLanguage('deliveredAt', 'Completed at') &&
+    sameInEveryLanguage('historyFilterDelivered', 'Completed') &&
+    sameInEveryLanguage('summaryDelivered', 'Orders completed'),
+    'the five 3B labels say Completed');
+  check('  ...and the history wording says Completed too',
+    sameInEveryLanguage('historyIntro', "Every order completed from this device's venue, newest first.") &&
+    sameInEveryLanguage('historyFilterDate', 'Completed on') &&
+    sameInEveryLanguage('historyEmpty', 'Nothing completed matches those filters.') &&
+    sameInEveryLanguage('historyCount', '{shown} of {total} completed'));
+  check('  ...while the stored status, key names and lane filter stay delivered',
+    staffJs.includes("o.status === 'delivered'") &&
+    /delivered: 'var\(--ink-faint\)'/.test(staffJs) &&
+    /ready: 'staff\.markDelivered'/.test(staffJs));
+
+  const me = (await call('/api/session')).json?.staff ?? null;
+  const table = TABLES[0] ?? null;
+  const a = orderFixture.first;
+  if (me?.role !== 'manager' || !table || !a) {
+    console.log('  skipped  live status transition checks (need the manager test account and a configured table)');
+  } else {
+    const created = await call('/api/staff/orders', {
+      method: 'POST',
+      body: {
+        type: 'table',
+        location: table.id,
+        items: [{ id: a.id, quantity: 1 }],
+        note: 'status transition check'
+      }
+    });
+    const id = created.json?.order?.id ?? null;
+    check('a fixture order for the status checks was placed', created.status === 201,
+      `got ${created.status} ${created.text.slice(0, 80)}`);
+    const path = `/api/orders/${encodeURIComponent(id ?? '')}/status`;
+    const move = (status) => call(path, { method: 'POST', body: { status } });
+    const readRow = () => {
+      const raw = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+      try {
+        return raw.prepare('SELECT status, delivered_at FROM ORDERS WHERE id = ?').get(id);
+      } finally {
+        raw.close();
+      }
+    };
+    const statusAudit = () => {
+      const raw = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+      try {
+        return raw
+          .prepare(`SELECT at, actor, actor_name, role, action, before_json, after_json
+                      FROM AUDIT_LOG
+                     WHERE subject = ? AND action LIKE 'order.status.%'
+                     ORDER BY id`)
+          .all(id);
+      } finally {
+        raw.close();
+      }
+    };
+
+    const skipped = await move('ready');
+    check('a skipped step is refused with 409 INVALID_TRANSITION',
+      skipped.status === 409 && skipped.json?.code === 'INVALID_TRANSITION',
+      `got ${skipped.status} ${skipped.json?.code ?? ''}`);
+    check('  ...and the order is still New', readRow()?.status === 'new', readRow()?.status);
+
+    const repeated = await move('new');
+    check('repeating the current status is refused with 409 STATUS_UNCHANGED',
+      repeated.status === 409 && repeated.json?.code === 'STATUS_UNCHANGED',
+      `got ${repeated.status} ${repeated.json?.code ?? ''}`);
+    check('  ...and neither refusal wrote a status audit row',
+      statusAudit().length === 0, `${statusAudit().length} rows`);
+
+    for (const status of ['preparing', 'ready', 'delivered']) {
+      const moved = await move(status);
+      check(`  ...one tap moves it to ${status}`,
+        moved.status === 200 && moved.json?.order?.status === status,
+        `got ${moved.status} ${moved.json?.order?.status ?? ''}`);
+    }
+
+    const forward = statusAudit();
+    check('each forward move wrote one audit row, in order',
+      forward.map((r) => r.action).join(',') ===
+        'order.status.preparing,order.status.ready,order.status.completed',
+      forward.map((r) => r.action).join(',') || 'no rows');
+    check('  ...naming the manager, the display name and the role',
+      forward.every((r) => r.actor === USER && r.actor_name === me.name && r.role === 'manager'));
+    check('  ...and carrying the real clock time',
+      forward.every((r) => Number.isFinite(Date.parse(r.at))));
+    check('  ...with from and to in the detail',
+      forward
+        .map((r) => `${JSON.parse(r.before_json ?? '{}').from}>${JSON.parse(r.after_json ?? '{}').to}`)
+        .join(',') === 'new>preparing,preparing>ready,ready>delivered');
+
+    const firstStamp = readRow()?.delivered_at;
+    const back = await move('ready');
+    check('the manager back-step works',
+      back.status === 200 && back.json?.order?.status === 'ready',
+      `got ${back.status} ${back.json?.order?.status ?? ''}`);
+    const corrected = statusAudit().at(-1);
+    check('  ...and is audited as a correction, not a forward move',
+      corrected?.action === 'order.status.corrected', corrected?.action);
+    check('  ...with before and after naming the two statuses',
+      JSON.parse(corrected?.before_json ?? '{}').from === 'delivered' &&
+      JSON.parse(corrected?.after_json ?? '{}').to === 'ready');
+    check('  ...naming the manager and the time',
+      corrected?.actor === USER && corrected?.role === 'manager' &&
+      Number.isFinite(Date.parse(corrected?.at)));
+    check('  ...and keeps the first completion time',
+      !!firstStamp && readRow()?.delivered_at === firstStamp,
+      `${readRow()?.delivered_at} vs ${firstStamp}`);
+
+    const finish = await move('delivered');
+    check('the fixture is completed again and leaves nothing open',
+      finish.status === 200 && readRow()?.status === 'delivered');
   }
 }
 

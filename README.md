@@ -5,9 +5,10 @@ the table, watch a live board and move each order along with one tap. That is th
 whole product in V1: customers can browse, but they cannot send an order.
 
 It is built as a **reusable white-label product**: the business name, logo,
-colours, menu, languages, table list and staff accounts all live in `data/`, so
-the same build becomes a different hotel, café or restaurant by replacing its
-configuration, data and assets. No code changes, no rebuild, no re-skinning CSS,
+colours, menu, languages and table list all live in `data/`, so the same build
+becomes a different hotel, café or restaurant by replacing its configuration,
+data and assets. Staff accounts live in the database, because a password changes
+while the server is running. No code changes, no rebuild, no re-skinning CSS,
 and no changes to the ordering architecture. The demo venue below is the first
 instance, not the product.
 
@@ -34,7 +35,7 @@ database and the QR encoder all use Node's built-in modules.
 |---|---|
 | Guest, table 7 | `/t/T7` |
 | Guest, room 202 | `/room/202` |
-| Staff board | `/staff` — sign in with an account from `data/config.json` |
+| Staff board | `/staff` — sign in with a staff account created by `scripts/add-staff.js` |
 | Printable QR sheet | `/print` — staff sign-in (username and password) |
 
 The table number is read from the link inside the QR code. Nobody types it, and
@@ -51,12 +52,12 @@ phone camera at it and the flow works exactly as it will for a guest.
 
 ## Hosting a demo
 
-A clone has no `data/config.json`: it is the live version of the brand file, it
-holds staff password hashes, and it stays out of git. On the first start the
-server copies the committed `data/config.example.json` into place. The example is
-deliberately demo-safe: the unscanned demo picker is on, `qr.baseUrl` is a
-neutral public placeholder, and the staff account carries a placeholder hash
-rather than a credential:
+A clone has no `data/config.json`: it is the live version of the venue file, it
+holds venue data only, and it stays out of git. On the first start the server
+copies the committed `data/config.example.json` into place. The example is
+deliberately demo-safe: the unscanned demo picker is on and `qr.baseUrl` is a
+neutral public placeholder. Staff accounts are not in the file; they are rows in
+the `STAFF` table, created with `scripts/add-staff.js`:
 
 ```bash
 node server.js
@@ -83,7 +84,7 @@ without a code. Turn it off in `data/config.json` before a real service.
 | `DATA_DIR` | `./data` | Where `config.json`, `orders.db` and `.session-secret` live. Relative values resolve from the repository root. `menu.json` falls back to the shipped copy when the volume does not contain one |
 | `PUBLIC_BASE_URL` | `config.qr.baseUrl` | The public address stamped into QR codes and the print sheet, e.g. `https://order.example.com`. This is the variable a tunnel or host sets. It wins over `QR_BASE_URL` |
 | `QR_BASE_URL` | `config.qr.baseUrl` | Backwards-compatible alias for `PUBLIC_BASE_URL` |
-| `STAFF_PASSWORD_HASH` | file hashes | Replaces the password hash on every configured staff account for this boot. Usernames and roles still come from `config.json` |
+| `STAFF_PASSWORD_HASH` | unset | Replaces every `STAFF` account's password hash for this boot with one shared credential. Do not use it for Classic Café: each person has their own hash in the database |
 | `DEMO_MODE` | off | Set to exactly `1` for a demonstration. The menu header and the order confirmation show **Demo: orders aren't real**, and `reset-demo` becomes available |
 | `TRUST_PROXY` | off | Set to `1` only behind a reverse proxy you control, so the per-address order limit reads `X-Forwarded-For` instead of the socket address |
 
@@ -129,9 +130,9 @@ uptime check.
 
 Three files, no code.
 
-**1. `data/config.json`** — the brand. Name and logo in all four languages, the
-palette, the fonts, the currency, every piece of interface copy, the list of
-tables and rooms, and the staff accounts.
+**1. `data/config.json`** — the brand and venue. Name and logo in all four
+languages, the palette, the fonts, the currency, every piece of interface copy,
+and the list of tables and rooms. Staff accounts are database rows, not config.
 
 **2. `data/menu.json`** — the menu. Currently **161 items across 17 sections**.
 Categories, items, prices, availability, and four-language names. Descriptions and
@@ -563,10 +564,10 @@ reads back `NULL` honestly rather than a delivery time invented from
 never overwritten or cleared; stepping a delivered order backwards does not
 undeliver the food. `updated_at` keeps its own meaning (last modification) and is
 re-stamped on every write including a step back, so nothing may display it as a
-delivery time. "Served today" and `/staff/history` both read `delivered_at`, which
-is why both can show a duration — and the history list is by event
+delivery time. "Completed today" and `/staff/history` both read `delivered_at`,
+which is why both can show a duration — and the history list is by event
 (`delivered_at IS NOT NULL`), not by current status, so an order that was
-delivered and then stepped back to `ready` is still in the venue's record.
+completed and then stepped back to `ready` is still in the venue's record.
 
 There is a real migration rather than `CREATE TABLE IF NOT EXISTS` alone, because
 that will not add a column to a table that already exists. On first boot after an
@@ -701,17 +702,18 @@ and needs no server:
    and role checks.
 7. `test-v1.js` starts the real server against a temporary `DATA_DIR` with fake
    accounts and a throwaway database. It covers roles, passwords and locks, the
-   staff order and receipt routes, the append-only audit log, and the 3A guest
-   refusal. It never reads or writes the live `data/config.json`.
+   staff order and receipt routes, the append-only audit log, the 3A guest
+   refusal, and the full role-by-status-transition matrix. It never reads or
+   writes the live `data/config.json`.
 
-The current run passes **22 hosting tests and 48 V1 tests (70 in total)**; the
+The current run passes **22 hosting tests and 50 V1 tests (72 in total)**; the
 static scripts report their own checks.
 
 **`npm run test:e2e` is the integration gate**, run against a live server over
 real HTTP. It is grouped rather than flat: the scanned code, branding and menu,
 the 20 locations, guest refusal and staff ordering, self-contained served pages,
-the one-page menu contract, staff access, the service board, sold out and pause,
-the QR codes, and signing out. Many expectations are read from `data/` rather
+the one-page menu contract, staff access, the service board, status transitions
+and their audit trail, sold out and pause, the QR codes, and signing out. Many expectations are read from `data/` rather
 than written into the test, so the suite follows the venue's own menu instead of
 asserting a number that has to be rewritten each time the menu changes.
 
@@ -725,8 +727,8 @@ before it touches anything. Use a throwaway per-person account created with
 values are never echoed. The previous hardcoded fallback is gone: it would sign
 in against this demo venue's published password without saying so.
 
-On 2026-11-20 the 3A run against a throwaway manager account on port 3125 passed
-**all 392 checks.**
+On 2026-11-20 the 3B run against a throwaway manager account on port 3125 passed
+**all 415 checks.**
 
 ### Backups
 

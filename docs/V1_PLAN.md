@@ -581,11 +581,29 @@ tests (22 hosting, 48 V1), and the live e2e run on port 3125 passes all 392 chec
 1. Keep database values as they are; change staff-facing copy and labels so the
    fourth status is **Completed**.
 2. Enforce status permissions: kitchen and manager can move New → Preparing and
-   Preparing → Ready; waiter, kitchen, and manager can move Ready → Completed.
-   Owner cannot move anything. Every status change writes an audit entry with the
-   previous status and the new status.
-3. Keep the existing back-step for correcting a mis-tap, but require the same
-   role rules and audit it too.
+   Preparing → Ready; waiter and manager can move Ready → Completed; the kitchen
+   may not complete an order. Owner cannot move anything. A jump, a repeat, and a
+   move the role does not own are refused without changing the order. Every
+   accepted status change writes an audit entry with the previous and new status,
+   the actor, the display name, the role and the time.
+3. Keep the existing back-step for correcting a mis-tap: manager only, audited as
+   `order.status.corrected`, and subject to the same refusal rules. A refused move
+   writes no audit row.
+
+**Status (3B, 2026-11-20):** done and committed. The stored value and key names
+stay `delivered`; the board lane, advance button, history filter, day summary and
+history wording say **Completed** in all four language slots. Amharic, Afaan
+Oromo and Somali wording for Completed is pending the owner's approval, so the
+English word is used in every slot until then. The server refuses a jump with
+`409 INVALID_TRANSITION`, a repeat with `409 STATUS_UNCHANGED`, an unknown status
+with `400 INVALID_STATUS` and a move the role does not own with `403 FORBIDDEN`;
+the kitchen stops at Ready. Every accepted move writes its status and one audit
+row in the same transaction: `order.status.preparing`, `order.status.ready`,
+`order.status.completed`, or `order.status.corrected` for the manager-only
+back-step, with the actor, display name, role, time and from/to detail. The full
+role-by-transition matrix is in `scripts/test-v1.js`; the live e2e run stays
+manager-only. `npm.cmd test` passes 72 tests (22 hosting, 50 V1), and the live e2e
+run on port 3125 passes all 415 checks. 3C remains.
 
 ### Step 3C — item availability (~1 hour)
 
@@ -618,8 +636,14 @@ tests (22 hosting, 48 V1), and the live e2e run on port 3125 passes all 392 chec
   table, and the guest page contains no cart or send path in that mode;
 - only a signed-in waiter or manager can create an order, through the staff
   endpoint; an anonymous request is refused;
-- waiter cannot move New → Preparing; kitchen can; waiter can move Ready →
-  Completed; owner cannot move anything;
+- waiter cannot move New → Preparing; kitchen can; kitchen cannot move Ready →
+  Completed; waiter and manager can; owner cannot move anything;
+- a skipped step and a repeated status are refused with their stable codes, and a
+  refused move changes neither the order nor the audit log;
+- every accepted move writes one audit row naming the actor, role, action, time
+  and the from/to statuses; a manager back-step is `order.status.corrected`, while
+  forward moves are `order.status.preparing`, `order.status.ready` and
+  `order.status.completed`;
 - the staff UI uses “Completed”, not “Delivered”, for the fourth lane;
 - kitchen sets a dish to low and to finished; finished is refused by the staff
   order API; low is accepted;

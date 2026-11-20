@@ -524,8 +524,8 @@ test('a jump between statuses is refused, and so is an owner move', async () => 
   const jump = await api(`/api/orders/${orderId}/status`, {
     method: 'POST', body: { status: 'delivered' }, cookie: cookies.makeda
   });
-  assert.equal(jump.status, 403, 'New straight to Completed is not a transition');
-  assert.equal(jump.body.code, 'FORBIDDEN');
+  assert.equal(jump.status, 409, 'New straight to Completed is not a transition');
+  assert.equal(jump.body.code, 'INVALID_TRANSITION');
 
   assertDenied(
     await api(`/api/orders/${orderId}/status`, {
@@ -533,6 +533,162 @@ test('a jump between statuses is refused, and so is an owner move', async () => 
     }),
     'owner moving an order'
   );
+});
+
+/*
+ * The full role-by-transition matrix.
+ *
+ * Every ordered pair of distinct statuses is attempted by every V1 role, and
+ * every repeat of the current status by every role. A pair that is not a
+ * transition is 409 INVALID_TRANSITION; a real pair the role does not own is
+ * 403 FORBIDDEN; a repeat is 409 STATUS_UNCHANGED. The owner never reaches the
+ * handler, so every owner attempt is 403. Every refusal must leave both the
+ * order and the audit log exactly as they were.
+ */
+test('the full role-by-transition matrix is enforced and every refusal is inert', async () => {
+  const path = ['new', 'preparing', 'ready', 'delivered'];
+  const actor = {
+    waiter: { username: 'winta', name: 'Winta Waiter' },
+    kitchen: { username: 'kebede', name: 'Kebede Kitchen' },
+    manager: { username: 'makeda', name: 'Makeda Manager' },
+    owner: { username: 'omar', name: 'Omar Owner' }
+  };
+  const allowed = {
+    waiter: ['ready>delivered'],
+    kitchen: ['new>preparing', 'preparing>ready'],
+    manager: [
+      'new>preparing', 'preparing>ready', 'ready>delivered',
+      'preparing>new', 'ready>preparing', 'delivered>ready'
+    ],
+    owner: []
+  };
+  const auditName = {
+    'new>preparing': 'order.status.preparing',
+    'preparing>ready': 'order.status.ready',
+    'ready>delivered': 'order.status.completed',
+    'preparing>new': 'order.status.corrected',
+    'ready>preparing': 'order.status.corrected',
+    'delivered>ready': 'order.status.corrected'
+  };
+
+  const readRow = (id) => readDatabase((db) =>
+    db.prepare('SELECT status, delivered_at FROM ORDERS WHERE id = ?').get(id));
+  const orderAt = async (status) => {
+    const id = await createFixtureOrder();
+    for (const step of path.slice(1, path.indexOf(status) + 1)) {
+      const moved = await api(`/api/orders/${id}/status`, {
+        method: 'POST', body: { status: step }, cookie: cookies.makeda
+      });
+      assert.equal(moved.status, 200, `fixture ${id} reaches ${step}`);
+    }
+    return id;
+  };
+  const finishOrder = async (id) => {
+    const current = readRow(id).status;
+    for (const step of path.slice(path.indexOf(current) + 1)) {
+      const moved = await api(`/api/orders/${id}/status`, {
+        method: 'POST', body: { status: step }, cookie: cookies.makeda
+      });
+      assert.equal(moved.status, 200, `cleanup ${id} reaches ${step}`);
+    }
+  };
+
+  for (const [role, who] of Object.entries(actor)) {
+    for (const from of path) {
+      for (const to of path) {
+        const id = await orderAt(from);
+        const before = readRow(id);
+        const auditBefore = auditRows().length;
+        const result = await api(`/api/orders/${id}/status`, {
+          method: 'POST', body: { status: to }, cookie: cookies[who.username]
+        });
+        const label = `${role} ${from} -> ${to}`;
+        const after = readRow(id);
+        const rows = auditRows().slice(auditBefore);
+
+        if (role === 'owner') {
+          assertDenied(result, label);
+          assert.equal(after.status, from, `${label}: the status did not move`);
+          assert.equal(rows.length, 0, `${label}: no audit row`);
+        } else if (from === to) {
+          assert.equal(result.status, 409, `${label}: a repeat is 409`);
+          assert.equal(result.body.code, 'STATUS_UNCHANGED', `${label}: STATUS_UNCHANGED`);
+          assert.equal(after.status, from, `${label}: the status did not move`);
+          assert.equal(rows.length, 0, `${label}: no audit row`);
+        } else if (!auditName[`${from}>${to}`]) {
+          assert.equal(result.status, 409, `${label}: not a transition, so 409`);
+          assert.equal(result.body.code, 'INVALID_TRANSITION', `${label}: INVALID_TRANSITION`);
+          assert.equal(after.status, from, `${label}: the status did not move`);
+          assert.equal(rows.length, 0, `${label}: no audit row`);
+        } else if (!allowed[role].includes(`${from}>${to}`)) {
+          assertDenied(result, label);
+          assert.equal(after.status, from, `${label}: the status did not move`);
+          assert.equal(rows.length, 0, `${label}: no audit row`);
+        } else {
+          assert.equal(result.status, 200, `${label}: allowed`);
+          assert.equal(result.body.order.status, to, `${label}: answered with ${to}`);
+          assert.equal(after.status, to, `${label}: stored as ${to}`);
+          assert.equal(rows.length, 1, `${label}: exactly one audit row`);
+          const row = rows[0];
+          assert.equal(row.action, auditName[`${from}>${to}`], `${label}: audit action`);
+          assert.equal(row.actor, who.username, `${label}: audit actor`);
+          assert.equal(row.actor_name, who.name, `${label}: audit actor name`);
+          assert.equal(row.role, role, `${label}: audit role`);
+          assert.equal(row.subject, id, `${label}: audit subject`);
+          assert.deepEqual(JSON.parse(row.before_json), { from }, `${label}: audit before`);
+          assert.deepEqual(JSON.parse(row.after_json), { to }, `${label}: audit after`);
+          assert.ok(Number.isFinite(Date.parse(row.at)), `${label}: audit time`);
+          if (to === 'delivered') {
+            assert.ok(after.delivered_at, `${label}: delivered_at is stamped`);
+          }
+          if (from === 'delivered') {
+            assert.equal(after.delivered_at, before.delivered_at,
+              `${label}: a back-step keeps the first delivered_at`);
+          }
+        }
+
+        await finishOrder(id);
+      }
+    }
+  }
+});
+
+test('an invalid status is 400 INVALID_STATUS, a missing order 404 NOT_FOUND, and neither writes', async () => {
+  const id = await createFixtureOrder();
+  const before = auditRows().length;
+  for (const body of [{ status: '' }, { status: 'eaten' }, { status: 'Delivered' }, {}, { status: 4 }]) {
+    const result = await api(`/api/orders/${id}/status`, {
+      method: 'POST', body, cookie: cookies.winta
+    });
+    assert.equal(result.status, 400, `${JSON.stringify(body)} is refused as bad input`);
+    assert.equal(result.body.code, 'INVALID_STATUS', `${JSON.stringify(body)} carries INVALID_STATUS`);
+  }
+  assert.equal(auditRows().length, before, 'no refused input wrote an audit row');
+  assert.equal(
+    readDatabase((db) => db.prepare('SELECT status FROM ORDERS WHERE id = ?').get(id)).status,
+    'new',
+    'no refused input moved the order'
+  );
+
+  const missing = await api('/api/orders/GH-9999/status', {
+    method: 'POST', body: { status: 'preparing' }, cookie: cookies.makeda
+  });
+  assert.equal(missing.status, 404, 'an unknown order is 404');
+  assert.equal(missing.body.code, 'NOT_FOUND');
+
+  assertDenied(
+    await api(`/api/orders/${id}/status`, {
+      method: 'POST', body: { status: 'eaten' }, cookie: cookies.omar
+    }),
+    'owner sending an invalid status'
+  );
+
+  // Leave nothing open.
+  for (const step of ['preparing', 'ready', 'delivered']) {
+    assert.equal((await api(`/api/orders/${id}/status`, {
+      method: 'POST', body: { status: step }, cookie: cookies.makeda
+    })).status, 200);
+  }
 });
 
 test('the owner cannot read the board, history or QR routes either', async () => {
@@ -559,6 +715,19 @@ test('an unknown role is denied, never treated as manager', async () => {
   assert.equal(session.body.staff.role, null, 'the unrecognised role normalises to null');
   assertDenied(await api('/api/orders', { cookie }), 'unknown role reading the board');
   assertDenied(await api('/api/settings', { cookie }), 'unknown role reading settings');
+
+  const fixture = await createFixtureOrder();
+  assertDenied(
+    await api(`/api/orders/${fixture}/status`, {
+      method: 'POST', body: { status: 'preparing' }, cookie
+    }),
+    'unknown role moving an order'
+  );
+  for (const step of ['preparing', 'ready', 'delivered']) {
+    assert.equal((await api(`/api/orders/${fixture}/status`, {
+      method: 'POST', body: { status: step }, cookie: cookies.makeda
+    })).status, 200);
+  }
 });
 
 test('sign-in reads STAFF: a database account works without a config entry, a deleted one stops', async () => {

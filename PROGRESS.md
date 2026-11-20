@@ -20,7 +20,7 @@ done the manual phone check. Update this file and commit at the end of every sli
 - [ ] **Slice 3 — Customer ordering off, kitchen flow, item availability**
   Customers can browse but cannot send orders. Staff move orders
   New → Preparing → Ready → Completed. Dishes are available / low / finished.
-  3A is done (2026-11-20); 3B and 3C remain.
+  3A and 3B are done (2026-11-20); 3C remains.
 
 - [ ] **Slice 4 — Void/edit with reason, and audit log**
   Manager can void or edit with a required reason; the order row is never deleted.
@@ -65,7 +65,7 @@ complete and stays unticked until the owner's phone check passes.
 ## Slice 3 progress
 
 - [x] 3A — customer ordering off (2026-11-20)
-- [ ] 3B — kitchen flow
+- [x] 3B — kitchen flow (2026-11-20)
 - [ ] 3C — item availability
 
 3A sets `service.customerOrdering` to `false` in the committed example and in the
@@ -84,9 +84,29 @@ venue. The live e2e location check now proves all 10 tables are accepted as staf
 order locations and all 10 rooms are refused, because rooms are legacy/hotel-only
 in V1.
 
-`npm.cmd test` passes **70 tests** (22 hosting, 48 V1), and the live e2e run against
-a throwaway manager account on port 3125 passes **all 392 checks**. Slice 3 stays
-unticked until 3B, 3C and the owner's phone check are done.
+3B makes the kitchen flow strict. The database value and key names stay
+`delivered`; every staff-facing label says **Completed**, including the board
+lane, the advance button, the history filter, the day summary and the history
+wording. Amharic, Afaan Oromo and Somali wording for Completed is pending the
+owner's approval; until then the English word fills every slot. The server now
+refuses a jump (`409 INVALID_TRANSITION`), a repeat
+(`409 STATUS_UNCHANGED`), an unknown status (`400 INVALID_STATUS`) and a move the
+role does not own (`403 FORBIDDEN`). The kitchen stops at Ready; only a waiter or
+manager may complete an order. The manager-only back-step stays, and the status
+write and its audit row are one transaction. Audit actions are
+`order.status.preparing`, `order.status.ready`, `order.status.completed` and
+`order.status.corrected`, each with the actor, display name, role, time and the
+from/to statuses in the detail. A refused move changes nothing and writes no
+audit row.
+
+The full role-by-transition matrix is in `scripts/test-v1.js`. The live e2e run
+stays manager-only: it walks a fresh order New → Preparing → Ready → Completed,
+checks a skip and a repeat are refused, checks the back-step is audited as a
+correction, and reads the actor, role, action and time back from `AUDIT_LOG`.
+
+`npm.cmd test` passes **72 tests** (22 hosting, 50 V1), and the live e2e run
+against a throwaway manager account on port 3125 passes **all 415 checks**. Slice
+3 stays unticked until 3C and the owner's phone check are done.
 
 ## Before go-live
 
@@ -97,6 +117,11 @@ The owner checklist before the café uses this app. Every line must be true.
 - [ ] Remove the demo hint from the login screen (1B removed it; confirm it is gone).
 - [ ] Set the venue config to tables only — no rooms.
 - [ ] Confirm `service.customerOrdering` is `false`.
+- [ ] Approve the Amharic, Afaan Oromo and Somali wording for **Completed**. Until
+      then all four language slots carry the English word in `staff.delivered`,
+      `staff.markDelivered`, `staff.deliveredAt`,
+      `staff.historyFilterDelivered`, `staff.summaryDelivered` and the history
+      wording.
 - [ ] Confirm the app is not reachable from the internet or the café network while
       it has demo or showcase accounts, or while `service.customerOrdering` is on.
 - [ ] Confirm staff devices use the private staff Wi-Fi, never the customer Wi-Fi
