@@ -155,7 +155,7 @@ function paintChrome() {
   $('pageTitle').textContent = i18n.t('staff.historyTitle');
   $('pageIntro').textContent = i18n.t('staff.historyIntro');
 
-  // With no rooms configured the place filter says "Table", never "Table or room".
+  // With no rooms configured the place filter uses the table label from copy.
   const placeKey = (config.locations?.rooms ?? []).length > 0 ? 'staff.historyFilterPlace' : 'guest.tableLabel';
 
   // Filter labels and column headings, all from copy.
