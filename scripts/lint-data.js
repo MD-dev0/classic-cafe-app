@@ -13,6 +13,17 @@ import { join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR, PUBLIC_DIR, ROOT, dataFile } from '../src/config.js';
 
+/*
+ * --pack lints a demo venue pack, with DATA_DIR pointed at demo/<venue>/.
+ *
+ * A pack deliberately carries no dish photographs, while the application's own
+ * public/assets/photos/ still holds the shipped menu's files. The unreferenced-
+ * photo sweep would therefore report every one of those files and bury the real
+ * findings. --pack turns that one sweep off. Every other check runs exactly as
+ * it does for data/, and a run with no flag is unchanged.
+ */
+const pack = process.argv.slice(2).includes('--pack');
+
 const config = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
 const menu = JSON.parse(readFileSync(dataFile('menu.json'), 'utf8'));
 const langs = (config.copy?.languages ?? []).map((l) => l.code);
@@ -831,6 +842,10 @@ try {
   problems.push('no photo dir    public/assets/photos/ does not exist - no dish can carry a photograph');
 }
 
+/* A pack references none of the application's own photographs, so the sweep is
+   skipped only for --pack. The sweep line below is deliberately left untouched:
+   its own self-check pins that exact source text. */
+if (pack) photoFilesOnDisk = [];
 const orphaned = photoFilesOnDisk.filter((f) => !referencedPhotos.has(f)).sort();
 for (const file of orphaned) {
   problems.push(
@@ -1597,11 +1612,13 @@ console.log(`  Menu: ${(menu.items ?? []).length} items, ${(menu.categories ?? [
 console.log(
   `  Photograph contract: ${photoRefs} item(s) reference a photo, ${photosOnFile} file(s) in public/assets/photos/`
 );
-console.log(
+const measured =
   `    every referenced photograph is measured: card 480x360 and large 1024x768, both 4:3, ` +
   `at most ${PHOTO_MAX_BYTES / 1024} KB each; the large photograph is derived from the card path ` +
-  `(-lg.webp) and is not orphaned when its card photograph is referenced; ` +
-  `every file in the directory is checked against the ${orphaned.length === 0 ? 'menu' : `${orphaned.length} unreferenced file(s) found in`}`
+  `(-lg.webp) and is not orphaned when its card photograph is referenced; `;
+console.log(pack
+  ? `${measured}the unreferenced-file sweep is skipped for this demo pack (--pack)`
+  : `${measured}every file in the directory is checked against the ${orphaned.length === 0 ? 'menu' : `${orphaned.length} unreferenced file(s) found in`}`
 );
 console.log(`  Amharic names: checked against the Ethiopic blocks, digits, spaces and punctuation`);
 console.log(`  Featured dishes: ${featuredOnes.length === 0
@@ -1626,10 +1643,16 @@ if (photoRefs === 0 && photosOnFile === 0) {
 }
 
 if (missing.length === 0 && problems.length === 0) {
-  console.log('\n  data/ is clean: every string present in all four languages, no repeated\n');
-  console.log('  words, no stray separators, every item priced and categorised, and every\n');
-  console.log('  photograph that is referenced is a real local WebP file on disk, shaped for\n');
-  console.log('  its frame, within the byte ceiling, with nothing unreferenced alongside.\n');
+  if (pack) {
+    console.log('\n  Pack is clean: every string present, no repeated words, every item priced\n');
+    console.log('  and categorised, and every referenced photograph is a real local file.\n');
+    console.log('  The unreferenced-file sweep was skipped for this demo pack (--pack).\n');
+  } else {
+    console.log('\n  data/ is clean: every string present in all four languages, no repeated\n');
+    console.log('  words, no stray separators, every item priced and categorised, and every\n');
+    console.log('  photograph that is referenced is a real local WebP file on disk, shaped for\n');
+    console.log('  its frame, within the byte ceiling, with nothing unreferenced alongside.\n');
+  }
   process.exit(0);
 }
 

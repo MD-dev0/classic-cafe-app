@@ -1,0 +1,1091 @@
+{
+  "_readme": [
+    "THIS IS THE BRAND FILE. To re-skin this build for a different hotel, cafe or",
+    "restaurant you change values in this file only. No code edits, no rebuild.",
+    "",
+    "colours.*   -> every colour used anywhere in the guest app and staff app",
+    "name.*      -> the business name in the four languages it trades in",
+    "locations[] -> the QR targets. Each one gets its own printed code.",
+    "",
+    "Staff accounts are not in this file. They live in the STAFF table in",
+    "orders.db; create one with scripts/add-staff.js."
+  ],
+  "brand": {
+    "id": "gara-house",
+    "name": {
+      "en": "Classic Café & Burger Zone",
+      "am": "Classic Café & Burger Zone",
+      "af": "Classic Café & Burger Zone",
+      "so": "Classic Café & Burger Zone"
+    },
+    "descriptor": {
+      "en": "Café & Burger Zone",
+      "am": "ሆቴልና ሬስቶራላንት",
+      "af": "Hotela fi Ristoranta",
+      "so": "Hôtel iyo Restaurant"
+    },
+    "tagline": "Café & Burger Zone",
+    "heroPhoto": "the arched front window of the Gara House dining room at first light: the limewashed wall, one laid table in the foreground, a brass lamp on it, and the old station's ironwork through the arch. Shot from inside, portrait, about eye height.",
+    "_heroPhotoNote": "Private shoot brief for the old landing hero. Never shown to a guest. Kept in case a future version wants a hero again - the Stage 2B page is a plain menu with no hero.",
+    "heroPhotoSrc": null,
+    "address": {
+      "en": "Meskellegna, Dire Dawa-Next to Walga Mall",
+      "am": "Meskellegna, Dire Dawa-Next to Walga Mall",
+      "af": "Meskellegna, Dire Dawa-Next to Walga Mall",
+      "so": "Meskellegna, Dire Dawa-Next to Walga Mall"
+    },
+    "phone": "+251910888786",
+    "hours": {
+      "en": "7:00 AM - 10:00 PM",
+      "am": "7:00 AM - 10:00 PM",
+      "af": "7:00 AM - 10:00 PM",
+      "so": "7:00 AM - 10:00 PM"
+    },
+    "logo": {
+      "_note": "The café's own artwork: a square PNG. Never recolour, crop or stretch it.",
+      "type": "image",
+      "src": "/assets/brand/logo-192.png"
+    },
+    "_taglineNote": "One line, English only. A single string, not a language map: there is nothing to translate and nothing falls back.",
+    "_phoneNote": "A placeholder, not a real number. Replace it before this reaches a guest."
+  },
+  "colours": {
+    "_note": "Taken from the building: hand-painted enamel name boards and cast-iron brackets on the old station, brass lamps in the bar, and the chalk-and-limewash paint the old town is kept in. Brass is used as a thin rule and for figures only - never as a fill.",
+    "chalk": "#FBF8F4",
+    "chalkDeep": "#EFE9E2",
+    "paper": "#FFFFFF",
+    "ink": "#2A211C",
+    "inkSoft": "#5C4E45",
+    "inkFaint": "#6F6259",
+    "line": "#E7DED5",
+    "petrol": "#B00000",
+    "petrolDeep": "#8C0000",
+    "petrolTint": "#F9EBEB",
+    "brass": "#B00000",
+    "brassLight": "#8C0000",
+    "brassTint": "#F1D1D1",
+    "jade": "#1F6B3A",
+    "jadeTint": "#E3F3E8",
+    "oxblood": "#A3261D",
+    "oxbloodTint": "#F9EBEB",
+    "onPetrol": "#FFFFFF",
+    "onBrass": "#FFFFFF"
+  },
+  "type": {
+    "_note": "The two brand faces are self-hosted, Latin subset, served from this server at /fonts. They are not in the repository: this build had no way to obtain them. The files are named first in the stacks, so a missing file falls through silently and the device font is used until they are dropped in - no code change either way. Ethiopic is never covered by Archivo or Karla and always comes from the system. If you install a brand font on the venue machines you can name it next, but it then has to be served from here and not from a CDN. See fonts/README.md.",
+    "display": "'Archivo', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Nirmala UI', 'Noto Sans Ethiopic', 'Noto Sans Arabic', Nyala, system-ui, sans-serif",
+    "body": "'Karla', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Nirmala UI', 'Noto Sans Ethiopic', 'Noto Sans Arabic', Nyala, system-ui, sans-serif"
+  },
+  "currency": {
+    "code": "ETB",
+    "symbol": "Br",
+    "decimals": 0,
+    "_note": "Amounts are whole birr. Guests are quoted in the local currency, not converted."
+  },
+  "copy": {
+    "_note": "Every guest-facing string lives here, in all four languages. Change the wording or add a language without touching a component.",
+    "languages": [
+      {
+        "code": "en",
+        "label": "EN",
+        "name": "English",
+        "dir": "ltr"
+      },
+      {
+        "code": "am",
+        "label": "አማ",
+        "name": "Amharic",
+        "dir": "ltr",
+        "visible": false,
+        "_hiddenNote": "Demo pack: English only. The demo menu carries English dish names, so Amharic is not offered here and no translation has been invented. Set visible to true only together with real Amharic dish names."
+      },
+      {
+        "code": "af",
+        "label": "Af",
+        "name": "Afaan Oromo",
+        "dir": "ltr",
+        "visible": false,
+        "_hiddenNote": "Strings for this language are complete and stay in the data. It is simply not offered to guests yet: set visible to true, or remove this note, when you want it back."
+      },
+      {
+        "code": "so",
+        "label": "So",
+        "name": "Somali",
+        "dir": "ltr",
+        "visible": false,
+        "_hiddenNote": "Strings for this language are complete and stay in the data. It is simply not offered to guests yet: set visible to true, or remove this note, when you want it back."
+      }
+    ],
+    "defaultLanguage": "en",
+    "secondaryLanguages": [
+      "en"
+    ],
+    "cardLabelLanguage": "en",
+    "itemNameLanguages": [
+      "en"
+    ],
+    "itemDescriptionLanguages": [
+      "en"
+    ],
+    "_itemLanguagesNote": "Dish NAMES must exist in every language, because a name is what a guest asks for and what the kitchen hears. DESCRIPTIONS may be provided in a subset: they fall back to the first language listed here. Translating prose about a dish well is a job for whoever knows the dish, and inventing it is worse than falling back honestly. Add a language to itemDescriptionLanguages once you have real copy, and scripts/lint-data.js will start requiring it.",
+    "_cardLabelLanguageNote": "The script printed under each table name on the QR sheet. A printed card outlives whatever language the staff board was in, so this one is pinned rather than derived. Set it to null for a single-language card.",
+    "_secondaryLanguagesNote": "Preference order for the smaller second line under a dish name. The first entry that is not the language currently on screen wins, so a guest reading in Amharic is offered English rather than a second line repeating what they can already read. Add or remove languages freely.",
+    "guest": {
+      "landingCta": {
+        "en": "Open the menu",
+        "am": "ማውናውን ክፈት",
+        "af": "Faana bu'aa",
+        "so": "Eeg furaha"
+      },
+      "landingHint": {
+        "en": "Prices in Ethiopian birr. You pay at the table when your food arrives.",
+        "am": "ዋጋው በኢትዮጵያ ብር ነው። ምግብቱ ሲደርስ በጠረጴዛው ትከፍላለች።",
+        "af": "Qabeenyiisa birrii Itoophiyaa dhaabbata. Tajaajilaan gabaa ofiitti kaffaltu.",
+        "so": "Qiimaha waa birr Itoobiya. Waxaad ku bixisaa miiska marka cuntooyinka la geeyo."
+      },
+      "tableLabel": {
+        "en": "Table",
+        "am": "ጠረጴዛ",
+        "af": "Magaa",
+        "so": "Miis"
+      },
+      "roomLabel": {
+        "en": "Room",
+        "am": "ክፍል",
+        "af": "Kuffaa",
+        "so": "Qol"
+      },
+      "_labelsNote": "Singular for one place (the guest header reads 'Table 7'), plural for a heading or a list (the QR sheet and the staff filter read 'Tables'). Both live here so a screen never has to spell a language itself.",
+      "tablesLabel": {
+        "en": "Tables",
+        "am": "ጠረጴዛዎች",
+        "af": "Magaa",
+        "so": "Miisas"
+      },
+      "roomsLabel": {
+        "en": "Rooms",
+        "am": "ክፍሎች",
+        "af": "Kuffaa",
+        "so": "Qolyo"
+      },
+      "_unknownNote": "Shown when a code carries a number that is not on file - a retired table, or a card printed for another venue. Calm, and it asks for a waiter rather than showing a menu nobody can order from.",
+      "locationUnknownTitle": {
+        "en": "We can't find that table",
+        "am": "ያንደዚውን ጠረጴዛ አላገኘንም",
+        "af": "Magaa kana hin argamne",
+        "so": "Maaskaas ma halin"
+      },
+      "locationUnknownRoomTitle": {
+        "en": "We can't find that room",
+        "am": "ያንደዚውን ክፍል አላገኘንም",
+        "af": "Kuffaa kana hin argamne",
+        "so": "Qolkaas ma halin"
+      },
+      "locationUnknownBody": {
+        "en": "That number is not one of ours. Ask your waiter and they will bring you a code that works.",
+        "am": "ያንደ ቁጥሩ ያልሆነው ነው። ወርታዎን ይጠይቁ፤ እንደሚሰራ ኮድ ያመጣዎታለን።",
+        "af": "Lakkii kana miseensaa hin argamne. Nagaa dhufaa; koodii hojjeessa fududeeya.",
+        "so": "Tiradan kani ma aha mid la sheegay. Weygaaga weydii; koodiga shaqayn kara baa soo."
+      },
+      "whereLabel": {
+        "en": "You are at",
+        "am": "የሉ ነው",
+        "af": "Ati dha",
+        "so": "Waxaad ku jirto"
+      },
+      "noScan": {
+        "en": "Scan the code on your table or in your room to open the menu.",
+        "am": "በጠረጴዛዎ ወይም በክፍልዎ ላይ ያለውን ኮድ በመቃረጥ ማውናውን ይክፈቱ።",
+        "af": "Koodii magaa kessaan yookaan mana keessaan qopheeffadhu faana biraaqa.",
+        "so": "Koodiga miiska ama qolka ku qaad, markaas furaha ayaa furmi."
+      },
+      "pickOne": {
+        "en": "No table number in the link, so pick one to carry on.",
+        "am": "በሊንኩ ውስጥ የጠረጴዛ ቁጥር የለም። ለመቀጠል አንዱ ይምረጡ።",
+        "af": "Lakkii magaaa hin jiru. Itti fufuuf magaa filadhu.",
+        "so": "Tirada miiska ma jirto. Sii wad ku socdo, miis dooro."
+      },
+      "items": {
+        "en": "items",
+        "am": "ንዑስ",
+        "af": "meeshaa",
+        "so": "shay"
+      },
+      "item": {
+        "en": "item",
+        "am": "ንዑስ",
+        "af": "meeshaa",
+        "so": "shay"
+      },
+      "total": {
+        "en": "Total",
+        "am": "ጠቅላላ",
+        "af": "Waliin",
+        "so": "Wadarta"
+      },
+      "diet": {
+        "_note": "Shown only when an item differs from the house default, so the tag stays quiet. Mark the bulk of your menu 'halal' and the exceptions announce themselves.",
+        "vegan": {
+          "en": "Vegan",
+          "am": "የአጽበብ",
+          "af": "Vegan",
+          "so": "Cunto oo la duugo"
+        },
+        "vegetarian": {
+          "en": "Vegetarian",
+          "am": "የአጽበብ",
+          "af": "Waavegetaariyaan",
+          "so": "Cunto oo la duugo"
+        },
+        "halal": {
+          "en": "Halal",
+          "am": "ሐላል",
+          "af": "Halal",
+          "so": "Halal"
+        }
+      },
+      "menuTitle": {
+        "en": "Menu",
+        "am": "ማውናው",
+        "af": "Faana",
+        "so": "Furaha"
+      },
+      "add": {
+        "en": "Add",
+        "am": "ጨምር",
+        "af": "Dabali",
+        "so": "Kudar"
+      },
+      "increase": {
+        "en": "Add one more",
+        "am": "አንድ ተጨማሪ",
+        "af": "Warra kaa dabalati",
+        "so": "Kudar mid kale"
+      },
+      "decrease": {
+        "en": "Remove one",
+        "am": "አንድ አስወግድ",
+        "af": "Warra ka hir'i",
+        "so": "Ka jar mid kale"
+      },
+      "soldOut": {
+        "en": "Finished today",
+        "am": "ዛሬ ተሽጧል",
+        "af": "Xumurame",
+        "so": "Waa dhammaaday"
+      },
+      "viewOrder": {
+        "en": "Your order",
+        "am": "ትዕዛዝዎ",
+        "af": "Galmaa kee",
+        "so": "Dalabkaaga"
+      },
+      "noteLabel": {
+        "en": "A note for the kitchen",
+        "am": "ለኩሽኑ መልእክት",
+        "af": "Barreeffama dhaabbataa waaqeffamaaf",
+        "so": "Xashiibo kitchena"
+      },
+      "notePlaceholder": {
+        "en": "Anything we should know — allergies, spice level, timing…",
+        "am": "ለማሳወቅ የሚያስፈልገው ነገር — የአስምሳት ጉዳት፣ የቅመም ደረጃ…",
+        "af": "Hin marii argachu qabu — dhukkuba, ari daa, yeroo…",
+        "so": "Wax la sheegayo — caafimaadka, dhadhanka, waqti…"
+      },
+      "sendOrder": {
+        "en": "Send to the kitchen",
+        "am": "ወደኩሽኑ ላክ",
+        "af": "Waaqeffamaa dhaabbali",
+        "so": "Dir kitchena"
+      },
+      "emptyOrder": {
+        "en": "Nothing added yet.",
+        "am": "እስካሁም ምንም አልተጨመረም።",
+        "af": "Hin jiru.",
+        "so": "Weli lama kudin."
+      },
+      "_orderingPausedNote": "Shown in place of the Send button while a member of staff has paused ordering from the board. The menu stays readable: a guest is held, not turned away. The server refuses the order as well, so this is a courtesy rather than the guard.",
+      "orderingPaused": {
+        "en": "The kitchen is not taking orders just now. Please ask your waiter.",
+        "am": "ኩሽኑ አሁን ጋር ትዕዛዝ አይቀበልም። እባክዎ አሽከርካሪቱን ይጠይቁ።",
+        "af": "Koonichi gabaa hin qabatu. Magaa kaa hin eesisee.",
+        "so": "Kitchena ma qaadanayso hadda. Waad weydii xafad shaqaynaya."
+      },
+      "confirmTitle": {
+        "en": "Order sent",
+        "am": "ትዕዛዝው ተልኳል",
+        "af": "Galmaan baffe",
+        "so": "Waa la diray"
+      },
+      "confirmBody": {
+        "en": "The kitchen has it. Stay at your table — we'll bring it over.",
+        "am": "ኩሽኑው አለው። በጠረጴዛዎ ይቆዩ፤ እናመጣልንዎታለን።",
+        "af": "Waaqeffamaan argate. Magaa kkeessatti fagaadamaa.",
+        "so": "Kitchena waa helay. Miiska ku sug."
+      },
+      "reference": {
+        "en": "Your number",
+        "am": "ቁጥርዎ",
+        "af": "Lakk. kee",
+        "so": "Tiradaada"
+      },
+      "_willBringNote": "Where the food is going, on the confirmation. {location} is the header's own label - \"Table 7\", \"Room 201\" - built in the guest's language already, so it is substituted whole rather than spelled here.",
+      "willBring": {
+        "en": "We will bring it to {location}.",
+        "am": "ወደ {location} እንመጣልናለን።",
+        "af": "Mana {location} dhaabbifamnaa.",
+        "so": "Waxaan ku dheeli doonnaa {location}."
+      },
+      "waitLabel": {
+        "en": "Estimated wait",
+        "am": "የሚጠበቅበት ጊዜ",
+        "af": "Yeroo eegamaa",
+        "so": "Waqti la filayo"
+      },
+      "minutes": {
+        "en": "min",
+        "am": "ደቂቃ",
+        "af": "daq",
+        "so": "daq"
+      },
+      "backToMenu": {
+        "en": "Back to the menu",
+        "am": "ወደማውናው ተመለስ",
+        "af": "Faana deebi'i",
+        "so": "Furaha la noqdo"
+      },
+      "callStaff": {
+        "en": "Need the waiter? Flag us down at the pass.",
+        "am": "አሽረር ያስፈልጋል? በዳራጭ አድርገንን ይጠሩ።",
+        "af": "Waaqeffamaan ni barbaadata? Darbii keenya dhaabbasii.",
+        "so": "Adeegii baahan tahay? Madaxii naga agso."
+      },
+      "soldOutSoon": {
+        "en": "Ask your waiter",
+        "am": "አሽረሩን ይጠይቁ",
+        "af": "Waaqeffamaa gaafadhu",
+        "so": "Adeegii weydii"
+      },
+      "demoNote": "Demo",
+      "_demoNote": "Shown small and quiet in the footer so nobody mistakes this for a real venue. A plain string, not a language map: it is one word and there is nothing to translate. Delete the line from lastSectionHtml() in guest.js to remove it from the page.",
+      "search": {
+        "en": "Search the menu",
+        "am": "ማውናውን ይፈልጉ",
+        "af": "Barbaadi bu'aa",
+        "so": "Raadi furaha"
+      },
+      "clearSearch": {
+        "en": "Clear search",
+        "am": "ፍለግት አጽዳ",
+        "af": "Barbaadota bu'iitadhu",
+        "so": "Tirada raadi ee ka saar",
+        "_note": "Translation not verified by a native speaker. See data/REVIEW-am.txt."
+      },
+      "results": {
+        "en": "results",
+        "am": "ውጤቶች",
+        "af": "natiijoo",
+        "so": "natiijo",
+        "_note": "Translation not verified by a native speaker. See data/REVIEW-am.txt."
+      },
+      "result": {
+        "en": "result",
+        "am": "ውጤት",
+        "af": "natiijo",
+        "so": "natiijo",
+        "_note": "Translation not verified by a native speaker. See data/REVIEW-am.txt."
+      },
+      "nothingFound": {
+        "en": "Nothing found. Ask your waiter.",
+        "am": "ምንም አልተገኘም። ወርታዎን ይጠይቁ።",
+        "af": "Waa lama argamne. Nagaa dhufaa.",
+        "so": "Wax lama helin. Weygaaga weydii."
+      },
+      "allSections": {
+        "en": "All sections",
+        "am": "ሁሉም ክፍሎች",
+        "af": "Kutaa dhammaa",
+        "so": "Qolyo dhammaan"
+      },
+      "showAll": {
+        "en": "Show all",
+        "am": "ሁሉንም አሳይ",
+        "af": "Kutaa dhammaa buusi",
+        "so": "Dhammaan qolyo muuji",
+        "_note": "Translation not verified by a native speaker. See data/REVIEW-am.txt."
+      },
+      "showOne": {
+        "en": "One at a time",
+        "am": "አንድ በአንድ",
+        "af": "Midii lama",
+        "so": "Mid kale mar",
+        "_note": "Translation not verified by a native speaker. See data/REVIEW-am.txt."
+      },
+      "viewOrderShort": {
+        "en": "View order",
+        "am": "ማውናውን ይመልከቱ",
+        "af": "Daaraw eegadhu",
+        "so": "Eeg dalabka"
+      },
+      "prevSection": {
+        "en": "Previous sections",
+        "am": "ያለፈት ክፍሎች",
+        "af": "Kutaa duraa",
+        "so": "Qolyo hore"
+      },
+      "nextSection": {
+        "en": "Next sections",
+        "am": "ቀጣይ ክፍሎች",
+        "af": "Kutaa dhufaa",
+        "so": "Qolyo dambe"
+      },
+      "demoOrderNote": {
+        "en": "Demo: orders aren't real",
+        "am": "ማሳያ፦ ትዕዛዞች እውነተኛ አይደሉም",
+        "af": "Agarsiiftuu: ajajni dhugaa miti",
+        "so": "Tijaabo: dalabyadu ma aha kuwo dhab ah",
+        "_note": "Shown in the menu header and on the order confirmation only when DEMO_MODE=1, so nobody mistakes a demonstration order for a real one. The English is deliberately exactly 'Demo: orders aren't real'."
+      },
+      "rateLimited": {
+        "en": "Too many orders from this phone just now. Wait a few minutes, then try again.",
+        "am": "ከዚህ ስልክ አሁን ብዙ ትዕዛዞች ተልከዋል። ጥቂት ደቂቃዎች ቆይተው እንደገና ይሞክሩ።",
+        "af": "Bilbila kana irraa ajajni baay'een ergame. Daqiiqaa muraasa eegii irra deebi'i.",
+        "so": "Telefoonkan dalabyo badan ayaa hadda laga soo diray. Dhowr daqiiqo sug, kadib mar kale isku day."
+      },
+      "tooManyOpen": {
+        "en": "The kitchen has a lot of open orders just now. Please try again in a few minutes.",
+        "am": "ኩሽኑ አሁን ብዙ ያልተጠናቀቁ ትዕዛዞች አሉት። እባክዎ በጥቂት ደቂቃዎች እንደገና ይሞክሩ።",
+        "af": "Koonichi yeroo ammaa ajaja banamaa hedduu qaba. Maaloo daqiiqaa muraasa booda irra deebi'i.",
+        "so": "Jikada hadda dalabyo furan oo badan ayaa ku jira. Fadlan dhowr daqiiqo kadib mar kale isku day."
+      }
+    },
+    "staff": {
+      "title": {
+        "en": "Service board",
+        "am": "የአገልግሎት ሰሌዳ",
+        "af": "Turee Tajaajilaa",
+        "so": "Shayoolka Adeegiga"
+      },
+      "loginTitle": {
+        "en": "Staff sign in",
+        "am": "የሠራሽን ግባት",
+        "af": "Waaqeffamaa seeni",
+        "so": "Shaqaalaha gal"
+      },
+      "password": {
+        "en": "Password",
+        "am": "የይለፍ ቃል",
+        "af": "Eegamaa",
+        "so": "Furaha"
+      },
+      "signIn": {
+        "en": "Sign in",
+        "am": "ግባ",
+        "af": "Seeni",
+        "so": "Soo gal"
+      },
+      "signOut": {
+        "en": "Sign out",
+        "am": "ውጣ",
+        "af": "Ba'i",
+        "so": "Ka bax"
+      },
+      "empty": {
+        "en": "Nothing on the board.",
+        "am": "ሰሌዳው ባዶ ነው።",
+        "af": "Turee duwwaa dha.",
+        "so": "Shayoolku waa khali."
+      },
+      "new": {
+        "en": "New",
+        "am": "አዲስ",
+        "af": "Haaraa",
+        "so": "Cusub"
+      },
+      "preparing": {
+        "en": "Preparing",
+        "am": "በመዘጋጀት ላይ",
+        "af": "Qophaa'aa jira",
+        "so": "Waa diyaar"
+      },
+      "ready": {
+        "en": "Ready",
+        "am": "ተዘጋጅቷል",
+        "af": "Qophaa'aa dha",
+        "so": "Waa diyaar yahay"
+      },
+      "delivered": {
+        "en": "Completed",
+        "am": "Completed",
+        "af": "Completed",
+        "so": "Completed"
+      },
+      "advance": {
+        "en": "Move on",
+        "am": "ወደሚቀጣይ አላፍን",
+        "af": "Itti fufi",
+        "so": "Horreeg"
+      },
+      "back": {
+        "en": "Put back",
+        "am": "ተመለስ",
+        "af": "Duubatti deebi'i",
+        "so": "Dib u noqdo"
+      },
+      "servedToday": {
+        "en": "Served today",
+        "am": "ዛሬ የተስበሰበ",
+        "af": "Xumurame xiyyeeffame",
+        "so": "Waa la keenay"
+      },
+      "_historyNote": "The order history page and the header control that opens it. Every string here is about a delivery that already happened, so the wording is past tense throughout.",
+      "history": {
+        "en": "Order history",
+        "am": "የትዕዛዝ ታሪክ",
+        "af": "Galmaa dursee",
+        "so": "Dababaka dalabka"
+      },
+      "_historyPageNote": "The page itself. The title, the back-to-board control and the column headings all live here so a venue can rename any of them without a code change.",
+      "historyTitle": {
+        "en": "Order history",
+        "am": "የትዕዛዝ ታሪክ",
+        "af": "Galmaa dursee",
+        "so": "Dababaka dalabka"
+      },
+      "historyIntro": {
+        "en": "Every order completed from this device's venue, newest first.",
+        "am": "Every order completed from this device's venue, newest first.",
+        "af": "Every order completed from this device's venue, newest first.",
+        "so": "Every order completed from this device's venue, newest first."
+      },
+      "historyBack": {
+        "en": "Back to the board",
+        "am": "ወደ ሰሌዳው ተመለስ",
+        "af": "Turee deebi'i",
+        "so": "Khadarka ku soo noqdo"
+      },
+      "historyFilters": {
+        "en": "Find an order",
+        "am": "ትዕዛዝ ፈልግ",
+        "af": "Galmaa barbaadi",
+        "so": "Dalab raadi"
+      },
+      "historyFilterDate": {
+        "en": "Completed on",
+        "am": "Completed on",
+        "af": "Completed on",
+        "so": "Completed on"
+      },
+      "historyFilterRef": {
+        "en": "Ticket number",
+        "am": "የትዕዛዝ ቁጥር",
+        "af": "Galmaa lakka",
+        "so": "Tirada dalabka"
+      },
+      "historyFilterPlace": {
+        "en": "Table or room",
+        "am": "ጠረጴዛ ወይም ክፍል",
+        "af": "Magaa yookaan kuffaa",
+        "so": "Miis ama qol"
+      },
+      "historyClear": {
+        "en": "Clear",
+        "am": "አጽዳ",
+        "af": "Buufi",
+        "so": "Tiradka saar"
+      },
+      "historySearch": {
+        "en": "Find",
+        "am": "ፈልግ",
+        "af": "Barbaadi",
+        "so": "Raadi"
+      },
+      "_historyEmptyNote": "Shown when nothing matches. It says the filters may be the reason, because a history that silently shows nothing after a filter is the most confusing state a staff screen can be in.",
+      "historyEmpty": {
+        "en": "Nothing completed matches those filters.",
+        "am": "Nothing completed matches those filters.",
+        "af": "Nothing completed matches those filters.",
+        "so": "Nothing completed matches those filters."
+      },
+      "historyCount": {
+        "en": "{shown} of {total} completed",
+        "am": "{shown} of {total} completed",
+        "af": "{shown} of {total} completed",
+        "so": "{shown} of {total} completed"
+      },
+      "_historyMoreNote": "Shown when the page holds more orders than it is showing. It is a count of what is there, not a promise about paging.",
+      "historyMore": {
+        "en": "{shown} of {total} shown. Narrow the filters to see the rest.",
+        "am": "ከ{total} ውስጥ {shown} ታይቷል። ሌላዎችን ለማየት ማጣሪያዎችን ያሳንሱ።",
+        "af": "{shown} {total} keessaa mul показ. Kan dargii barbaachuu qabso.",
+        "so": "{shown} ka mid {total} waa la muujiyay. Si aad u aragto ku sii raadi."
+      },
+      "historyNoRecord": {
+        "en": "No delivery time was recorded for this order.",
+        "am": "ለዚህ ትዕዛዝ የማድረሻ ጊዜ አልተመዘገበም።",
+        "af": "Yeroo argamaa hin qabane.",
+        "so": "Waqtiga la geeyay kuma diiwaan-geliyeyso."
+      },
+      "_navNote": "Where the current page is marked in the header, so a member of staff knows which of the two screens they are looking at.",
+      "navCurrent": {
+        "en": "Current page",
+        "am": "የአሁኑ ገጽ",
+        "af": "Fuula dha",
+        "so": "Bogga hadda"
+      },
+      "_notRecordedNote": "The value shown where a delivery time is genuinely unknown, rather than a fabricated one. Deliberately short and quiet: it says nothing without drawing attention, which is what a gap in a record should do.",
+      "notRecorded": {
+        "en": "not recorded",
+        "am": "አልተመዘገበም",
+        "af": "hin qabane",
+        "so": "ma la duubayso"
+      },
+      "_sinceSentNote": "The live timer on an order card. It states that the number is measured from when the guest pressed Send, not from when the kitchen started it, because that is the only start time this product stores and a waiter should not have to guess which one it is.",
+      "sinceSent": {
+        "en": "since sent",
+        "am": "ከመላክታቸው ጀምሮ",
+        "af": "Erga bheeffame",
+        "so": "Tan iib la diray"
+      },
+      "_fulfilmentNote": "The real time from a guest pressing Send to the food reaching the table, computed as delivered_at minus created_at. A delivered order shows this instead of a running clock.",
+      "fulfilment": {
+        "en": "took",
+        "am": "ቆይቷል",
+        "af": "dhufee",
+        "so": "Ayuu qaatay"
+      },
+      "_deliveredAtNote": "When an order was completed, read from the delivered_at stamp the server recorded. The stored status value and column name stay `delivered`; the label says Completed from Slice 3B. Paired with notRecorded for any order completed before this product began recording one.",
+      "deliveredAt": {
+        "en": "Completed at",
+        "am": "Completed at",
+        "af": "Completed at",
+        "so": "Completed at"
+      },
+      "waiting": {
+        "en": "waiting",
+        "am": "በመጠበቅ ላይ",
+        "af": "Eegamaa jira",
+        "so": "Waa sugin"
+      },
+      "guestNote": {
+        "en": "Note",
+        "am": "መልእክት",
+        "af": "Barreeffamaa",
+        "so": "Xashiibo"
+      },
+      "noOrders": {
+        "en": "No orders yet today.",
+        "am": "ዛሬ ገና ትዕዛዝ የለም።",
+        "af": "Galmaan hin jiru.",
+        "so": "Maalin maanta dalab lama jiro."
+      },
+      "_filterNote": "The board's table/room filter. With ten tables and ten rooms on file, a waiter answering twelve tables at once needs to narrow the board to the one part of the venue they are working.",
+      "filterLabel": {
+        "en": "Filter by table or room",
+        "am": "በጠረጴዛ ወይም በክፍል ያጣሩ",
+        "af": "Magaa yookaan kuffaa qabso",
+        "so": "Miis ama qol ku soo shaqaade"
+      },
+      "filterAll": {
+        "en": "All",
+        "am": "ሁሉም",
+        "af": "Hundaa",
+        "so": "Dhammaan"
+      },
+      "filterTables": {
+        "en": "Tables",
+        "am": "ጠረጴዛዎች",
+        "af": "Magaa",
+        "so": "Miisas"
+      },
+      "filterRooms": {
+        "en": "Rooms",
+        "am": "ክፍሎች",
+        "af": "Kuffaa",
+        "so": "Qolyo"
+      },
+      "_credentialsNote": "Words for the two sign-in screens that are not credentials. There is deliberately no copy key for an account name: the venue types whichever username is in its staff list.",
+      "username": {
+        "en": "Username",
+        "am": "የተጠቃሚ ስም",
+        "af": "Maqaa",
+        "so": "Magac"
+      },
+      "_resumeOrderingNote": "The one control that undoes Pause ordering. It was an inline literal in staff.js, which meant a venue calling its staff something other than a waiter got an English button on an Amharic board. Built from this file's own vocabulary (pause = Gabaa dhaabi / Jooj dalabka) rather than written from scratch, but still new copy and it wants the owner check like any other string.",
+      "resumeOrdering": {
+        "en": "Resume",
+        "am": "ቀጥል",
+        "af": "Dib u qabso",
+        "so": "Dib u oggolli"
+      },
+      "_qrCodesNote": "The link to the printable sheet. It names the artefact, not the account, so it is the same word whichever member of staff is signed in.",
+      "qrCodes": {
+        "en": "QR codes",
+        "am": "ኮዶች",
+        "af": "Koodii",
+        "so": "Koodiyada"
+      },
+      "_printNote": "The printable sheet. A staff artefact: it follows the language chosen on the board and never guesses from the browser, because the sheet is printed once and outlives whatever device drew it.",
+      "printButton": {
+        "en": "Print",
+        "am": "አትም",
+        "af": "Daabasii",
+        "so": "Daabacan"
+      },
+      "printSignInHint": {
+        "en": "Sign in to generate the QR cards for your tables and rooms.",
+        "am": "ለጠረጴዛዎችና ክፍሎች ኮድ ካርዶች ለመሳል ይግቡ።",
+        "af": "Magaa fi kuffaa koodii cardii argachuuf seeni.",
+        "so": "Soo gal si aad u shaqayn karo kaadhaha koodiga miiska iyo qolka."
+      },
+      "printSheetTitle": {
+        "en": "Table and room codes",
+        "am": "የጠረጴዛና የክፍል ኮዶች",
+        "af": "Koodii magaaa fi kuffaa",
+        "so": "Koodiyada miiska iyo qolka"
+      },
+      "_noBaseUrlNote": "Shown on /print when qr.baseUrl is missing or is not a public address. The sheet refuses to draw codes in that state rather than printing cards that point at the laptop it was generated on.",
+      "noBaseUrl": {
+        "en": "No public address is on file, so no codes were drawn. Put qr.baseUrl in data/config.json - the address your guests will reach - then reload this page.",
+        "am": "የህዝብ አድራሻ በመዝገብ ላይ የለም፤ ስለዚህ ኮዶች አልተሳሉ። qr.baseUrl በ data/config.json ውስጥ ያስገቡ - ጎሾችዎ የሚደርሱበት አድራሻ - ከዚያ ይጫኑ።",
+        "af": "Deessuu namaa hin jiru, koodii kana hin dhaqqabsine. qr.baseUrl data/config.json kee galchi - deessuu dhugaa dhufuu - booda kuchuu.",
+        "so": "Xaggun dadweyne ma jiro, marka koodiyada lama soo saarin. Ku geli qr.baseUrl data/config.json - xaggun ay dadweydu heli - kadibna dib u qaado."
+      },
+      "sheetCount": {
+        "en": "{tables} tables and {rooms} rooms. Print, cut, and stand one on each.",
+        "am": "{tables} ጠረጴዛዎችና {rooms} ክፍሎች። ያትሉ፤ ቁርጠና በእያንዳንዱ ላይ ያድርጉ።",
+        "af": "Magaa {tables} fi kuffaa {rooms}. Ijaadhu, cutsii, tokkoon dhaabsi.",
+        "so": "{tables} miis iyo {rooms} qol. Daabaci, jar, mid walba ku dheji."
+      },
+      "_switchesNote": "The board switches, and the panel that holds the per-dish sold-out list. Wording lives here like every other string, in all four languages, so a venue that calls its staff something other than a waiter gets its own words on the controls too.",
+      "stockOpen": {
+        "en": "Menu",
+        "am": "ማውናው",
+        "af": "Faana",
+        "so": "Khadarka"
+      },
+      "stockTitle": {
+        "en": "What the kitchen has",
+        "am": "የኩሽኑ ይዘት",
+        "af": "Waa koonichi qabu",
+        "so": "Waxa jikada ku yaal"
+      },
+      "stockClose": {
+        "en": "Close",
+        "am": "ዝጋ",
+        "af": "Cufi",
+        "so": "Xir"
+      },
+      "stockSearch": {
+        "en": "Find a dish",
+        "am": "ምግብ ፈልግ",
+        "af": "Abbaataa barbaadi",
+        "so": "Cunto raadi"
+      },
+      "stockNone": {
+        "en": "No dish matches that.",
+        "am": "ተመሳሳይ ምግብ የለም።",
+        "af": "Abbaataan tokkoo hin argamu.",
+        "so": "Cunto la mid ah lama helo."
+      },
+      "stockCount": {
+        "en": "{shown} of {total} dishes",
+        "am": "{total} ምግቦች ውስጥ {shown}",
+        "af": "{shown} gabaa {total} keessaa",
+        "so": "{shown} ka mid ah {total}"
+      },
+      "stockSold": {
+        "en": "{count} marked sold out",
+        "am": "{count} ተሽጧል ተሰምሯል",
+        "af": "{count} xumuramee dhaabbate",
+        "so": "{count} waa loo sheegay in dhammaaday"
+      },
+      "_stockNoteCopy": "Said once, under the switches, because it is the fact a member of staff most needs before marking a dish: it comes off the guest menu, and it stays marked across a restart. The alternative - a switch that forgets itself overnight - is worse than no switch.",
+      "stockNote": {
+        "en": "A dish marked sold out comes off the guest menu until you put it back. It stays marked if the server is restarted.",
+        "am": "ተሽጧል ብለው የተለበረ ምግብ ከጎሽነር ማውናው ይወጣል። ከመበራረብ ቢሆንም የተሽጧልነቱ ይቀጥላል።",
+        "af": "Abbaataan xumuramee ta'e faana barruu keessaa bu'aa. Yeroo serveriitti olhaa'iisuu booda boodaan dhaabbanna.",
+        "so": "Cuntada la sheegay in dhammaatay wuxuu ka baxdaa khadarka. Xiriirka serverka oo dib u furahay ayaa weli sheegi kooda u hadli."
+      },
+      "pauseOrdering": {
+        "en": "Pause ordering",
+        "am": "ትዕዛዝን አቁም",
+        "af": "Gabaa dhaabi",
+        "so": "Jooj dalabka"
+      },
+      "chime": {
+        "en": "New-order sound",
+        "am": "የአዲስ ትዕዛዝ ድምፅ",
+        "af": "Sagalee galmaa haaraa",
+        "so": "Sho dhawaaq dalab cusub"
+      },
+      "soldOut": {
+        "en": "Sold out",
+        "am": "ተሽጧል",
+        "af": "Xumuramee",
+        "so": "Waa dhammaaday"
+      },
+      "_soldOutItemNote": "The accessible name of one dish's switch. The row shows the dish name beside a switch with no text of its own, so with 161 of these on screen the name has to say which dish it belongs to. {name} is the dish name in the board's own language.",
+      "soldOutItem": {
+        "en": "Sold out: {name}",
+        "am": "ተሽጧል: {name}",
+        "af": "Xumuramee: {name}",
+        "so": "Waa dhammaaday: {name}"
+      },
+      "profile": {
+        "en": "Profile",
+        "am": "ፕሮፋይል",
+        "af": "Profiili",
+        "so": "Profiili"
+      },
+      "language": {
+        "en": "Language",
+        "am": "ቋንቋ",
+        "af": "Afaan",
+        "so": "Lugha"
+      },
+      "testSound": {
+        "en": "Test sound",
+        "am": "ድምፅ ይሰማ",
+        "af": "Sagalee eega",
+        "so": "Sawirka dhawaaqso"
+      },
+      "_boardActionNote": "The forward button on a board card. Each status has its own verb, so a waiter reads what the tap will do rather than 'advance'.",
+      "confirmStart": {
+        "en": "Confirm and start",
+        "am": "ይረዳውን እና ጀመር",
+        "af": "Mirkaneessi fi jalqabi",
+        "so": "Xaqiiji oo bilow"
+      },
+      "markReady": {
+        "en": "Mark ready",
+        "am": "ተዘጋጅቷል ቁልፍ",
+        "af": "Qophii godhi",
+        "so": "Diyaar u dhig"
+      },
+      "markDelivered": {
+        "en": "Mark completed",
+        "am": "Mark completed",
+        "af": "Mark completed",
+        "so": "Mark completed"
+      },
+      "_reliabilityNote": "The boot retry overlay and the offline bar. {time} is the clock time of the last successful refresh, substituted by the board.",
+      "wakingUp": {
+        "en": "Waking up…",
+        "am": "ቀላሉ ይጠብቃል…",
+        "af": "Deebi'aa jira…",
+        "so": "Waa soo noqonayaa…"
+      },
+      "retry": {
+        "en": "Retry",
+        "am": "እንደገና ሞክር",
+        "af": "Irra deebi'i",
+        "so": "Dib u isku day"
+      },
+      "offline": {
+        "en": "Offline. Last updated {time}",
+        "am": "አገናኝ. {time} የቀድሞ ተዝርዛል",
+        "af": "Interneetii hin jiru. Yeroo dhumaa {time}",
+        "so": "Offline. Markii ugu dambeysay {time}"
+      },
+      "pauseExplanation": {
+        "en": "Guests cannot send orders while this is on.",
+        "am": "ይህ የሚያስችሉበት ጊዜ ዋናዎች ትዕዛዝ አይወጣም።",
+        "af": "Yeroo kun banameera ta'e keessatti dalabyi hin ergamu.",
+        "so": "Inta tani shidan tahay, macaamiishu dalab ma diri karaan."
+      },
+      "_historyFiltersNote": "The history page's status filter and the day-summary line. The stored event is still `delivered`; the label says Completed from Slice 3B, in every language slot until the owner approves translated wording.",
+      "historyFilterStatus": {
+        "en": "Status",
+        "am": "ሁኔታ",
+        "af": "Haala",
+        "so": "Xaalad"
+      },
+      "historyFilterAll": {
+        "en": "All",
+        "am": "ሁሉም",
+        "af": "Hundaa",
+        "so": "Dhammaan"
+      },
+      "historyFilterDelivered": {
+        "en": "Completed",
+        "am": "Completed",
+        "af": "Completed",
+        "so": "Completed"
+      },
+      "summaryDelivered": {
+        "en": "Orders completed",
+        "am": "Orders completed",
+        "af": "Orders completed",
+        "so": "Orders completed"
+      },
+      "summaryAverage": {
+        "en": "Average time",
+        "am": "የቀላሉ ጊዜ",
+        "af": "Yeroo giddu galeessaa",
+        "so": "Celceliska waqtiga"
+      },
+      "_soundBannerNote": "The one-time banner that asks for a tap before the browser allows the new-order chime. Sound is off until that tap.",
+      "enableSound": {
+        "en": "Enable",
+        "am": "ፍጠር",
+        "af": "Dandeessisi",
+        "so": "Daar"
+      },
+      "tapToEnableSound": {
+        "en": "Tap to enable sound",
+        "am": "ድምፅ ለመፈጠሩ ጠየቅ",
+        "af": "Sagalee dandeessisuuf tuqi",
+        "so": "Taabo si aad u daarto codka"
+      },
+      "resetConfirm": {
+        "en": "Reset this person's password? Their current password stops working and every session is signed out.",
+        "am": "የዚህ ሰው የይለፍ ቃል ይቀየር? የአሁኑ የይለፍ ቃል መስራት ያቆማል፤ ሁሉም ክፍለ ጊዜዎች ይዘጋሉ።",
+        "af": "Jecha darbii nama kanaa haaromsuu? Jechi darbii ammaa hojii dhaaba, seenaa hundaa ni cufama.",
+        "so": "Ma dib u dejisaa furaha qofkan? Furahii hadda wuu shaqayn waayaa, kulanka oo dhan waa la xirayaa."
+      },
+      "changePassword": "Change password",
+      "currentPassword": "Current password",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm new password",
+      "updatePassword": "Update password",
+      "passwordChanged": "Password changed. Other devices are signed out.",
+      "currentPasswordWrong": "Current password is incorrect.",
+      "passwordTooShort": "Use at least 8 characters.",
+      "passwordMismatch": "The new passwords do not match.",
+      "setPasswordTitle": "Set a new password",
+      "setPasswordNote": "This is a temporary password. Open Profile and choose your own password to continue.",
+      "staffAccounts": "Staff accounts",
+      "staffAdminHint": "Reset a waiter or kitchen password, or unlock a locked account. A temporary password is shown once.",
+      "resetPassword": "Reset",
+      "unlock": "Unlock",
+      "unlocked": "Account unlocked.",
+      "temporaryPassword": "Temporary password",
+      "temporaryPasswordNote": "Shown once. Give it to the person now: it works for 7 days and must be changed at first sign-in.",
+      "expires": "Expires",
+      "copy": "Copy",
+      "copied": "Copied",
+      "close": "Close",
+      "locked": "Locked",
+      "mustChangePassword": "Must change password",
+      "noStaff": "No staff accounts.",
+      "signOutTitle": {
+        "en": "Sign out?",
+        "am": "ውጣን?",
+        "af": "Ba'uu?",
+        "so": "Ma ka baxaysaa?"
+      },
+      "signOutConfirm": {
+        "en": "You won't get new-order alerts on this device.",
+        "am": "በዚህ መሣሪያ ላይ አዲስ የትዕዛዝ ማሳወቂያ አይደርስም።",
+        "af": "Bilbilaa dalabaa haaraa kana irratti hin argitu.",
+        "so": "Ogeysiis dalab cusub aaladdan kuma heli doontid."
+      },
+      "signOutStay": {
+        "en": "Stay signed in",
+        "am": "በመለያዎ ይቆዩ",
+        "af": "Seenaa keessa turi",
+        "so": "Sii gal"
+      }
+    },
+    "_languagePolicy": "Which languages the menu data must cover. This is wider than what the switcher offers: Oromo and Somali copy is written and kept, but a language is not shown to guests until its entry in copy.languages has no visible:false. Widen itemNameLanguages when you widen the menu, and lint-data.js will start requiring the extra names."
+  },
+  "service": {
+    "_note": "Wait times are shown to the guest in minutes. Staff see the same numbers, so nobody has to guess out loud.",
+    "_customerOrderingNote": "Slice 3A: customers cannot place orders. Only the literal boolean true turns the guest cart and POST /api/orders back on; missing, false, the string \"true\" and every other value all mean off. Leave this false for Classic Cafe.",
+    "customerOrdering": false,
+    "waitMinutes": {
+      "default": 18,
+      "preparing": 10,
+      "busyFactor": 1.6
+    },
+    "ticketPrefix": "CC",
+    "noteCharacterLimit": 180,
+    "lowStockThreshold": 0
+  },
+  "qr": {
+    "_note": "The address stamped inside every printed code. PUBLIC_BASE_URL overrides it for one boot. Set this to the address guests will actually reach before printing a sheet.",
+    "baseUrl": "https://example.com"
+  },
+  "locations": {
+    "_note": "Each entry here becomes one printed QR code. The guest's table or room number is read from the link inside the code, so nobody types it in. kind: 'table' or 'room'. Ten tables and ten rooms: the count is the venue's business and is taken from this file alone - no screen, script or test carries its own list of them.",
+    "tables": [
+      {
+        "id": "T1",
+        "label": "Table 1",
+        "seats": 2,
+        "zone": "Garden",
+        "number": "1"
+      },
+      {
+        "id": "T2",
+        "label": "Table 2",
+        "seats": 2,
+        "zone": "Garden",
+        "number": "2"
+      },
+      {
+        "id": "T3",
+        "label": "Table 3",
+        "seats": 4,
+        "zone": "Garden",
+        "number": "3"
+      },
+      {
+        "id": "T4",
+        "label": "Table 4",
+        "seats": 4,
+        "zone": "Garden",
+        "number": "4"
+      },
+      {
+        "id": "T5",
+        "label": "Table 5",
+        "seats": 4,
+        "zone": "Main room",
+        "number": "5"
+      },
+      {
+        "id": "T6",
+        "label": "Table 6",
+        "seats": 6,
+        "zone": "Main room",
+        "number": "6"
+      },
+      {
+        "id": "T7",
+        "label": "Table 7",
+        "seats": 6,
+        "zone": "Main room",
+        "number": "7"
+      },
+      {
+        "id": "T8",
+        "label": "Table 8",
+        "seats": 2,
+        "zone": "Terrace",
+        "number": "8"
+      },
+      {
+        "id": "T9",
+        "label": "Table 9",
+        "seats": 2,
+        "zone": "Terrace",
+        "number": "9"
+      },
+      {
+        "id": "T10",
+        "label": "Table 10",
+        "seats": 8,
+        "zone": "Main room",
+        "number": "10"
+      }
+    ],
+    "rooms": []
+  },
+  "demo": {
+    "_note": "Only for pitching on a laptop. When false, opening the site with no table in the link shows nothing - the guest must arrive by QR code. The example leaves this on so a fresh clone can open the menu; turn it off before shipping to a client.",
+    "allowUnscannedDemo": true
+  },
+  "_exampleNote": "Committed first-start template. On first start the server copies this file to data/config.json. Staff accounts live in the STAFF table in orders.db, not here: create them with scripts/add-staff.js. Set qr.baseUrl to the venue's public address, and turn demo.allowUnscannedDemo off before serving real guests. An existing config.json with a staff[] list is imported into STAFF once, on the next start; that import never changes the file."
+}

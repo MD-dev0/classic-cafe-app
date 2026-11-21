@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1104,6 +1104,137 @@ test('preview-setup creates four disposable accounts and never touches another f
   } finally {
     db.close();
   }
+});
+
+test('preview-setup --venue installs the Classic Café demo pack', () => {
+  const preview = (args, env) => spawnSync(
+    process.execPath,
+    ['scripts/preview-setup.js', ...args],
+    { cwd: ROOT, env: cleanEnv(env), encoding: 'utf8' }
+  );
+
+  /* Nothing under data/ may change while any of this runs. */
+  const liveMenu = readFileSync(join(ROOT, 'data', 'menu.json'));
+  const liveConfigPath = join(ROOT, 'data', 'config.json');
+  const liveConfig = existsSync(liveConfigPath) ? readFileSync(liveConfigPath) : null;
+
+  const packDir = join(TEMP_ROOT, 'preview-venue');
+  const run = preview(['--venue', 'classic-cafe'], { DATA_DIR: packDir });
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(
+    readFileSync(join(packDir, 'config.json')).equals(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'config.json'))),
+    'the pack config was copied, not the example'
+  );
+  assert.ok(
+    readFileSync(join(packDir, 'menu.json')).equals(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'menu.json'))),
+    'the pack menu was copied'
+  );
+
+  const config = JSON.parse(readFileSync(join(packDir, 'config.json'), 'utf8'));
+  const menu = JSON.parse(readFileSync(join(packDir, 'menu.json'), 'utf8'));
+  const name = 'Classic Café & Burger Zone';
+  assert.equal(config.brand.name.en, name);
+  for (const lang of ['am', 'af', 'so']) {
+    assert.equal(config.brand.name[lang], name, `the brand name is not translated into ${lang}`);
+  }
+  const address = 'Meskellegna, Dire Dawa-Next to Walga Mall';
+  const hours = '7:00 AM - 10:00 PM';
+  for (const lang of ['en', 'am', 'af', 'so']) {
+    assert.equal(config.brand.address[lang], address, `brand.address.${lang}`);
+    assert.equal(config.brand.hours[lang], hours, `brand.hours.${lang}`);
+  }
+  assert.equal(config.brand.phone, '+251910888786');
+  assert.equal(config.brand.logo.src, '/assets/brand/logo-192.png', 'the logo is kept');
+  assert.equal(config.colours.petrol, '#B00000', 'the palette is kept');
+  assert.equal(config.currency.symbol, 'Br');
+  assert.equal(config.service.ticketPrefix, 'CC');
+  assert.equal(config.service.customerOrdering, false);
+  assert.deepEqual(
+    config.locations.tables.map((table) => table.label),
+    Array.from({ length: 10 }, (_, index) => `Table ${index + 1}`)
+  );
+  assert.deepEqual(config.locations.rooms, [], 'the pack has no rooms');
+  assert.deepEqual(
+    config.copy.languages.filter((language) => language.visible !== false).map((language) => language.code),
+    ['en'],
+    'the guest page offers English only'
+  );
+  assert.deepEqual(config.copy.itemNameLanguages, ['en']);
+  assert.equal(config.copy.cardLabelLanguage, 'en');
+
+  assert.equal(menu.categories.length, 17);
+  assert.equal(menu.items.length, 116);
+  for (const item of menu.items) {
+    assert.ok(item.name.en, `item ${item.id} has an English name`);
+    assert.ok(!('description' in item), `item ${item.id} has no invented description`);
+    assert.ok(!('photo' in item), `item ${item.id} has no invented photo`);
+    assert.equal(item.available, true);
+  }
+  const db = new DatabaseSync(join(packDir, 'orders.db'), { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM STAFF').get().n, 4);
+  } finally {
+    db.close();
+  }
+
+  /* Without the option the committed example and the shipped menu are still copied. */
+  const plainDir = join(TEMP_ROOT, 'preview-plain');
+  const plain = preview([], { DATA_DIR: plainDir });
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.ok(
+    readFileSync(join(plainDir, 'config.json')).equals(readFileSync(join(ROOT, 'data', 'config.example.json'))),
+    'no option still copies the example config'
+  );
+  assert.ok(
+    readFileSync(join(plainDir, 'menu.json')).equals(readFileSync(join(ROOT, 'data', 'menu.json'))),
+    'no option still copies the shipped menu'
+  );
+
+  /* Refusals: no name, unknown pack, a path, and a folder holding another config. */
+  const missing = preview(['--venue'], { DATA_DIR: join(TEMP_ROOT, 'preview-bad-1') });
+  assert.notEqual(missing.status, 0);
+  assert.match(`${missing.stdout}${missing.stderr}`, /needs a pack name/);
+
+  const unknown = preview(['--venue', 'no-such-venue'], { DATA_DIR: join(TEMP_ROOT, 'preview-bad-2') });
+  assert.notEqual(unknown.status, 0);
+  assert.match(`${unknown.stdout}${unknown.stderr}`, /No demo venue pack/);
+  assert.equal(existsSync(join(TEMP_ROOT, 'preview-bad-2')), false, 'a refused pack creates nothing');
+
+  const traversal = preview(['--venue', '../data'], { DATA_DIR: join(TEMP_ROOT, 'preview-bad-3') });
+  assert.notEqual(traversal.status, 0);
+  assert.match(`${traversal.stdout}${traversal.stderr}`, /not a path/);
+
+  const foreignDir = join(TEMP_ROOT, 'preview-bad-4');
+  mkdirSync(foreignDir, { recursive: true });
+  writeFileSync(join(foreignDir, 'config.json'), '{}\n');
+  const foreign = preview(['--venue', 'classic-cafe'], { DATA_DIR: foreignDir });
+  assert.notEqual(foreign.status, 0);
+  assert.match(`${foreign.stdout}${foreign.stderr}`, /already holds a different config\.json/);
+  assert.equal(readFileSync(join(foreignDir, 'config.json'), 'utf8'), '{}\n', 'the existing file is untouched');
+
+  assert.ok(readFileSync(join(ROOT, 'data', 'menu.json')).equals(liveMenu), 'data/menu.json is unchanged');
+  if (liveConfig) {
+    assert.ok(readFileSync(liveConfigPath).equals(liveConfig), 'data/config.json is unchanged');
+  }
+});
+
+test('lint-data --pack accepts the demo pack and only skips the orphan sweep', () => {
+  const packData = join(ROOT, 'demo', 'classic-cafe');
+  const withPack = spawnSync(process.execPath, ['scripts/lint-data.js', '--pack'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: packData }),
+    encoding: 'utf8'
+  });
+  assert.equal(withPack.status, 0, `${withPack.stdout}\n${withPack.stderr}`);
+  assert.match(withPack.stdout, /unreferenced-file sweep is skipped/);
+
+  const withoutPack = spawnSync(process.execPath, ['scripts/lint-data.js'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: packData }),
+    encoding: 'utf8'
+  });
+  assert.notEqual(withoutPack.status, 0, 'the default run still sweeps for unreferenced photos');
+  assert.match(withoutPack.stdout, /unreferenced/);
 });
 
 test('a temporary password forces a change, then stops working', async () => {

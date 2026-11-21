@@ -1,0 +1,1170 @@
+{
+  "_readme": "Demo venue pack for Classic Cafe. English only: no descriptions, no photographs and no invented copy, so every dish renders as a text row. Dish names and prices are copied from menu-source.txt in this folder, with the owner-approved spelling fixes. The top-level tab row and the page chrome from the source are not dishes. This file is only ever copied into a throwaway DATA_DIR by scripts/preview-setup.js --venue classic-cafe; it is never copied to data/.",
+  "categories": [
+    {
+      "id": "pizza",
+      "order": 0,
+      "name": {
+        "en": "Pizza"
+      }
+    },
+    {
+      "id": "burger",
+      "order": 1,
+      "name": {
+        "en": "Burger"
+      }
+    },
+    {
+      "id": "shawarma",
+      "order": 2,
+      "name": {
+        "en": "Shawarma"
+      }
+    },
+    {
+      "id": "club-sandwich",
+      "order": 3,
+      "name": {
+        "en": "Club Sandwich"
+      }
+    },
+    {
+      "id": "burrito",
+      "order": 4,
+      "name": {
+        "en": "Burrito"
+      }
+    },
+    {
+      "id": "breakfast",
+      "order": 5,
+      "name": {
+        "en": "Breakfast"
+      }
+    },
+    {
+      "id": "pasta-rice",
+      "order": 6,
+      "name": {
+        "en": "Pasta & Rice"
+      }
+    },
+    {
+      "id": "noodles-combo",
+      "order": 7,
+      "name": {
+        "en": "Noodles Combo"
+      }
+    },
+    {
+      "id": "salad",
+      "order": 8,
+      "name": {
+        "en": "Salad"
+      }
+    },
+    {
+      "id": "fish",
+      "order": 9,
+      "name": {
+        "en": "Fish"
+      }
+    },
+    {
+      "id": "juice",
+      "order": 10,
+      "name": {
+        "en": "Juice"
+      }
+    },
+    {
+      "id": "soft-drink",
+      "order": 11,
+      "name": {
+        "en": "Soft Drink"
+      }
+    },
+    {
+      "id": "iced",
+      "order": 12,
+      "name": {
+        "en": "Iced"
+      }
+    },
+    {
+      "id": "fez",
+      "order": 13,
+      "name": {
+        "en": "Fez"
+      }
+    },
+    {
+      "id": "hot-stuff",
+      "order": 14,
+      "name": {
+        "en": "Hot Stuff"
+      }
+    },
+    {
+      "id": "extras",
+      "order": 15,
+      "name": {
+        "en": "Extras"
+      }
+    },
+    {
+      "id": "take-away",
+      "order": 16,
+      "name": {
+        "en": "Take Away"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": 1,
+      "category": "pizza",
+      "name": {
+        "en": "Combo"
+      },
+      "price": 2495,
+      "available": true
+    },
+    {
+      "id": 2,
+      "category": "pizza",
+      "name": {
+        "en": "Classic Pizza"
+      },
+      "price": 1285,
+      "available": true
+    },
+    {
+      "id": 3,
+      "category": "pizza",
+      "name": {
+        "en": "Special Pizza"
+      },
+      "price": 725,
+      "available": true
+    },
+    {
+      "id": 4,
+      "category": "pizza",
+      "name": {
+        "en": "Chicken Pizza"
+      },
+      "price": 700,
+      "available": true
+    },
+    {
+      "id": 5,
+      "category": "pizza",
+      "name": {
+        "en": "Tuna Pizza"
+      },
+      "price": 685,
+      "available": true
+    },
+    {
+      "id": 6,
+      "category": "pizza",
+      "name": {
+        "en": "Tuna Pizza with Vegetables"
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 7,
+      "category": "pizza",
+      "name": {
+        "en": "Beef Pizza"
+      },
+      "price": 570,
+      "available": true
+    },
+    {
+      "id": 8,
+      "category": "pizza",
+      "name": {
+        "en": "Calazoni Pizza"
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 9,
+      "category": "pizza",
+      "name": {
+        "en": "Meat Laver Pizza"
+      },
+      "price": 610,
+      "available": true
+    },
+    {
+      "id": 10,
+      "category": "pizza",
+      "name": {
+        "en": "Vegetable Pizza"
+      },
+      "price": 450,
+      "available": true
+    },
+    {
+      "id": 11,
+      "category": "pizza",
+      "name": {
+        "en": "Margherita Pizza"
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 12,
+      "category": "burger",
+      "name": {
+        "en": "Jambo Burger"
+      },
+      "price": 1645,
+      "available": true
+    },
+    {
+      "id": 13,
+      "category": "burger",
+      "name": {
+        "en": "Crispy Chicken Burger"
+      },
+      "price": 1300,
+      "available": true
+    },
+    {
+      "id": 14,
+      "category": "burger",
+      "name": {
+        "en": "Classic Burger"
+      },
+      "price": 1050,
+      "available": true
+    },
+    {
+      "id": 15,
+      "category": "burger",
+      "name": {
+        "en": "Chicken Burger"
+      },
+      "price": 745,
+      "available": true
+    },
+    {
+      "id": 16,
+      "category": "burger",
+      "name": {
+        "en": "Special Burger"
+      },
+      "price": 700,
+      "available": true
+    },
+    {
+      "id": 17,
+      "category": "burger",
+      "name": {
+        "en": "Double Cheese Burger"
+      },
+      "price": 670,
+      "available": true
+    },
+    {
+      "id": 18,
+      "category": "burger",
+      "name": {
+        "en": "Double Beef Burger"
+      },
+      "price": 630,
+      "available": true
+    },
+    {
+      "id": 19,
+      "category": "burger",
+      "name": {
+        "en": "Cheese Burger"
+      },
+      "price": 560,
+      "available": true
+    },
+    {
+      "id": 20,
+      "category": "burger",
+      "name": {
+        "en": "Beef Burger"
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 21,
+      "category": "burger",
+      "name": {
+        "en": "Chips"
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 22,
+      "category": "burger",
+      "name": {
+        "en": "Special Chips"
+      },
+      "price": 345,
+      "available": true
+    },
+    {
+      "id": 23,
+      "category": "shawarma",
+      "name": {
+        "en": "Special Shawarma"
+      },
+      "price": 690,
+      "available": true
+    },
+    {
+      "id": 24,
+      "category": "shawarma",
+      "name": {
+        "en": "Chicken Shawarma"
+      },
+      "price": 645,
+      "available": true
+    },
+    {
+      "id": 25,
+      "category": "shawarma",
+      "name": {
+        "en": "Beef Shawarma"
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 26,
+      "category": "shawarma",
+      "name": {
+        "en": "Tuna Shawarma"
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 27,
+      "category": "shawarma",
+      "name": {
+        "en": "Vegetable Shawarma"
+      },
+      "price": 430,
+      "available": true
+    },
+    {
+      "id": 28,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Special Club Sandwich"
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 29,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Chicken Club Sandwich"
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 30,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Tuna Club Sandwich"
+      },
+      "price": 460,
+      "available": true
+    },
+    {
+      "id": 31,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Beef Club Sandwich"
+      },
+      "price": 460,
+      "available": true
+    },
+    {
+      "id": 32,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Fried Chicken Sandwich"
+      },
+      "price": 650,
+      "available": true
+    },
+    {
+      "id": 33,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Egg Sandwich"
+      },
+      "price": 350,
+      "available": true
+    },
+    {
+      "id": 34,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Vegetable Sandwich"
+      },
+      "price": 280,
+      "available": true
+    },
+    {
+      "id": 35,
+      "category": "club-sandwich",
+      "name": {
+        "en": "Tuna Sandwich"
+      },
+      "price": 400,
+      "available": true
+    },
+    {
+      "id": 36,
+      "category": "burrito",
+      "name": {
+        "en": "Burrito"
+      },
+      "price": 845,
+      "available": true
+    },
+    {
+      "id": 37,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Fatira"
+      },
+      "price": 330,
+      "available": true
+    },
+    {
+      "id": 38,
+      "category": "breakfast",
+      "name": {
+        "en": "Normal Fatira"
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 39,
+      "category": "breakfast",
+      "name": {
+        "en": "Special Chechebesa"
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 40,
+      "category": "breakfast",
+      "name": {
+        "en": "Normal Chechebesa"
+      },
+      "price": 220,
+      "available": true
+    },
+    {
+      "id": 41,
+      "category": "breakfast",
+      "name": {
+        "en": "Firfir"
+      },
+      "price": 230,
+      "available": true
+    },
+    {
+      "id": 42,
+      "category": "breakfast",
+      "name": {
+        "en": "Tibs Firfir"
+      },
+      "price": 380,
+      "available": true
+    },
+    {
+      "id": 43,
+      "category": "breakfast",
+      "name": {
+        "en": "Scrambled Egg"
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 44,
+      "category": "breakfast",
+      "name": {
+        "en": "Egg with Meat"
+      },
+      "price": 280,
+      "available": true
+    },
+    {
+      "id": 45,
+      "category": "breakfast",
+      "name": {
+        "en": "Egg with Sauce"
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 46,
+      "category": "breakfast",
+      "name": {
+        "en": "Quanta Firfir"
+      },
+      "price": 400,
+      "available": true
+    },
+    {
+      "id": 47,
+      "category": "pasta-rice",
+      "name": {
+        "en": "Pasta with meat"
+      },
+      "price": 330,
+      "available": true
+    },
+    {
+      "id": 48,
+      "category": "pasta-rice",
+      "name": {
+        "en": "Pasta with sauce"
+      },
+      "price": 280,
+      "available": true
+    },
+    {
+      "id": 49,
+      "category": "pasta-rice",
+      "name": {
+        "en": "Pasta with vegetables"
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 50,
+      "category": "pasta-rice",
+      "name": {
+        "en": "Rice with sauce & meat"
+      },
+      "price": 330,
+      "available": true
+    },
+    {
+      "id": 51,
+      "category": "pasta-rice",
+      "name": {
+        "en": "Rice with sauce"
+      },
+      "price": 280,
+      "available": true
+    },
+    {
+      "id": 52,
+      "category": "pasta-rice",
+      "name": {
+        "en": "Rice with vegetables"
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 53,
+      "category": "pasta-rice",
+      "name": {
+        "en": "Rice with Chicken"
+      },
+      "price": 370,
+      "available": true
+    },
+    {
+      "id": 54,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Chicken Alfredo"
+      },
+      "price": 890,
+      "available": true
+    },
+    {
+      "id": 55,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Fish Noodles"
+      },
+      "price": 940,
+      "available": true
+    },
+    {
+      "id": 56,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Beef Noodles"
+      },
+      "price": 900,
+      "available": true
+    },
+    {
+      "id": 57,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Chicken Noodles"
+      },
+      "price": 980,
+      "available": true
+    },
+    {
+      "id": 58,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Lasagna"
+      },
+      "price": 825,
+      "available": true
+    },
+    {
+      "id": 59,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Chapati"
+      },
+      "price": 800,
+      "available": true
+    },
+    {
+      "id": 60,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Pesto"
+      },
+      "price": 830,
+      "available": true
+    },
+    {
+      "id": 61,
+      "category": "noodles-combo",
+      "name": {
+        "en": "Noodles Combo"
+      },
+      "price": 1470,
+      "available": true
+    },
+    {
+      "id": 62,
+      "category": "salad",
+      "name": {
+        "en": "Mixed Salad"
+      },
+      "price": 450,
+      "available": true
+    },
+    {
+      "id": 63,
+      "category": "salad",
+      "name": {
+        "en": "Tuna Salad"
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 64,
+      "category": "salad",
+      "name": {
+        "en": "Special Salad"
+      },
+      "price": 600,
+      "available": true
+    },
+    {
+      "id": 65,
+      "category": "fish",
+      "name": {
+        "en": "Fish cotelette"
+      },
+      "price": 500,
+      "available": true
+    },
+    {
+      "id": 66,
+      "category": "fish",
+      "name": {
+        "en": "Fish Goulash"
+      },
+      "price": 550,
+      "available": true
+    },
+    {
+      "id": 67,
+      "category": "juice",
+      "name": {
+        "en": "Mango Juice"
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 68,
+      "category": "juice",
+      "name": {
+        "en": "Papaya Juice"
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 69,
+      "category": "juice",
+      "name": {
+        "en": "Avocado Juice"
+      },
+      "price": 280,
+      "available": true
+    },
+    {
+      "id": 70,
+      "category": "juice",
+      "name": {
+        "en": "Pineapple Juice"
+      },
+      "price": 270,
+      "available": true
+    },
+    {
+      "id": 71,
+      "category": "juice",
+      "name": {
+        "en": "Spris Juice"
+      },
+      "price": 270,
+      "available": true
+    },
+    {
+      "id": 72,
+      "category": "juice",
+      "name": {
+        "en": "Strawberry Juice"
+      },
+      "price": 280,
+      "available": true
+    },
+    {
+      "id": 73,
+      "category": "juice",
+      "name": {
+        "en": "Avocado Shake Juice"
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 74,
+      "category": "juice",
+      "name": {
+        "en": "Chocolate Shake Juice"
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 75,
+      "category": "juice",
+      "name": {
+        "en": "Strawberry Shake Juice"
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 76,
+      "category": "juice",
+      "name": {
+        "en": "Milk Shake Juice"
+      },
+      "price": 300,
+      "available": true
+    },
+    {
+      "id": 77,
+      "category": "juice",
+      "name": {
+        "en": "Special Juice"
+      },
+      "price": 320,
+      "available": true
+    },
+    {
+      "id": 78,
+      "category": "juice",
+      "name": {
+        "en": "Lemon Juice"
+      },
+      "price": 250,
+      "available": true
+    },
+    {
+      "id": 79,
+      "category": "soft-drink",
+      "name": {
+        "en": "Soft Drink"
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 80,
+      "category": "soft-drink",
+      "name": {
+        "en": "Water 1 liter"
+      },
+      "price": 40,
+      "available": true
+    },
+    {
+      "id": 81,
+      "category": "soft-drink",
+      "name": {
+        "en": "Water 1/2 litter"
+      },
+      "price": 30,
+      "available": true
+    },
+    {
+      "id": 82,
+      "category": "soft-drink",
+      "name": {
+        "en": "Ambo Mineral Water"
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 83,
+      "category": "soft-drink",
+      "name": {
+        "en": "Novida Schweppes"
+      },
+      "price": 65,
+      "available": true
+    },
+    {
+      "id": 84,
+      "category": "iced",
+      "name": {
+        "en": "Iced Cafe Latte"
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 85,
+      "category": "iced",
+      "name": {
+        "en": "Iced Tea"
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 86,
+      "category": "iced",
+      "name": {
+        "en": "Iced Coffee"
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 87,
+      "category": "fez",
+      "name": {
+        "en": "Strawberry Fez"
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 88,
+      "category": "fez",
+      "name": {
+        "en": "Pineapple Fez"
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 89,
+      "category": "fez",
+      "name": {
+        "en": "Mint Fez"
+      },
+      "price": 200,
+      "available": true
+    },
+    {
+      "id": 90,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Milk"
+      },
+      "price": 100,
+      "available": true
+    },
+    {
+      "id": 91,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Macchiato"
+      },
+      "price": 80,
+      "available": true
+    },
+    {
+      "id": 92,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Caffe Latte"
+      },
+      "price": 120,
+      "available": true
+    },
+    {
+      "id": 93,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Cappuccino"
+      },
+      "price": 90,
+      "available": true
+    },
+    {
+      "id": 94,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Hot Chocolate"
+      },
+      "price": 90,
+      "available": true
+    },
+    {
+      "id": 95,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Special Tea"
+      },
+      "price": 120,
+      "available": true
+    },
+    {
+      "id": 96,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Tea"
+      },
+      "price": 45,
+      "available": true
+    },
+    {
+      "id": 97,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Lemon Tea"
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 98,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Ginger Tea"
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 99,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Flavored Tea"
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 100,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Coffee"
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 101,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Espresso"
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 102,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Jibna Coffee"
+      },
+      "price": 40,
+      "available": true
+    },
+    {
+      "id": 103,
+      "category": "hot-stuff",
+      "name": {
+        "en": "Peanut Tea"
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 104,
+      "category": "extras",
+      "name": {
+        "en": "Mayonnaise"
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 105,
+      "category": "extras",
+      "name": {
+        "en": "Honey"
+      },
+      "price": 25,
+      "available": true
+    },
+    {
+      "id": 106,
+      "category": "extras",
+      "name": {
+        "en": "Cheese Slices"
+      },
+      "price": 60,
+      "available": true
+    },
+    {
+      "id": 107,
+      "category": "extras",
+      "name": {
+        "en": "Mozzarella Cheese"
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 108,
+      "category": "extras",
+      "name": {
+        "en": "Tuna"
+      },
+      "price": 150,
+      "available": true
+    },
+    {
+      "id": 109,
+      "category": "extras",
+      "name": {
+        "en": "Egg"
+      },
+      "price": 30,
+      "available": true
+    },
+    {
+      "id": 110,
+      "category": "extras",
+      "name": {
+        "en": "Bread"
+      },
+      "price": 15,
+      "available": true
+    },
+    {
+      "id": 111,
+      "category": "extras",
+      "name": {
+        "en": "Injera"
+      },
+      "price": 20,
+      "available": true
+    },
+    {
+      "id": 112,
+      "category": "take-away",
+      "name": {
+        "en": "Pizza Box"
+      },
+      "price": 70,
+      "available": true
+    },
+    {
+      "id": 113,
+      "category": "take-away",
+      "name": {
+        "en": "Burger Box"
+      },
+      "price": 50,
+      "available": true
+    },
+    {
+      "id": 114,
+      "category": "take-away",
+      "name": {
+        "en": "Medium Box"
+      },
+      "price": 45,
+      "available": true
+    },
+    {
+      "id": 115,
+      "category": "take-away",
+      "name": {
+        "en": "Hot Cup"
+      },
+      "price": 25,
+      "available": true
+    },
+    {
+      "id": 116,
+      "category": "take-away",
+      "name": {
+        "en": "Juice Cup"
+      },
+      "price": 35,
+      "available": true
+    }
+  ]
+}

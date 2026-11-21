@@ -3,7 +3,12 @@
  *
  *   set DATA_DIR=%TEMP%\classic-cafe-preview
  *   node scripts/preview-setup.js
+ *   node scripts/preview-setup.js --venue classic-cafe
  *   node scripts/preview-setup.js --reset
+ *
+ * --venue copies a demo venue pack from demo/<name>/ (config.json and menu.json)
+ * instead of the example config and the shipped menu. The pack still lands only
+ * in the throwaway DATA_DIR; nothing is read from or written to data/.
  *
  * The folder gets the committed example config and the shipped menu, then four
  * fake accounts - one waiter, one kitchen, one manager and one owner - each with
@@ -18,7 +23,7 @@
  * A second run keeps the four accounts and their passwords. --reset issues four
  * fresh temporary passwords and signs out every device using the old ones.
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,12 +43,16 @@ const usage = `
 
     set DATA_DIR=%TEMP%\\classic-cafe-preview
     node scripts/preview-setup.js
+    node scripts/preview-setup.js --venue classic-cafe
     node scripts/preview-setup.js --reset
 
   DATA_DIR must be set to a folder outside this checkout. The script copies the
   example config and the menu there, then creates preview-waiter,
   preview-kitchen, preview-manager and preview-owner with one-time temporary
   passwords. --reset replaces their passwords and signs out old sessions.
+
+  --venue <name> copies demo/<name>/config.json and menu.json instead of the
+  example config and the menu. The name must be a folder under demo/.
 `;
 
 const args = process.argv.slice(2);
@@ -52,7 +61,23 @@ if (args.includes('--help') || args.includes('-h')) {
   process.exit(0);
 }
 const reset = args.includes('--reset');
-const unknown = args.filter((a) => a !== '--reset');
+let venue = '';
+const unknown = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--reset') continue;
+  if (args[i] === '--venue') {
+    const value = args[i + 1];
+    if (!value || value.startsWith('--')) {
+      unknown.push('--venue (needs a pack name)');
+      break;
+    }
+    if (venue) unknown.push('--venue (given twice)');
+    venue = value;
+    i++;
+    continue;
+  }
+  unknown.push(args[i]);
+}
 if (unknown.length) {
   console.error(`  Unknown option: ${unknown.join(' ')}`);
   console.error(usage);
@@ -91,12 +116,55 @@ if (targetLower === rootLower || targetLower.startsWith(rootLower + sep)) {
   process.exit(1);
 }
 
-/* Copy the files the server would otherwise seed or fall back to. An existing
-   config or menu is kept exactly as it is; a second run never overwrites one. */
-mkdirSync(TARGET, { recursive: true });
 const EXAMPLE_CONFIG = join(SOURCE_DATA, 'config.example.json');
 const SHIPPED_MENU = join(SOURCE_DATA, 'menu.json');
-for (const [from, name] of [[EXAMPLE_CONFIG, 'config.json'], [SHIPPED_MENU, 'menu.json']]) {
+
+/*
+ * --venue reads a pack from demo/<name>/ instead of the example. The name is a
+ * folder under demo/, never a path, so it cannot reach data/ or anywhere else.
+ * The pack is validated before the target folder is created.
+ */
+let sources = [[EXAMPLE_CONFIG, 'config.json'], [SHIPPED_MENU, 'menu.json']];
+if (venue) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(venue)) {
+    console.error(
+      `\n  --venue takes a demo pack name such as classic-cafe, not a path:\n\n    ${venue}\n`
+    );
+    process.exit(1);
+  }
+  const packDir = join(ROOT, 'demo', venue);
+  const packConfig = join(packDir, 'config.json');
+  const packMenu = join(packDir, 'menu.json');
+  if (!existsSync(packConfig) || !existsSync(packMenu)) {
+    console.error(
+      `\n  No demo venue pack named "${venue}".\n\n` +
+      `  Expected ${packConfig}\n` +
+      `  and      ${packMenu}\n`
+    );
+    process.exit(1);
+  }
+  sources = [[packConfig, 'config.json'], [packMenu, 'menu.json']];
+}
+
+/* Copy the files the server would otherwise seed or fall back to. An existing
+   config or menu is kept exactly as it is; a second run never overwrites one.
+   With --venue a file that differs from the pack is refused instead: silently
+   keeping another venue's config would show the wrong menu under this name. */
+if (venue) {
+  for (const [from, name] of sources) {
+    const to = join(TARGET, name);
+    if (existsSync(to) && !readFileSync(to).equals(readFileSync(from))) {
+      console.error(
+        `\n  ${TARGET} already holds a different ${name}.\n\n` +
+        '  This script never overwrites a config or menu it did not just write.\n' +
+        '  Point DATA_DIR at an empty throwaway folder for the demo pack.\n'
+      );
+      process.exit(1);
+    }
+  }
+}
+mkdirSync(TARGET, { recursive: true });
+for (const [from, name] of sources) {
   if (!existsSync(from)) {
     console.error(`  Missing ${from}. Run this from a complete checkout.`);
     process.exit(1);

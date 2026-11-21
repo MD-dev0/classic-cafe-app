@@ -37,6 +37,8 @@ This folder is a copy of the QR ordering showcase, prepared for **Classic Café*
    a customer profile and must not become one.
 6. **Fake data only.** Use clearly fictional staff names, test orders, and test
    expenses. Do not import a real venue's data into this copy.
+   A demo venue pack may use a client's public menu, address, hours and phone,
+   never staff or customer data.
 7. **Hash passwords.** Use the existing scrypt implementation in `src/auth.js`.
    Never store or log a plaintext password. There is **no shared venue password**:
    every account has its own hash in the `STAFF` table, and each person sets their

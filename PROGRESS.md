@@ -120,6 +120,33 @@ and the e2e static checks pin that `staff.js` reads the list instead of
 hard-coded role names. `npm.cmd test` passes **73 tests** (22 hosting, 51 V1),
 and the live e2e run on port 3125 passes **all 418 checks**. 3C remains.
 
+R1, R2 and the R2 fix are recorded here on 2026-11-22. They were committed on
+2026-11-21 but not noted at the time: `ef71e27` R1 brand foundation (tokens,
+logo, name, titles, favicon, theme-color), `f4a45df` R2 screen polish, and
+`7d392b3` R2 fix: history place label without English literal. They are board
+and brand work, and no slice is ticked for them.
+
+## Demo venue pack
+
+2026-11-22: `demo/classic-cafe/` holds a throwaway preview pack for Classic
+Café. `config.json` is the example config with the café's brand name, address,
+hours and phone, birr, the CC ticket prefix, Tables 1 to 10, no rooms, and
+English only. `menu.json` has 17 sections and 116 dishes copied from
+`menu-source.txt`, with the owner-approved spelling fixes and no invented
+descriptions or photographs. `menu-source.txt` is committed beside them as the
+source of truth.
+
+`scripts/preview-setup.js --venue classic-cafe` copies the pack into a
+throwaway `DATA_DIR` only. The default run still copies the example config and
+the shipped menu, and `data/` is never read or written. `scripts/lint-data.js
+--pack` skips only the unreferenced-photo sweep when linting a pack. No slice is
+ticked.
+
+Known preview gap, left unchanged outside this plan: the demo table picker at
+`/` draws an empty "Rooms" heading for a no-rooms pack, because
+`showDemoPicker()` renders both groups unconditionally. Opening `/t/T1` shows
+the menu without the picker.
+
 ## Before go-live
 
 The owner checklist before the café uses this app. Every line must be true.
@@ -177,3 +204,7 @@ The owner checklist before the café uses this app. Every line must be true.
   `AUDIT_LOG` rows with time, actor name, role, action and subject. It never
   selects or prints the before/after detail and writes no row or file content
   (SQLite may refresh its own `-shm` memory map of a running WAL database).
+- The demo pack adds one recorded change to a check: `lint-data.js --pack`
+  skips the unreferenced-photo sweep for a demo pack only. `npm test`'s own lint
+  run still uses the default and is unchanged; `scripts/test-v1.js` proves that
+  default run still reports the same pack's unreferenced files.
