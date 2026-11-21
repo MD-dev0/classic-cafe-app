@@ -1,0 +1,38 @@
+/* =============================================================================
+   brand.css — the Classic Café brand layer.
+
+   Loaded LAST on every page, after theme.css, base.css and the screen's own
+   stylesheet. It holds component-level brand rules only. The design tokens
+   themselves live once in theme.css and are not redefined here.
+
+   The logo is artwork, not an icon: never recolour it, never crop it into a
+   circle, and never stretch it. Every rule below keeps the square aspect ratio
+   and lets the height drive the width.
+   ========================================================================== */
+
+img.logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 0;
+}
+
+/* --------------------------- receipt on screen --------------------------- */
+
+/*
+ * The mark sits above the paper as screen furniture. It is deliberately outside
+ * .paper and hidden for print, so the 80 mm and A4 print layouts are unchanged.
+ */
+.receipt__brandmark {
+  display: block;
+  height: 64px;
+  width: auto;
+  margin: 0 auto var(--space-3);
+}
+
+@media print {
+  .receipt__brandmark {
+    display: none !important;
+  }
+}

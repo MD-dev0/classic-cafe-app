@@ -4,16 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!--
-  theme-color is filled from data/config.json by theme.js at boot. There is no
-  hex here on purpose: an attribute cannot read a CSS variable, so a colour
-  written into the markup would be the one thing on the page that never
-  followed the venue's palette.
+  theme-color is filled from data/config.json by theme.js at boot; the value
+  below is the Classic Café brand fallback for the first paint. A hard-coded
+  hex alone would be the one thing on the page that never followed the venue's
+  palette, so it is only a fallback.
 -->
-<title>Menu</title>
+<title>Classic Café &amp; Burger Zone — Menu</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/brand/logo-192.png">
+<link rel="apple-touch-icon" sizes="512x512" href="/assets/brand/logo-512.png">
+<meta name="theme-color" content="#B00000">
 <!-- No external requests: no CDN, no analytics. Fonts are self-hosted from /fonts. -->
 <link rel="stylesheet" href="/assets/css/theme.css">
 <link rel="stylesheet" href="/assets/css/base.css">
 <link rel="stylesheet" href="/assets/css/guest.css">
+<link rel="stylesheet" href="/assets/css/brand.css">
 </head>
 <body>
 

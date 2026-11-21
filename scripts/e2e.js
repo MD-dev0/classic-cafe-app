@@ -248,7 +248,7 @@ group('2. Branding and menu come from data');
 
   const cfg = await call('/api/config');
   check('GET /api/config', cfg.status === 200);
-  check('  ...carries the brand name', cfg.json?.brand?.name?.en === 'Gara House', cfg.json?.brand?.name?.en);
+  check('  ...carries the brand name', cfg.json?.brand?.name?.en === 'Classic Café & Burger Zone', cfg.json?.brand?.name?.en);
   check('  ...in every language on file', langs.every((l) => cfg.json?.brand?.name?.[l]));
   check('  ...carries the palette', typeof cfg.json?.colours?.petrol === 'string');
   check('  ...and the UI languages', cfg.json?.copy?.languages?.length === 4);

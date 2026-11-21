@@ -20,6 +20,68 @@
    see the last block, and theme.js, which fills it from config.json.
    ========================================================================== */
 
+/* ---------------------------------------------------------------------------
+   Design tokens, copied once from docs/ui-design-v1.html section 1 with their
+   names unchanged. These are the names the component layer in brand.css uses.
+
+   Two of them also name something the venue palette already owns. --bg is
+   re-declared below as var(--chalk) and --ink is set from config.json, so the
+   values here are only the static first-paint fallback; the aliases below and
+   theme.js stay in charge at runtime.
+   --------------------------------------------------------------------------- */
+
+:root {
+  /* Brand ramp (brand #B00000, sampled from the café logo) */
+  --b50: #F9EBEB;
+  --b100: #F1D1D1;
+  --b500: #B91F1F;
+  --b600: #B00000;
+  --b700: #8C0000;
+  --b800: #6E0000;
+
+  /* Neutrals */
+  --bg: #FBF8F4;
+  --sf: #fff;
+  --ln: #E7DED5;
+  --ink: #2A211C;
+  --ink2: #5C4E45;
+  --mut: #6F6259;
+  --edge: #8F8176;
+
+  /* Status */
+  --nbg: #F9EBEB;
+  --nfg: #8C0000;
+  --pbg: #FFF3D6;
+  --pfg: #7A4F00;
+  --rbg: #E3F3E8;
+  --rfg: #1F6B3A;
+  --dbg: #EFE9E2;
+  --dfg: #5C4E45;
+  --err: #A3261D;
+
+  /* Spacing scale */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* Radii and one soft shadow */
+  --r: 12px;
+  --rs: 8px;
+  --sh: 0 1px 2px rgba(42, 33, 28, .08), 0 4px 12px rgba(42, 33, 28, .06);
+
+  /* Type scale */
+  --t-xs: 12px;
+  --t-sm: 14px;
+  --t-md: 16px;
+  --t-lg: 20px;
+  --t-xl: 28px;
+  --t-2xl: 44px;
+  --f: -apple-system, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans Ethiopic", sans-serif;
+}
+
 :root {
   /* ---------------------------------------------------------- brand roles */
 

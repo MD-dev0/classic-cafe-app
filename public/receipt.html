@@ -3,12 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- theme-color is filled from data/config.json by theme.js at boot. -->
-<title>Order receipt</title>
+<!-- theme-color is filled from data/config.json by theme.js at boot; the value
+     below is the Classic Café brand fallback for the first paint. -->
+<title>Classic Café &amp; Burger Zone — Order receipt</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/brand/logo-192.png">
+<link rel="apple-touch-icon" sizes="512x512" href="/assets/brand/logo-512.png">
+<meta name="theme-color" content="#B00000">
 <!-- No external requests: no CDN, no webfont, no analytics. Fonts come from the device. -->
 <link rel="stylesheet" href="/assets/css/theme.css">
 <link rel="stylesheet" href="/assets/css/base.css">
 <link rel="stylesheet" href="/assets/css/receipt.css">
+<link rel="stylesheet" href="/assets/css/brand.css">
 <!--
   The print page size is swapped by receipt.js between the 80 mm roll and A4.
   It is a style element rather than a class because @page cannot be changed by a
@@ -50,6 +55,8 @@
         <button class="plate plate--brass" type="button" id="receiptPrint"></button>
       </div>
     </div>
+
+    <img class="logo receipt__brandmark" src="/assets/brand/logo-192.png" alt="" width="64" height="64">
 
     <article class="paper" id="receiptPaper">
       <!-- A reprint banner prints with the page; on a first print it is hidden. -->

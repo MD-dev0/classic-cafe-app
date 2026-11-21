@@ -13,18 +13,18 @@
   "brand": {
     "id": "gara-house",
     "name": {
-      "en": "Gara House",
+      "en": "Classic Café & Burger Zone",
       "am": "ጋራ ቤት",
       "af": "Mana Garaa",
       "so": "Gara Guri"
     },
     "descriptor": {
-      "en": "Hotel & Restaurant",
+      "en": "Café & Burger Zone",
       "am": "ሆቴልና ሬስቶራላንት",
       "af": "Hotela fi Ristoranta",
       "so": "Hôtel iyo Restaurant"
     },
-    "tagline": "Hotel & Restaurant, Dire Dawa",
+    "tagline": "Café & Burger Zone",
     "heroPhoto": "the arched front window of the Gara House dining room at first light: the limewashed wall, one laid table in the foreground, a brass lamp on it, and the old station's ironwork through the arch. Shot from inside, portrait, about eye height.",
     "_heroPhotoNote": "Private shoot brief for the old landing hero. Never shown to a guest. Kept in case a future version wants a hero again - the Stage 2B page is a plain menu with no hero.",
     "heroPhotoSrc": null,
@@ -42,34 +42,34 @@
       "so": "Kitchena 6:00 ilaa 23:00. Bunna iyo shaay mar kasta."
     },
     "logo": {
-      "_note": "Inline SVG so the mark travels with the config. Swap this for { type: 'image', src: '/assets/logo.png' } to use a client's own artwork file.",
-      "type": "svg",
-      "src": "mark"
+      "_note": "The café's own artwork: a square PNG. Never recolour, crop or stretch it.",
+      "type": "image",
+      "src": "/assets/brand/logo-192.png"
     },
     "_taglineNote": "One line, English only. A single string, not a language map: there is nothing to translate and nothing falls back.",
     "_phoneNote": "A placeholder, not a real number. Replace it before this reaches a guest."
   },
   "colours": {
     "_note": "Taken from the building: hand-painted enamel name boards and cast-iron brackets on the old station, brass lamps in the bar, and the chalk-and-limewash paint the old town is kept in. Brass is used as a thin rule and for figures only - never as a fill.",
-    "chalk": "#FBF8F2",
-    "chalkDeep": "#F2EDE3",
-    "paper": "#FFFDF9",
-    "ink": "#1A1A1A",
-    "inkSoft": "#5A5750",
-    "inkFaint": "#8C887E",
-    "line": "#E4DED1",
-    "petrol": "#123524",
-    "petrolDeep": "#0A1F15",
-    "petrolTint": "#E8EFE9",
-    "brass": "#B8934A",
-    "brassLight": "#D9BC7E",
-    "brassTint": "#F7F0DF",
-    "jade": "#2C6B54",
-    "jadeTint": "#E3EFE8",
-    "oxblood": "#7C1E2B",
-    "oxbloodTint": "#F6E6E7",
-    "onPetrol": "#F2F4EF",
-    "onBrass": "#241B08"
+    "chalk": "#FBF8F4",
+    "chalkDeep": "#EFE9E2",
+    "paper": "#FFFFFF",
+    "ink": "#2A211C",
+    "inkSoft": "#5C4E45",
+    "inkFaint": "#6F6259",
+    "line": "#E7DED5",
+    "petrol": "#B00000",
+    "petrolDeep": "#8C0000",
+    "petrolTint": "#F9EBEB",
+    "brass": "#B00000",
+    "brassLight": "#8C0000",
+    "brassTint": "#F1D1D1",
+    "jade": "#1F6B3A",
+    "jadeTint": "#E3F3E8",
+    "oxblood": "#A3261D",
+    "oxbloodTint": "#F9EBEB",
+    "onPetrol": "#FFFFFF",
+    "onBrass": "#FFFFFF"
   },
   "type": {
     "_note": "The two brand faces are self-hosted, Latin subset, served from this server at /fonts. They are not in the repository: this build had no way to obtain them. The files are named first in the stacks, so a missing file falls through silently and the device font is used until they are dropped in - no code change either way. Ethiopic is never covered by Archivo or Karla and always comes from the system. If you install a brand font on the venue machines you can name it next, but it then has to be served from here and not from a CDN. See fonts/README.md.",
