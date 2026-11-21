@@ -86,3 +86,1633 @@ img.logo {
 /* Quantity steppers are 44px, the same target as the rest of the screen. */
 .composer__dishstep .step,
 .composer__steps .step { width: 44px; height: 44px; }
+
+/* =============================================================================
+   R2b — the component layer.
+
+   This is the part that makes the approved design in docs/ui-design-v1.html
+   visible on the screens the app already has. It is CSS only, and every value
+   comes from the tokens in theme.css: the brand ramp (--b50 … --b800), the
+   neutrals (--bg, --sf, --ln, --ink, --ink2, --mut, --edge), the status tints,
+   the 4-to-32 spacing scale, the 12/8 radii, the soft shadow and the type
+   scale. No new palette, no new font, no image, no request.
+
+   Everything is inside `@media screen` on purpose. The 80 mm and A4 receipt
+   and the printed QR sheet are paper: their layout, wording and monochrome
+   print blocks stay exactly as they were, and no screen rule can reach them.
+
+   Where a screen stylesheet already owns a selector, this layer repeats the
+   selector and wins by being loaded last. Nothing is renamed and no rule is
+   removed.
+   ========================================================================== */
+
+@media screen {
+
+  /* ------------------------------------------------------------ essentials */
+
+  /*
+   * One focus ring, everywhere: a 3px brand ring held 2px off the control, which
+   * is the design's own treatment and is visible on cream, white and the status
+   * tints alike. Component rings declared later in a screen stylesheet keep
+   * their own offsets; this only replaces the generic 2px brass ring base.css
+   * used to draw.
+   */
+  :focus-visible {
+    outline: 3px solid var(--b600);
+    outline-offset: 2px;
+  }
+
+  /* A press is a press on every control, not only on .plate. */
+  button {
+    transition-duration: 160ms;
+  }
+
+  /*
+   * Figures that are read as figures line up: ticket numbers, prices, totals,
+   * clocks, tallies and the password the manager reads out once. Tabular
+   * numerals here are the design's "Br 1480" treatment, not a new face.
+   */
+  .card__ref,
+  .card__age,
+  .card__since,
+  .tally,
+  .stepper,
+  .price,
+  .total strong,
+  .paper__amount,
+  .paper__total,
+  .paper__meta dd,
+  .composer__total strong,
+  .composer__dishprice,
+  .composer__lineprice,
+  .hist__table td,
+  .shead__clock,
+  .temp__value {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ----------------------------------------------------------- type scale */
+
+  /*
+   * The four sizes the design actually uses, applied to the headings that were
+   * each inventing their own step: 28 for a section, 20 for a panel or sheet
+   * title, 16 for a card title, 14 for a label. Body copy stays at the base
+   * 16px. No size below 12px is introduced.
+   */
+  .section__name,
+  .hist__h1 {
+    font-size: var(--t-xl);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+
+  .panel__title,
+  .sheet__head h2,
+  .composer__title,
+  .dialog h2,
+  .st .b {
+    font-size: var(--t-lg);
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+  }
+
+  .lane__name,
+  .staffrow__name,
+  .profile__name {
+    font-size: var(--t-md);
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+
+  .login__label,
+  .profile__field,
+  .composer__label,
+  .hist__label,
+  .tools__count,
+  .field__label {
+    font-size: var(--t-sm);
+    font-weight: 600;
+    color: var(--ink2);
+  }
+
+  /* Small caps caption, the design's section label. */
+  .profile__grouplabel,
+  .cap {
+    font-size: var(--t-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--mut);
+  }
+
+  /* --------------------------------------------------------------- buttons */
+
+  /*
+   * One button, three roles.
+   *
+   * Primary is the brand fill: 48px high, 8px corner, white 16px/700, a darker
+   * brand on hover and a 2% press. Secondary is the same box drawn rather than
+   * filled: white ground, brand text, 1.5px brand edge. Danger is the same
+   * outline in the error colour, because the design keeps a destructive action
+   * outlined and never paints it as the brand's main action.
+   */
+  .plate,
+  .login__card .plate,
+  .ordersbar__new,
+  .composer__send,
+  .card__advance,
+  .hist__filteractions .plate,
+  .receipt__actions .plate,
+  .temp__foot .plate,
+  .signout__foot .plate,
+  .done__again {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    min-height: 48px;
+    padding: 0 var(--s4);
+    border: 1.5px solid var(--b600);
+    border-radius: var(--rs);
+    background: var(--b600);
+    color: var(--sf);
+    font-family: var(--font-body);
+    font-size: var(--t-md);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-decoration: none;
+    transition: background 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+  }
+
+  .plate:hover,
+  .login__card .plate:hover,
+  .ordersbar__new:hover,
+  .composer__send:hover,
+  .card__advance:hover,
+  .hist__filteractions .plate:hover,
+  .receipt__actions .plate:hover,
+  .temp__foot .plate:hover,
+  .done__again:hover {
+    background: var(--b700);
+    border-color: var(--b700);
+    color: var(--sf);
+  }
+
+  .plate:active,
+  .login__card .plate:active,
+  .ordersbar__new:active,
+  .composer__send:active,
+  .card__advance:active,
+  .done__again:active {
+    transform: scale(0.98);
+  }
+
+  .plate--block,
+  .login__card .plate {
+    display: flex;
+    width: 100%;
+  }
+
+  /* Secondary: drawn, not filled. */
+  .plate--quiet,
+  .signout__foot .plate--quiet,
+  .card__receipt,
+  .receipt__size {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 var(--s4);
+    border: 1.5px solid var(--b600);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--b700);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 700;
+    text-decoration: none;
+    transition: background 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+  }
+
+  .plate--quiet:hover,
+  .card__receipt:hover,
+  .receipt__size:hover {
+    background: var(--b50);
+    border-color: var(--b700);
+    color: var(--b800);
+  }
+
+  .card__receipt[aria-current],
+  .receipt__size[aria-pressed='true'] {
+    background: var(--b600);
+    border-color: var(--b600);
+    color: var(--sf);
+  }
+
+  /* Danger: an outlined alert, never a filled brand button. */
+  #signoutGo,
+  .signout__foot .plate--brass {
+    background: var(--sf);
+    border-color: var(--err);
+    color: var(--err);
+  }
+
+  #signoutGo:hover,
+  .signout__foot .plate--brass:hover {
+    background: var(--nbg);
+    border-color: var(--err);
+    color: var(--err);
+  }
+
+  /* Disabled is a field that cannot be pressed, not a faded brand fill. */
+  .plate[disabled],
+  .plate[aria-disabled='true'],
+  .composer__send[disabled],
+  .ordersbar__new[disabled] {
+    background: var(--dbg);
+    border-color: var(--dbg);
+    color: var(--mut);
+    opacity: 1;
+    pointer-events: none;
+  }
+
+  /* A link that is a button keeps the button's box and loses the underline. */
+  a.plate,
+  a.card__receipt,
+  a.navlink {
+    text-decoration: none;
+  }
+
+  /* ---------------------------------------------------------------- inputs */
+
+  /*
+   * One field, everywhere: white ground, 1.5px --edge border (the readable 3:1
+   * control edge), 8px corner, 48px high, 16px text, and a 3px brand ring on
+   * focus. The old login underline, the beige profile blocks and the 3px
+   * composer boxes all become this one control.
+   */
+  .login__field input,
+  .profile__input,
+  .composer__field input,
+  .composer__field select,
+  .composer__field textarea,
+  .tools__search input,
+  .panel__find input,
+  .stock__find input,
+  .hist__field input,
+  #composerTablePick {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 var(--s3);
+    border: 1.5px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: var(--t-md);
+    line-height: 1.3;
+    transition: border-color 160ms ease, background 160ms ease;
+  }
+
+  .composer__field textarea,
+  .field textarea {
+    min-height: 72px;
+    padding: var(--s2) var(--s3);
+    resize: vertical;
+  }
+
+  .login__field input::placeholder,
+  .composer__field input::placeholder,
+  .tools__search input::placeholder,
+  .panel__find input::placeholder,
+  .hist__field input::placeholder {
+    color: var(--mut);
+  }
+
+  .login__field input:focus,
+  .profile__input:focus,
+  .profile__input:focus-visible,
+  .composer__field input:focus,
+  .composer__field select:focus,
+  .composer__field textarea:focus,
+  .composer__field input:focus-visible,
+  .composer__field select:focus-visible,
+  .composer__field textarea:focus-visible,
+  .tools__search input:focus,
+  .panel__find input:focus,
+  .stock__find input:focus,
+  .stock__find input:focus-visible,
+  .hist__field input:focus,
+  .hist__field input:focus-visible {
+    outline: 3px solid var(--b600);
+    outline-offset: 2px;
+    border-color: var(--b600);
+    background: var(--sf);
+  }
+
+  /* The revealed password field keeps its room for the eye button. */
+  .login__control--reveal input { padding-right: 48px; }
+
+  /* A label sits 6px over its field, as in the design. */
+  .login__label,
+  .composer__label,
+  .hist__label {
+    display: block;
+    margin-bottom: var(--s1);
+  }
+
+  .login__field { margin-top: var(--s4); }
+  .login__field input { padding-top: 0; padding-bottom: 0; }
+
+  /* ----------------------------------------------------------- segmented */
+
+  /*
+   * Table / Takeaway and 80 mm / A4 are one control with two or three states,
+   * not two or three buttons: an active segment is filled, an inactive one is
+   * drawn. 48px, the same target as a primary button.
+   */
+  .composer__type {
+    min-height: 48px;
+    padding: 0 var(--s2);
+    border: 1.5px solid var(--b600);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--b700);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 700;
+    text-align: center;
+    transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+  }
+
+  .composer__type[aria-pressed='true'] {
+    background: var(--b600);
+    border-color: var(--b600);
+    color: var(--sf);
+  }
+
+  .composer__type:active { transform: scale(0.98); }
+
+  /* ---------------------------------------------------------------- cards */
+
+  /*
+   * The card. White ground, one hairline, 12px corner and the design's one soft
+   * shadow. The ticket keeps its status edge on the left (the colour cue) and
+   * gains the design's status shape in front of the number (the non-colour
+   * cue), so a card is never read by colour alone.
+   */
+  .card {
+    padding: var(--s3) var(--s3) var(--s3) var(--s4);
+    background: var(--sf);
+    border: 1px solid var(--ln);
+    border-left: 6px solid var(--tone, var(--b600));
+    border-radius: var(--r);
+    box-shadow: var(--sh);
+  }
+
+  .card--new { border-left-color: var(--nfg); }
+  .card--preparing { border-left-color: var(--pfg); }
+  .card--ready { border-left-color: var(--rfg); }
+  .card--delivered { border-left-color: var(--dfg); }
+
+  .card__ref::before {
+    content: '';
+    display: inline-block;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    margin-right: var(--s2);
+    border: 2px solid currentColor;
+    vertical-align: 7px;
+  }
+
+  .card--new .card__ref::before { border-style: dashed; border-radius: 50%; }
+  .card--preparing .card__ref::before { border-radius: 12px 12px 0 0; }
+  .card--ready .card__ref::before {
+    background: currentColor;
+    border-color: currentColor;
+    transform: rotate(45deg) scale(0.8);
+  }
+  .card--delivered .card__ref::before { background: currentColor; }
+
+  .card__ref {
+    font-size: 2.25rem;
+    line-height: 1.05;
+    letter-spacing: 0;
+  }
+
+  .card__items { font-size: var(--t-md); }
+
+  /* The list of dishes is a quiet run of rows, not a table of its own. */
+  .card__items li {
+    display: flex;
+    gap: var(--s2);
+    align-items: baseline;
+    padding: 3px 0;
+    border-bottom: 1px solid var(--ln);
+  }
+  .card__items li:last-child { border-bottom: 0; }
+
+  .card__items .q {
+    min-width: 1.5em;
+    font-weight: 700;
+    color: var(--b700);
+  }
+
+  .card__note {
+    margin-top: var(--s2);
+    padding: var(--s2) var(--s3);
+    border-left: 3px solid var(--b600);
+    border-radius: 0 var(--rs) var(--rs) 0;
+    background: var(--b50);
+    color: var(--ink2);
+    font-size: var(--t-sm);
+  }
+
+  .card__foot {
+    margin-top: var(--s3);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    align-items: stretch;
+  }
+
+  .card__advance { flex: 1 1 auto; }
+  .card__receipt { flex: 0 0 auto; }
+
+  .card__back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--ink2);
+  }
+  .card__back:hover { border-color: var(--b600); color: var(--b700); background: var(--b50); }
+
+  /* -------------------------------------------------------------- pills */
+
+  /*
+   * A chip is a pill: 28px high, fully rounded, 13px/700. The status pills keep
+   * their icon-free shape language (dashed, dome, diamond, square) through the
+   * lane and card rules; the chips here are navigation and counts.
+   */
+  .placebar button,
+  .badge,
+  .tag,
+  .tally,
+  .menu__sold,
+  .hist__status {
+    border-radius: 999px;
+  }
+
+  .placebar button {
+    min-height: 44px;
+    padding: 0 var(--s3);
+    border: 1px solid var(--ln);
+    background: var(--sf);
+    color: var(--ink2);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+  }
+
+  .placebar button:hover {
+    border-color: var(--edge);
+    color: var(--ink);
+    background: var(--bg);
+  }
+
+  .placebar button[aria-pressed='true'] {
+    background: var(--b600);
+    border-color: var(--b600);
+    color: var(--sf);
+  }
+
+  .placebar .tally,
+  .tabs .tally {
+    min-width: 20px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--dbg);
+    color: var(--ink2);
+    font-size: var(--t-xs);
+    font-weight: 700;
+  }
+
+  .placebar button[aria-pressed='true'] .tally,
+  .tabs button[aria-current='true'] .tally {
+    background: var(--b600);
+    color: var(--sf);
+  }
+
+  .placebar .tally[data-hot='true'],
+  .tabs .tally[data-hot='true'] {
+    background: var(--err);
+    color: var(--sf);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 var(--s2);
+    background: var(--dbg);
+    color: var(--dfg);
+    font-size: var(--t-xs);
+    font-weight: 700;
+  }
+
+  .badge--locked {
+    background: var(--sf);
+    border: 1.5px solid var(--err);
+    color: var(--err);
+  }
+
+  .badge--temp {
+    background: var(--pbg);
+    color: var(--pfg);
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 0 var(--s2);
+    background: var(--nbg);
+    color: var(--nfg);
+    font-size: var(--t-xs);
+    font-weight: 700;
+  }
+
+  .lane__tally {
+    min-width: 28px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--dbg);
+    color: var(--dfg);
+    font-size: var(--t-xs);
+    text-align: center;
+  }
+
+  /* --------------------------------------------------------------- tabs */
+
+  /*
+   * The status tabs, four equal columns at phone width, 56px high, label over
+   * count, and a 3px brand underline on the open lane. This replaces the 2×2
+   * box the phone used to draw: the design puts all four states on one line,
+   * and at 380px four 95px columns hold "Preparing" and "Completed" without a
+   * sideways scroll. Wrapping is allowed so a longer translation wraps inside
+   * its own column instead of widening the bar.
+   */
+  @media (max-width: 899px) {
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      overflow: visible;
+      padding: 0;
+      background: var(--sf);
+      border-bottom: 1px solid var(--ln);
+    }
+
+    .tabs button {
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      min-height: 56px;
+      padding: 6px 2px;
+      font-size: var(--t-xs);
+      line-height: 1.2;
+      letter-spacing: 0;
+      white-space: normal;
+      text-align: center;
+      border-bottom: 3px solid transparent;
+    }
+
+    .tabs button[aria-current='true'] {
+      color: var(--b700);
+      border-bottom-color: var(--b600);
+    }
+  }
+
+  /* The section bar (Orders / Menu / History / Codes). */
+  .apptabs {
+    background: var(--sf);
+    border-bottom: 1px solid var(--ln);
+  }
+
+  .apptab {
+    min-height: 48px;
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    color: var(--ink2);
+    border-bottom: 3px solid transparent;
+  }
+
+  .apptab:hover {
+    color: var(--b700);
+    background: var(--b50);
+    border-bottom-color: transparent;
+  }
+
+  .apptab[aria-current='true'] {
+    color: var(--b700);
+    border-bottom-color: var(--b600);
+  }
+
+  /* --------------------------------------------------------------- lanes */
+
+  /*
+   * On a wide screen the lane is the design's grey column: --dbg ground, 12px
+   * corner, 10px inset. On a phone only one lane is shown and the column would
+   * just be a grey page, so the ground is removed there and the cards sit on
+   * the page.
+   */
+  @media (min-width: 900px) {
+    .lane {
+      padding: 10px;
+      background: var(--dbg);
+      border-radius: var(--r);
+    }
+  }
+
+  .lane__head {
+    align-items: center;
+    padding-bottom: var(--s2);
+    margin-bottom: 10px;
+    border-bottom: 0;
+  }
+
+  .lane__empty { color: var(--mut); }
+
+  /* -------------------------------------------------------------- header */
+
+  /*
+   * The staff header, on the same ground as the design's: white, one hairline,
+   * ink text, the brand used for the clock and the current page only. It was a
+   * full-bleed brand band, which turned every control on it into white text on
+   * red and left the language switch looking like a second button bar.
+   */
+  .shead {
+    background: var(--sf);
+    color: var(--ink);
+    border-bottom: 1px solid var(--ln);
+    box-shadow: none;
+  }
+
+  .shead__mark .logo { height: 36px; }
+
+  .shead__venue {
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: var(--t-md);
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+
+  .shead__title {
+    font-size: var(--t-xs);
+    color: var(--mut);
+  }
+
+  .shead__clock {
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 700;
+    color: var(--b700);
+  }
+
+  .shead__who { font-size: var(--t-xs); color: var(--mut); }
+
+  .navlink {
+    color: var(--ink2);
+    border-bottom: 2px solid transparent;
+    border-radius: var(--rs);
+    font-family: var(--font-body);
+    font-weight: 600;
+    transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
+  }
+
+  .navlink:hover {
+    color: var(--b700);
+    background: var(--b50);
+    border-bottom-color: transparent;
+  }
+
+  .navlink[aria-current='page'] {
+    color: var(--b700);
+    border-bottom-color: var(--b600);
+  }
+
+  .navlink[aria-current='page']:hover {
+    border-bottom-color: var(--b600);
+  }
+
+  .navlink:focus-visible {
+    outline: 3px solid var(--b600);
+    outline-offset: 2px;
+    border-radius: var(--rs);
+  }
+
+  /* The language switch: a quiet drawn control, not a filled bar. */
+  .langbar,
+  .langbar--dark {
+    background: var(--sf);
+    border: 1px solid var(--ln);
+    border-radius: var(--rs);
+  }
+
+  .langbar button,
+  .langbar--dark button {
+    color: var(--ink2);
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    font-weight: 600;
+  }
+
+  .langbar button:hover,
+  .langbar--dark button:hover {
+    color: var(--ink);
+    background: var(--bg);
+  }
+
+  .langbar button[aria-pressed='true'],
+  .langbar--dark button[aria-pressed='true'],
+  .langbar button[aria-pressed='true']:hover,
+  .langbar--dark button[aria-pressed='true']:hover {
+    background: var(--b50);
+    color: var(--b700);
+    font-weight: 700;
+  }
+
+  .langbar:focus-within { outline: 3px solid var(--b600); outline-offset: 2px; }
+  .langbar button:focus-visible { outline: 3px solid var(--b600); outline-offset: -2px; }
+
+  /* A thumb is a thumb at 380px: the language segments grow to the same 44px
+     target as every other control on a phone. */
+  @media (max-width: 719px) {
+    .langbar button,
+    .langbar--dark button { min-height: 44px; }
+  }
+
+  /* ---------------------------------------------------------------- login */
+
+  /*
+   * The sign-in is the design's white card on the page ground: a 72px mark, the
+   * venue name at 20px in ink, two drawn fields and one full-width brand
+   * button. It was a full red screen with underlined fields and white text.
+   */
+  .login {
+    background: var(--bg);
+    padding: var(--s6) var(--gutter);
+  }
+
+  .login__card {
+    max-width: 380px;
+    padding: var(--s6) var(--s5);
+    background: var(--sf);
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    box-shadow: var(--sh);
+  }
+
+  .login__mark { margin-bottom: var(--s3); }
+  .login__mark .logo { height: 72px; width: auto; }
+
+  .login__name {
+    font-family: var(--font-body);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--ink);
+  }
+
+  .login__sub {
+    margin-top: var(--s1);
+    font-size: var(--t-sm);
+    color: var(--mut);
+  }
+
+  .login__label {
+    color: var(--ink2);
+  }
+
+  .login__field input {
+    min-height: 48px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--ink);
+    font-size: var(--t-md);
+  }
+
+  .login__control--reveal input { padding-right: 48px; }
+
+  .login__field input:focus {
+    outline: 3px solid var(--b600);
+    outline-offset: 2px;
+    border-color: var(--b600);
+  }
+
+  .login__reveal { color: var(--mut); }
+  .login__reveal:hover { color: var(--b700); }
+  .login__reveal:active { color: var(--b800); }
+
+  .login__error {
+    margin-top: var(--s3);
+    padding: var(--s2) var(--s3);
+    border: 1.5px solid var(--err);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--err);
+    font-size: var(--t-sm);
+    font-weight: 600;
+  }
+
+  .login__card .plate { margin-top: var(--s5); }
+
+  /* --------------------------------------------------------------- sheets */
+
+  /*
+   * A sheet is a surface, so it gets the same white ground, hairline, 12px
+   * corner and shadow as a card. On a phone it is bottom-anchored and
+   * full-width, which is how the design draws the composer and the profile.
+   */
+  .sheet__inner,
+  .composer__panel {
+    background: var(--sf);
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    box-shadow: var(--sh);
+  }
+
+  .sheet__head {
+    padding: var(--s3) var(--s4);
+    background: var(--sf);
+    border-bottom: 1px solid var(--ln);
+  }
+
+  /* The profile sheet has no title when the password change is forced (the
+     screen's own heading sits behind it), so its head shrinks to the back
+     control rather than leaving an empty 69px band. */
+  .sheet__head:has(> h2:empty) {
+    padding: var(--s2) var(--s4);
+    justify-content: flex-start;
+  }
+
+  .sheet__back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--ln);
+    border-radius: var(--rs);
+    color: var(--ink2);
+  }
+
+  .sheet__back:hover {
+    color: var(--b700);
+    border-color: var(--b600);
+    background: var(--b50);
+  }
+
+  .profile__body {
+    padding: var(--s4);
+    gap: var(--s5);
+  }
+
+  .profile__name { color: var(--ink); }
+  .profile__role { color: var(--mut); }
+  .profile__group { gap: var(--s3); }
+  .profile__group--stack { gap: var(--s1); }
+
+  .profile__field {
+    gap: var(--s1);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    color: var(--ink2);
+  }
+
+  .profile__input {
+    min-height: 48px;
+    padding: 0 var(--s3);
+    border: 1.5px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--ink);
+    font-size: var(--t-md);
+  }
+
+  .profile__form { gap: var(--s3); }
+
+  .profile__msg {
+    border-radius: var(--rs);
+    font-size: var(--t-sm);
+  }
+
+  .profile__msg[data-tone='ok'] { border-color: var(--rfg); color: var(--rfg); background: var(--rbg); }
+  .profile__msg[data-tone='bad'] { border-color: var(--err); color: var(--err); background: var(--sf); }
+
+  /* On a phone, a sheet fills the width and grows from the bottom. */
+  @media (max-width: 719px) {
+    .sheet { align-items: flex-end; }
+    .sheet__inner {
+      width: 100%;
+      max-height: 92svh;
+      border-radius: var(--r) var(--r) 0 0;
+      border-bottom: 0;
+    }
+
+    /*
+     * The first-password screen and the owner's summary put their heading and
+     * their explanation in the panel above the sheet. The sheet starts under
+     * that sentence rather than across the middle of it, and takes the height
+     * that is left; its own body scrolls.
+     */
+    body:has(#panel-summary:not([hidden])) .sheet {
+      align-items: flex-start;
+      padding-top: 214px;
+    }
+
+    body:has(#panel-summary:not([hidden])) .sheet__inner {
+      max-height: calc(100svh - 214px);
+    }
+  }
+
+  /* -------------------------------------------------------------- dialogs */
+
+  dialog {
+    padding: var(--s5);
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    background: var(--sf);
+    color: var(--ink);
+    box-shadow: var(--sh);
+  }
+
+  dialog::backdrop {
+    background: color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+
+  .signout__title,
+  .temp__title {
+    font-size: var(--t-lg);
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .signout__text,
+  .temp__note,
+  .temp__for {
+    margin-top: var(--s2);
+    font-size: var(--t-sm);
+    color: var(--ink2);
+  }
+
+  .temp__for { color: var(--mut); }
+
+  .temp__value {
+    margin: var(--s3) 0;
+    padding: var(--s3) var(--s4);
+    border: 1.5px dashed var(--b600);
+    border-radius: var(--rs);
+    background: var(--b50);
+    color: var(--b800);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .signout__foot,
+  .temp__foot {
+    display: flex;
+    gap: var(--s2);
+    margin-top: var(--s5);
+  }
+
+  .signout__foot .plate,
+  .temp__foot .plate { flex: 1 1 0; }
+
+  /* ------------------------------------------------------------- staff list */
+
+  .stafflist { gap: var(--s2); }
+
+  .staffrow {
+    min-height: 56px;
+    padding: var(--s3);
+    border: 1px solid var(--ln);
+    border-radius: var(--rs);
+    background: var(--sf);
+  }
+
+  .staffrow__name { color: var(--ink); }
+  .staffrow__meta { color: var(--mut); font-size: var(--t-xs); }
+  .staffrow__badges { gap: var(--s1); }
+  .staffrow__actions { gap: var(--s2); }
+  .staffrow__actions .plate { min-height: 44px; padding: 0 var(--s3); font-size: var(--t-sm); }
+  .stafflist__empty { color: var(--mut); font-size: var(--t-sm); }
+
+  /* ------------------------------------------------------------ composer */
+
+  .ordersbar__new {
+    min-height: 48px;
+    padding: 0 var(--s4);
+    border-radius: var(--rs);
+    font-size: var(--t-md);
+  }
+
+  .composer__body { padding: var(--s4); gap: var(--s4); }
+  .composer__head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--ln); }
+  .composer__close {
+    min-width: 44px;
+    min-height: 44px;
+    border: 1px solid var(--ln);
+    border-radius: var(--rs);
+    color: var(--ink2);
+  }
+  .composer__close:hover { border-color: var(--b600); color: var(--b700); background: var(--b50); }
+
+  .composer__menu { display: grid; gap: 0; }
+  .composer__dish {
+    min-height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    border-bottom: 1px solid var(--ln);
+    padding: var(--s1) 0;
+  }
+
+  .composer__dishname { font-weight: 600; color: var(--ink); }
+  .composer__dishprice { color: var(--b700); font-weight: 700; }
+
+  .composer__cart { gap: 0; }
+  .composer__line {
+    min-height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    border-bottom: 1px solid var(--ln);
+  }
+
+  .composer__linename { font-weight: 600; color: var(--ink); }
+  .composer__lineprice { color: var(--b700); font-weight: 700; }
+
+  .composer__foot {
+    padding: var(--s3) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom, 0));
+    background: var(--sf);
+    border-top: 1px solid var(--ln);
+    gap: var(--s3);
+  }
+
+  .composer__total { font-size: var(--t-sm); color: var(--mut); }
+  .composer__total strong {
+    display: block;
+    font-size: var(--t-xl);
+    line-height: 1.1;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  .composer__heading {
+    font-size: var(--t-sm);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--mut);
+  }
+
+  .composer__cartempty,
+  .composer__none { color: var(--mut); font-size: var(--t-sm); }
+
+  .composer__error {
+    padding: var(--s2) var(--s3);
+    border: 1.5px solid var(--err);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--err);
+    font-size: var(--t-sm);
+  }
+
+  /* ------------------------------------------------------------- switches */
+
+  /*
+   * The switch keeps its 44px target and gains the design's track and knob
+   * geometry: an --dbg track, a white knob, brand when on. It is a control, so
+   * it is drawn rather than painted with text.
+   */
+  .sw__track {
+    border: 1px solid var(--edge);
+    background: var(--dbg);
+    border-radius: 999px;
+  }
+
+  .sw__knob {
+    background: var(--sf);
+    border-radius: 50%;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 25%, transparent);
+  }
+
+  .sw[aria-pressed='true'] .sw__track { background: var(--b600); border-color: var(--b600); }
+  .sw[aria-pressed='true'] .sw__knob { background: var(--sf); }
+  .sw__label { color: var(--ink2); font-weight: 600; }
+
+  /* --------------------------------------------------------------- panels */
+
+  .panel__title { color: var(--ink); }
+  .panel__note { color: var(--ink2); }
+  .panel__count { color: var(--mut); font-size: var(--t-sm); }
+
+  .panel__find input,
+  .stock__find input { background: var(--sf); }
+
+  .menu__row {
+    min-height: 56px;
+    border-bottom: 1px solid var(--ln);
+  }
+
+  .menu__rowname { color: var(--ink); }
+  .menu__rowalt { color: var(--mut); }
+  .menu__sold { background: var(--dbg); color: var(--dfg); border: 0; }
+
+  /* ---------------------------------------------------------------- toast */
+
+  .toast {
+    border-radius: var(--rs);
+    font-size: var(--t-sm);
+    box-shadow: var(--sh);
+  }
+
+  .toast[data-tone='bad'] {
+    background: var(--sf);
+    color: var(--err);
+    border: 1.5px solid var(--err);
+  }
+
+  /* --------------------------------------------------------- guest menu */
+
+  /*
+   * The guest header is the design's one compact white row: a 40px mark, the
+   * name at 20px, and the table as a quiet drawn pill rather than a brass
+   * filled one. The brand is a logo and a rule here, not a flood.
+   */
+  .welcome {
+    gap: var(--s2);
+    padding: var(--s2) var(--gutter);
+    background: var(--sf);
+    border-bottom: 1px solid var(--ln);
+  }
+
+  .welcome__id { gap: var(--s2); }
+  .welcome__mark .logo { height: 40px; }
+
+  .welcome__name {
+    font-family: var(--font-body);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .welcome__where {
+    gap: 6px;
+    padding: 5px var(--s3);
+    border: 1px solid var(--ln);
+    background: var(--bg);
+    border-radius: 999px;
+  }
+
+  .welcome__wherelabel {
+    font-size: var(--t-xs);
+    letter-spacing: 0.04em;
+    color: var(--mut);
+  }
+
+  .welcome__wherename {
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 700;
+    color: var(--b700);
+  }
+
+  /*
+   * The ordering-off note becomes the design's bottom bar: white, one hairline
+   * on top, muted 14px, fixed to the foot of the screen. It leaves the flow, so
+   * the menu starts under the search field; the app reserves the bar's height
+   * at the end of the page so the footer can still be scrolled clear.
+   */
+  .menunote {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 36;
+    max-width: none;
+    margin: 0;
+    padding: var(--s3) var(--gutter) calc(var(--s3) + env(safe-area-inset-bottom, 0));
+    background: var(--sf);
+    border-top: 1px solid var(--ln);
+    border-bottom: 0;
+    color: var(--ink2);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    line-height: 1.4;
+    text-align: center;
+  }
+
+  body:has(.menunote:not([hidden])) #app {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0));
+  }
+
+  .tools {
+    background: var(--bg);
+    border-bottom: 1px solid var(--ln);
+    padding: var(--s2) var(--gutter);
+  }
+
+  .tools__search input {
+    min-height: 48px;
+    padding-left: 40px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--sf);
+  }
+
+  .tools__search input:focus {
+    outline: 3px solid var(--b600);
+    outline-offset: 2px;
+    border-color: var(--b600);
+  }
+
+  .tools__icon { color: var(--mut); }
+  .tools__count { color: var(--mut); }
+
+  /*
+   * Category tiles: 132px white cards with a 92px photograph and the name
+   * beneath. The active one is a brand outline, not a pink flood.
+   */
+  .tile {
+    width: 132px;
+    padding-bottom: var(--s2);
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    background: var(--sf);
+  }
+
+  .tile__img {
+    height: 92px;
+    border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;
+    background: var(--dbg);
+  }
+
+  .tile__en {
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .tile__am { font-size: var(--t-xs); color: var(--mut); }
+
+  .tile[data-active] {
+    border-color: var(--b600);
+    background: var(--b50);
+  }
+  .tile[data-active] .tile__en { color: var(--b700); }
+  .tile:active { background: var(--dbg); }
+
+  /* Section headings are the design's 28px step. */
+  .section__name {
+    color: var(--ink);
+    letter-spacing: -0.02em;
+  }
+
+  .section__alt { color: var(--mut); }
+
+  .section__tally {
+    min-width: 28px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--dbg);
+    color: var(--dfg);
+    font-size: var(--t-xs);
+    text-align: center;
+  }
+
+  /* The dish card: white, hairline, 12px corner. The frame keeps its 4:3
+     contract; only the ground and the corners are restyled. */
+  .dish,
+  .hero {
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    background: var(--sf);
+  }
+
+  .dish__frame,
+  .hero__frame {
+    border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;
+  }
+
+  .dish__open,
+  .hero__name {
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .dish__alt,
+  .hero__alt,
+  .dish__desc,
+  .hero__desc { color: var(--mut); }
+
+  .dish__price,
+  .hero__price {
+    font-family: var(--font-body);
+    font-size: var(--t-md);
+    font-weight: 700;
+    color: var(--b700);
+  }
+
+  /* The order bar, when a future slice turns ordering on: the design's white
+     sticky bar with a 28px total and a primary action. */
+  .orderbar__inner {
+    min-height: 56px;
+    border-radius: var(--rs);
+    background: var(--ink);
+    color: var(--sf);
+    font-family: var(--font-body);
+  }
+
+  /* The guest footer: a clean white block, one brand rule, centred lines. */
+  .menufoot {
+    margin: var(--s6) calc(-1 * var(--gutter)) 0;
+    padding: var(--s6) var(--gutter);
+    border-radius: 0;
+    background: var(--sf);
+    border-top: 1px solid var(--ln);
+    text-align: center;
+  }
+
+  .menufoot .rule--marked {
+    width: 48px;
+    height: 3px;
+    margin: 0 auto var(--s4);
+    background: var(--b600);
+  }
+
+  .menufoot__name {
+    font-family: var(--font-body);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    color: var(--b700);
+  }
+
+  .menufoot__line {
+    font-size: var(--t-sm);
+    color: var(--mut);
+    line-height: 1.5;
+  }
+
+  .menufoot__demo {
+    color: var(--mut);
+    font-size: var(--t-xs);
+    letter-spacing: 0.08em;
+  }
+
+  /* --------------------------------------------------------------- receipt */
+
+  /*
+   * The receipt on screen only.
+   *
+   * Everything here is inside `@media screen`, so the printed 80 mm and A4
+   * documents are untouched: same @page size, same widths, same wording, same
+   * monochrome paper. On screen the toolbar is a row of drawn controls and the
+   * paper is a card on the page ground.
+   */
+  .receipt__shell {
+    background: var(--bg);
+  }
+
+  .receipt__sizes {
+    border: 1.5px solid var(--b600);
+    border-radius: var(--rs);
+    overflow: hidden;
+    background: var(--sf);
+  }
+
+  .receipt__size {
+    min-height: 44px;
+    border: 0;
+    border-radius: 0;
+    font-size: var(--t-sm);
+    color: var(--b700);
+  }
+
+  .receipt__size[aria-pressed='true'] {
+    background: var(--b600);
+    color: var(--sf);
+  }
+
+  .receipt__actions .plate {
+    min-height: 44px;
+    padding: 0 var(--s3);
+    font-size: var(--t-sm);
+  }
+
+  .receipt__brandmark { height: 48px; }
+
+  .paper {
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    box-shadow: var(--sh);
+  }
+
+  .paper__head { padding-top: var(--s4); }
+  .paper__brand {
+    font-family: var(--font-body);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+
+  .paper__disclaimer { color: var(--mut); font-size: var(--t-sm); }
+
+  .paper__meta {
+    font-size: var(--t-sm);
+    color: var(--ink2);
+  }
+
+  .paper__metarow dt { color: var(--mut); }
+  .paper__metarow dd { color: var(--ink); font-weight: 600; }
+
+  .paper__items { font-size: var(--t-md); }
+
+  .paper__total strong {
+    font-size: var(--t-xl);
+    font-weight: 800;
+  }
+
+  .paper__taken { color: var(--ink2); font-size: var(--t-sm); }
+
+  /* The reprint banner keeps its black rule and its exact wording; it is the
+     one place the screen deliberately stays monochrome. */
+  .paper__reprint {
+    border: 2px solid var(--ink);
+    color: var(--ink);
+    letter-spacing: 0.1em;
+  }
+
+  /* --------------------------------------------------------------- history */
+
+  /* The standalone history page: white header, page ground, drawn filters. */
+  .hist__h1 { color: var(--ink); }
+  .hist__intro { color: var(--mut); font-size: var(--t-sm); }
+
+  .hist__filters { gap: var(--s3); }
+
+  .hist__label {
+    color: var(--ink2);
+    font-size: var(--t-sm);
+    font-weight: 600;
+  }
+
+  .hist__field input {
+    min-height: 48px;
+    border: 1.5px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--sf);
+  }
+
+  .hist__filteractions { gap: var(--s2); }
+
+  .hist__statusfilter .hist__label { color: var(--mut); }
+
+  .hist__statusfilter button {
+    min-height: 44px;
+    padding: 0 var(--s3);
+    border: 1px solid var(--ln);
+    border-radius: 999px;
+    background: var(--sf);
+    color: var(--ink2);
+    font-size: var(--t-sm);
+    font-weight: 600;
+  }
+
+  .hist__statusfilter button[aria-pressed='true'] {
+    background: var(--b600);
+    border-color: var(--b600);
+    color: var(--sf);
+  }
+
+  .hist__summary {
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    background: var(--sf);
+    box-shadow: var(--sh);
+    color: var(--ink2);
+  }
+
+  .hist__table th {
+    color: var(--mut);
+    font-size: var(--t-xs);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .hist__table td { color: var(--ink2); }
+  .hist__row td { border-top: 1px solid var(--ln); }
+  .hist__row:hover td { background: var(--bg); }
+
+  .hist__receipt {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--s3);
+    border: 1.5px solid var(--b600);
+    border-radius: var(--rs);
+    color: var(--b700);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .hist__receipt:hover { background: var(--b50); border-color: var(--b700); }
+
+  .hist__status {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 var(--s2);
+    border: 0;
+    background: var(--dbg);
+    color: var(--dfg);
+    font-size: var(--t-xs);
+    font-weight: 700;
+  }
+
+  .hist__status--new { background: var(--nbg); color: var(--nfg); border: 1.5px dashed var(--nfg); }
+  .hist__status--preparing { background: var(--pbg); color: var(--pfg); }
+  .hist__status--ready { background: var(--rbg); color: var(--rfg); }
+  .hist__status--delivered { background: var(--dbg); color: var(--dfg); }
+
+  /* On a phone the table reflows to cards: white, hairline, 12px corner. */
+  @media (max-width: 719px) {
+    .hist__row {
+      background: var(--sf);
+      border: 1px solid var(--ln);
+      border-radius: var(--r);
+      box-shadow: var(--sh);
+    }
+
+    .hist__table td { color: var(--ink2); }
+    .hist__table td::before { color: var(--mut); }
+    .hist__table td:nth-child(2),
+    .hist__table td:nth-child(4),
+    .hist__table td:nth-child(5) { color: var(--ink); }
+  }
+
+  /* -------------------------------------------------------------- summary */
+
+  .served__title { font-size: var(--t-md); color: var(--ink); }
+  .served__list li { color: var(--ink2); font-size: var(--t-sm); }
+
+  /* --------------------------------------------------------------- misc */
+
+  .panel__switch .sw { min-height: 44px; }
+  .offlinebar,
+  .soundbanner { border-radius: var(--rs); }
+  .offlinebar__note,
+  .soundbanner > p { font-size: var(--t-sm); }
+
+  .codes__card {
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    background: var(--sf);
+    box-shadow: var(--sh);
+  }
+}
+
+/* Motion is a 160ms answer to a press, and it is off when the device asks. */
+@media screen and (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
