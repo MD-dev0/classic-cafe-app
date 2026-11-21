@@ -712,6 +712,12 @@ function renderTabs(orders) {
   }
 }
 
+/* With no rooms configured the place filter says "Table", never "Table or room". */
+function placeFilterKey() {
+  const hasRooms = (state.config?.locations?.rooms ?? []).length > 0;
+  return hasRooms ? 'staff.historyFilterPlace' : 'guest.tableLabel';
+}
+
 function renderPlaces(all) {
   const { i18n, config } = state;
   const bar = $('placebar');
@@ -1183,7 +1189,7 @@ function renderHistoryPanel() {
   $('historyTitle').textContent = i18n.t('staff.historyTitle');
   $('hDateLabel').textContent = i18n.t('staff.historyFilterDate');
   $('hRefLabel').textContent = i18n.t('staff.historyFilterRef');
-  $('hPlaceLabel').textContent = i18n.t('staff.historyFilterPlace');
+  $('hPlaceLabel').textContent = i18n.t(placeFilterKey());
   $('hClearBtn').textContent = i18n.t('staff.historyClear');
   $('hFindBtn').textContent = i18n.t('staff.historySearch');
   $('hEmpty').textContent = i18n.t('staff.historyEmpty');
@@ -1195,7 +1201,7 @@ function renderHistoryPanel() {
   head('hhDelivered', 'staff.deliveredAt');
   head('hhTook', 'staff.fulfilment');
   head('hhWait', 'staff.waiting');
-  head('hhPlace', 'staff.historyFilterPlace');
+  head('hhPlace', placeFilterKey());
   head('hhItems', 'guest.items');
   head('hhStatus', 'staff.delivered');
 

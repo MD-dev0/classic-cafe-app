@@ -155,10 +155,13 @@ function paintChrome() {
   $('pageTitle').textContent = i18n.t('staff.historyTitle');
   $('pageIntro').textContent = i18n.t('staff.historyIntro');
 
+  // With no rooms configured the place filter says "Table", never "Table or room".
+  const placeKey = (config.locations?.rooms ?? []).length > 0 ? 'staff.historyFilterPlace' : 'guest.tableLabel';
+
   // Filter labels and column headings, all from copy.
   $('fDateLabel').textContent = i18n.t('staff.historyFilterDate');
   $('fRefLabel').textContent = i18n.t('staff.historyFilterRef');
-  $('fPlaceLabel').textContent = i18n.t('staff.historyFilterPlace');
+  $('fPlaceLabel').textContent = i18n.t(placeKey);
   $('clearBtn').textContent = i18n.t('staff.historyClear');
   $('empty').textContent = i18n.t('staff.historyEmpty');
 
@@ -175,7 +178,7 @@ function paintChrome() {
   head('hDelivered', 'staff.deliveredAt');
   head('hTook', 'staff.fulfilment');
   head('hWait', 'staff.waiting');
-  head('hPlace', 'staff.historyFilterPlace');
+  head('hPlace', placeKey);
   head('hItems', 'guest.items');
   head('hStatus', 'staff.delivered');
 

@@ -29,17 +29,17 @@
     "_heroPhotoNote": "Private shoot brief for the old landing hero. Never shown to a guest. Kept in case a future version wants a hero again - the Stage 2B page is a plain menu with no hero.",
     "heroPhotoSrc": null,
     "address": {
-      "en": "Station Road, Dire Dawa",
-      "am": "የተራ መንገድ፣ ድሬዳዋ",
-      "af": "Karaa Dargaa, Dire Dawaa",
-      "so": "Waddada tareenka, Dire Dawa"
+      "en": "ADDRESS: [fill in]",
+      "am": "ADDRESS: [fill in]",
+      "af": "ADDRESS: [fill in]",
+      "so": "ADDRESS: [fill in]"
     },
-    "phone": "+251 000 000 000",
+    "phone": "PHONE: [fill in]",
     "hours": {
-      "en": "Kitchen 6:00 to 23:00. Coffee and tea all day.",
-      "am": "ኩሽን 6:00 እስከ 23:00. ቡናና ቻይ ሌልቅቱም በላላ.",
-      "af": "Waaqeffamaan 6:00 irraa 23:00. Bunaa fi shaay guutti.",
-      "so": "Kitchena 6:00 ilaa 23:00. Bunna iyo shaay mar kasta."
+      "en": "HOURS: [fill in]",
+      "am": "HOURS: [fill in]",
+      "af": "HOURS: [fill in]",
+      "so": "HOURS: [fill in]"
     },
     "logo": {
       "_note": "The café's own artwork: a square PNG. Never recolour, crop or stretch it.",
@@ -999,7 +999,7 @@
       "preparing": 10,
       "busyFactor": 1.6
     },
-    "ticketPrefix": "GH",
+    "ticketPrefix": "CC",
     "noteCharacterLimit": 180,
     "lowStockThreshold": 0
   },

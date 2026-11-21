@@ -36,3 +36,53 @@ img.logo {
     display: none !important;
   }
 }
+
+/* ------------------------------ board status ------------------------------ */
+
+/*
+ * A status is a shape as well as a colour and a word, so a lane is never read
+ * by colour alone. The shapes are CSS only: a dashed ring for New, a dome for
+ * Preparing, a diamond for Ready and a square for Completed.
+ */
+.lane__name::before,
+.tabs button[data-lane]::before {
+  content: '';
+  display: inline-block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 2px solid currentColor;
+  vertical-align: -1px;
+}
+
+.lane__name::before { margin-right: 7px; }
+
+.lane[data-lane='new'] .lane__name::before,
+.tabs button[data-lane='new']::before { border-style: dashed; border-radius: 50%; }
+
+.lane[data-lane='preparing'] .lane__name::before,
+.tabs button[data-lane='preparing']::before { border-radius: 11px 11px 0 0; }
+
+.lane[data-lane='ready'] .lane__name::before,
+.tabs button[data-lane='ready']::before { background: currentColor; transform: rotate(45deg) scale(0.8); }
+
+.lane[data-lane='delivered'] .lane__name::before,
+.tabs button[data-lane='delivered']::before { background: currentColor; }
+
+/* ------------------------------- ticket ----------------------------------- */
+
+/*
+ * The ticket is the number a waiter reads across a room. It grows on a phone to
+ * 36px, not the 44px in the design, so the table name still sits on the same
+ * line at 380px. A larger size is a single value to change here.
+ */
+@media (max-width: 519px) {
+  .card__ref { font-size: 2.25rem; line-height: 1.05; }
+}
+
+/* ------------------------------- composer --------------------------------- */
+
+/* Quantity steppers are 44px, the same target as the rest of the screen. */
+.composer__dishstep .step,
+.composer__steps .step { width: 44px; height: 44px; }

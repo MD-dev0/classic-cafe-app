@@ -642,13 +642,15 @@ const PHONE_PLACEHOLDERS = new Set(['+251 000 000 000']);
 
 function printablePhone(phone) {
   const value = String(phone ?? '').trim();
-  return !value || PHONE_PLACEHOLDERS.has(value) ? '' : value;
+  return !value || PHONE_PLACEHOLDERS.has(value) || /\[fill in\]/.test(value) ? '' : value;
 }
 
 function menuFootHtml() {
   const { i18n, config } = state;
-  const address = i18n.pick(config.brand.address);
-  const hours = i18n.pick(config.brand.hours);
+  /* A line still holding the [fill in] marker is blank: hidden, never printed. */
+  const unfilled = (text) => (/\[fill in\]/.test(text) ? '' : text);
+  const address = unfilled(i18n.pick(config.brand.address));
+  const hours = unfilled(i18n.pick(config.brand.hours));
   const phone = printablePhone(config.brand.phone);
   const demo = i18n.t('guest.demoNote');
   return `<footer class="menufoot">

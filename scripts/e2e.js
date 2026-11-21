@@ -201,6 +201,9 @@ console.log(`\nEnd-to-end against ${BASE}\n${'='.repeat(46)}`);
 const CONFIG = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
 const TABLES = CONFIG.locations?.tables ?? [];
 const ROOMS = CONFIG.locations?.rooms ?? [];
+const TICKET_PREFIX = String(CONFIG.service?.ticketPrefix ?? '').trim();
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const TICKET_REF = new RegExp(`^${escapeRe(TICKET_PREFIX)}-\\d{4}$`);
 const LOCATIONS = [
   ...TABLES.map((t) => ({ ...t, kind: 'table' })),
   ...ROOMS.map((r) => ({ ...r, kind: 'room' }))
@@ -602,7 +605,7 @@ let orderId = null;
   });
   check('a real staff order is accepted', ok.status === 201, `got ${ok.status} ${ok.text.slice(0, 80)}`);
   orderId = ok.json?.order?.id;
-  check('  ...and gets a readable reference', /^GH-\d{4}$/.test(orderId ?? ''), orderId);
+  check('  ...and gets a readable reference', TICKET_PREFIX !== '' && TICKET_REF.test(orderId ?? ''), orderId);
   check('  ...it knows the table', ok.json?.order?.table_or_room === 'T7');
   check('  ...it starts as new', ok.json?.order?.status === 'new');
   check('  ...it is stamped with the signed-in account',
@@ -648,7 +651,7 @@ group('4. Served pages are self-contained');
   // A plain string, not a language map: it is one word and there is nothing to
   // translate. Either shape would render, so accept the shape that is documented.
   check('  ...the demo note is in the copy', typeof c.copy?.guest?.demoNote === 'string');
-  check('  ...and the phone is an obvious placeholder', c.brand?.phone === '+251 000 000 000', c.brand?.phone);
+  check('  ...and the phone is an obvious placeholder', c.brand?.phone === 'PHONE: [fill in]', c.brand?.phone);
   check('  ...and no date is claimed anywhere in the brand',
     !/"19\d\d"/.test(JSON.stringify(c.brand)));
   /*
