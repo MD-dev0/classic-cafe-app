@@ -843,7 +843,8 @@ const routes = [
             name: current.name,
             role,
             mustChangePassword: !!current.must_change_password
-          }
+          },
+          allowedMoves: allowedMovesFor(role)
         },
         { 'set-cookie': sessionCookie(token) }
       );
@@ -1094,7 +1095,10 @@ const routes = [
   {
     method: 'GET',
     path: /^\/api\/session$/,
-    handle: (req, res, ctx) => json(res, 200, { staff: ctx.staff ?? null })
+    handle: (req, res, ctx) => json(res, 200, {
+      staff: ctx.staff ?? null,
+      allowedMoves: allowedMovesFor(ctx.staff?.role)
+    })
   },
 
   {
@@ -1143,6 +1147,22 @@ const MOVE_ROLES = {
   'ready>preparing': ['manager'],
   'delivered>ready': ['manager']
 };
+
+/*
+ * The moves a role may make, taken straight from MOVE_ROLES. The board reads
+ * this instead of keeping a second copy of the matrix, so the buttons it draws
+ * cannot drift from what the status route accepts. An unknown or signed-out
+ * role gets an empty list.
+ */
+function allowedMovesFor(role) {
+  if (!role) return [];
+  return Object.entries(MOVE_ROLES)
+    .filter(([, roles]) => roles.includes(role))
+    .map(([pair]) => {
+      const [from, to] = pair.split('>');
+      return { from, to };
+    });
+}
 
 /*
  * The staff-facing name for a forward move in an audit action. The stored value

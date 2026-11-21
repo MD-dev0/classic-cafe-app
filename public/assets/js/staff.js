@@ -136,6 +136,8 @@ const state = {
   staffRows: [],
   /* Filled on sign-in from ROLE_TABS; empty means "no board for this role". */
   tabs: [],
+  /* Filled on sign-in from the session's allowedMoves: the server owns the matrix. */
+  moves: new Set(),
   orders: [],
   tab: 'orders',
   lane: 'new',
@@ -251,8 +253,8 @@ async function boot() {
   if (msg) msg.textContent = state.i18n.t('staff.wakingUp');
   if (btn) btn.textContent = state.i18n.t('staff.retry');
 
-  const { staff } = await apiJson('/api/session').catch(() => ({ staff: null }));
-  if (staff) enterApp(staff);
+  const { staff, allowedMoves } = await apiJson('/api/session').catch(() => ({ staff: null }));
+  if (staff) enterApp(staff, allowedMoves);
   else showLogin();
 
   wire();
@@ -336,8 +338,9 @@ function showLogin() {
   $('app').hidden = true;
 }
 
-function enterApp(staff) {
+function enterApp(staff, allowedMoves = []) {
   state.staff = staff;
+  state.moves = new Set((allowedMoves ?? []).map((move) => `${move.from}>${move.to}`));
   state.forcedPassword = !!staff.mustChangePassword;
   state.tabs = state.forcedPassword ? [] : (ROLE_TABS[staff.role] ?? []);
   state.tab = state.tabs[0] ?? 'summary';
@@ -866,6 +869,13 @@ function cardHtml(order, lane) {
   const late = mins > LATE_MINS;
   const next = NEXT[lane];
   const back = PREV[lane];
+  /*
+   * The server owns the role matrix and sends this role's moves with the
+   * session. The card draws a button only for a move on that list, so a kitchen
+   * account never sees a completion or back-step it cannot make.
+   */
+  const canAdvance = !!next && state.moves.has(`${lane}>${next}`);
+  const canBack = !!back && state.moves.has(`${lane}>${back}`);
 
   const items = order.items
     .map((l) => `<li><span class="q">${l.quantity}</span><span>${escapeHtml(i18n.pick(l.name))}</span></li>`)
@@ -913,11 +923,11 @@ function cardHtml(order, lane) {
     <ul class="card__items">${items}</ul>
     ${note}
     <div class="card__foot">
-      <button class="card__advance" type="button" data-next="${escapeHtml(next)}" data-id="${order.id}">
+      ${canAdvance ? `<button class="card__advance" type="button" data-next="${escapeHtml(next)}" data-id="${order.id}">
         ${escapeHtml(i18n.t(BUTTON_LABEL[lane]))}
-      </button>
+      </button>` : ''}
       ${receipt}
-      <button class="card__back" type="button" data-back="${escapeHtml(back)}" data-id="${order.id}"
+      ${canBack ? `<button class="card__back" type="button" data-back="${escapeHtml(back)}" data-id="${order.id}"
         aria-label="${escapeHtml(i18n.t('staff.back'))}">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
              stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
@@ -925,7 +935,7 @@ function cardHtml(order, lane) {
           <path d="M4 9h10.5a5 5 0 0 1 0 10H9"></path>
           <path d="M8 4.5 3.5 9 8 13.5"></path>
         </svg>
-      </button>
+      </button>` : ''}
     </div>
   </li>`;
 }
@@ -2070,14 +2080,14 @@ function wire() {
     $('loginBtn').disabled = true;
     setPasswordShown(false);
     try {
-      const { staff } = await apiJson('/api/auth/login', {
+      const { staff, allowedMoves } = await apiJson('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username: $('username').value, password: $('password').value })
       });
       $('password').value = '';
       state.first = true;
       state.known.clear();
-      enterApp(staff);
+      enterApp(staff, allowedMoves);
     } catch (ex) {
       err.textContent = ex.message;
       err.hidden = false;

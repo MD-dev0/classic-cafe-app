@@ -66,6 +66,7 @@ complete and stays unticked until the owner's phone check passes.
 
 - [x] 3A — customer ordering off (2026-11-20)
 - [x] 3B — kitchen flow (2026-11-20)
+- [x] 3B follow-up — role buttons follow the server's allowed moves (2026-11-21)
 - [ ] 3C — item availability
 
 3A sets `service.customerOrdering` to `false` in the committed example and in the
@@ -107,6 +108,17 @@ correction, and reads the actor, role, action and time back from `AUDIT_LOG`.
 `npm.cmd test` passes **72 tests** (22 hosting, 50 V1), and the live e2e run
 against a throwaway manager account on port 3125 passes **all 415 checks**. Slice
 3 stays unticked until 3C and the owner's phone check are done.
+
+3B follow-up (2026-11-21): `GET /api/session` and the login response now carry
+`allowedMoves`, built from the same `MOVE_ROLES` table the status route enforces.
+The board draws a forward or back button only for a move on that list: kitchen
+gets New → Preparing and Preparing → Ready only, waiter gets Ready → Completed
+only, manager gets all forward moves plus the back-step, and owner gets none. A
+card with no allowed move shows no status button. The board still reloads on 409.
+One V1 test compares each role's session list with the shared four-role matrix,
+and the e2e static checks pin that `staff.js` reads the list instead of
+hard-coded role names. `npm.cmd test` passes **73 tests** (22 hosting, 51 V1),
+and the live e2e run on port 3125 passes **all 418 checks**. 3C remains.
 
 ## Before go-live
 

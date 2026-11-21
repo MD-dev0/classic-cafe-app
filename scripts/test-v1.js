@@ -42,6 +42,21 @@ const ACCOUNTS = [
   { username: 'bekele', name: 'Bekele Barista', role: 'Barista', password: 'unknown-test-2c9d' }
 ];
 
+/*
+ * The confirmed role-by-transition matrix. The acceptance test and the
+ * session-contract test share this one list, so the moves the board is told
+ * about cannot drift from the moves the server accepts.
+ */
+const ROLE_MOVES = {
+  waiter: ['ready>delivered'],
+  kitchen: ['new>preparing', 'preparing>ready'],
+  manager: [
+    'new>preparing', 'preparing>ready', 'ready>delivered',
+    'preparing>new', 'ready>preparing', 'delivered>ready'
+  ],
+  owner: []
+};
+
 let server = null;
 let port = 0;
 let serverOutput = '';
@@ -553,15 +568,7 @@ test('the full role-by-transition matrix is enforced and every refusal is inert'
     manager: { username: 'makeda', name: 'Makeda Manager' },
     owner: { username: 'omar', name: 'Omar Owner' }
   };
-  const allowed = {
-    waiter: ['ready>delivered'],
-    kitchen: ['new>preparing', 'preparing>ready'],
-    manager: [
-      'new>preparing', 'preparing>ready', 'ready>delivered',
-      'preparing>new', 'ready>preparing', 'delivered>ready'
-    ],
-    owner: []
-  };
+  const allowed = ROLE_MOVES;
   const auditName = {
     'new>preparing': 'order.status.preparing',
     'preparing>ready': 'order.status.ready',
@@ -651,6 +658,35 @@ test('the full role-by-transition matrix is enforced and every refusal is inert'
       }
     }
   }
+});
+
+/*
+ * The matrix test above proves which pairs the server accepts and refuses. This
+ * test proves GET /api/session advertises exactly that same list for every V1
+ * role, which is what the board builds its buttons from. Anonymous and unknown
+ * roles get no moves.
+ */
+test('each role\'s session lists exactly the status moves the server accepts', async () => {
+  const actor = {
+    waiter: 'winta',
+    kitchen: 'kebede',
+    manager: 'makeda',
+    owner: 'omar'
+  };
+  for (const [role, username] of Object.entries(actor)) {
+    const session = await api('/api/session', { cookie: cookies[username] });
+    assert.equal(session.status, 200, `${role}: the session reads`);
+    assert.ok(Array.isArray(session.body.allowedMoves), `${role}: allowedMoves is a list`);
+    assert.deepEqual(
+      session.body.allowedMoves.map((move) => `${move.from}>${move.to}`),
+      ROLE_MOVES[role],
+      `${role}: the session lists exactly the accepted moves`
+    );
+  }
+  assert.deepEqual((await api('/api/session')).body.allowedMoves, [],
+    'anonymous: no moves are listed');
+  assert.deepEqual((await api('/api/session', { cookie: cookies.bekele })).body.allowedMoves, [],
+    'unknown role: no moves are listed');
 });
 
 test('an invalid status is 400 INVALID_STATUS, a missing order 404 NOT_FOUND, and neither writes', async () => {

@@ -2360,6 +2360,27 @@ group('7e. Status transitions and the audit trail');
     conflictBranch.length > 0 && !/toast\(/.test(conflictBranch),
     conflictBranch ? 'the branch only refreshes' : 'the 409 branch was not found');
 
+  /*
+   * Slice 3B follow-up: the server owns the role matrix. The board must take
+   * the signed-in role's moves from /api/session and draw a button only for a
+   * move on that list; a role name hard-coded in the card would drift again.
+   */
+  check('the board reads its status moves from the session\'s allowedMoves list',
+    /const \{ staff, allowedMoves \} = await apiJson\('\/api\/session'\)/.test(staffJs) &&
+      /state\.moves = new Set\(\(allowedMoves \?\? \[\]\)/.test(staffJs),
+    'GET /api/session feeds state.moves');
+  const moveGate = staffJs.match(/const canAdvance[\s\S]*?const canBack[^\n]*/)?.[0] ?? '';
+  check('  ...and each button is built only when that move is on the list',
+    moveGate.length > 0 && /state\.moves\.has\(/.test(moveGate) &&
+      /\$\{canAdvance \? `<button class="card__advance"[\s\S]{0,300}?data-next=/.test(staffJs) &&
+      /\$\{canBack \? `<button class="card__back"[\s\S]{0,300}?data-back=/.test(staffJs),
+    moveGate ? 'both buttons are conditional on state.moves' : 'the move gate was not found');
+  check('  ...without a hard-coded role name deciding the buttons',
+    moveGate.length > 0 &&
+      !/['"](?:waiter|kitchen|manager|owner)['"]/.test(moveGate) &&
+      !/state\.staff\?\.role/.test(moveGate),
+    'the card asks the session move list');
+
   check('the fourth status is labelled Completed in every language slot',
     sameInEveryLanguage('delivered', 'Completed') &&
     sameInEveryLanguage('markDelivered', 'Mark completed') &&
