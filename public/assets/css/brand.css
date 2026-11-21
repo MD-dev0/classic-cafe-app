@@ -1121,6 +1121,72 @@ img.logo {
   .staffrow__actions .plate { min-height: 44px; padding: 0 var(--s3); font-size: var(--t-sm); }
   .stafflist__empty { color: var(--mut); font-size: var(--t-sm); }
 
+  /*
+   * In a staff row, Reset is routine and Unlock is the exception that restores
+   * access, so the weights are the other way round from the markup's classes:
+   * Reset is drawn, Unlock is filled.
+   */
+  .staffrow__actions .plate:not(.plate--quiet) {
+    background: var(--sf);
+    border-color: var(--b600);
+    color: var(--b700);
+  }
+
+  .staffrow__actions .plate:not(.plate--quiet):hover {
+    background: var(--b50);
+    border-color: var(--b700);
+  }
+
+  .staffrow__actions .plate--quiet {
+    background: var(--b600);
+    border-color: var(--b600);
+    color: var(--sf);
+  }
+
+  .staffrow__actions .plate--quiet:hover {
+    background: var(--b700);
+    border-color: var(--b700);
+  }
+
+  /* The one-time password dialog: a calm card, the secret in a dashed box, two
+     equal actions. The value is read once, so it is the largest figure here. */
+  #tempDialog,
+  #signoutDialog {
+    width: min(92vw, 420px);
+    max-width: calc(100vw - 32px);
+  }
+
+  .temp__title,
+  .signout__title { margin: 0; }
+
+  .temp__value {
+    font-family: var(--font-body);
+    letter-spacing: 0.04em;
+  }
+
+  .temp__foot .plate:first-child {
+    background: var(--sf);
+    border-color: var(--b600);
+    color: var(--b700);
+  }
+
+  .temp__foot .plate:first-child:hover {
+    background: var(--b50);
+    border-color: var(--b700);
+  }
+
+  .signout__foot .plate:first-child {
+    background: var(--sf);
+    border-color: var(--ln);
+    color: var(--ink2);
+  }
+
+  .signout__foot .plate:first-child:hover {
+    background: var(--bg);
+    border-color: var(--edge);
+    color: var(--ink);
+  }
+
   /* ------------------------------------------------------------ composer */
 
   .ordersbar__new {
@@ -1526,10 +1592,27 @@ img.logo {
     color: var(--sf);
   }
 
+  .receipt__actions {
+    gap: var(--s2);
+  }
+
   .receipt__actions .plate {
     min-height: 44px;
     padding: 0 var(--s3);
     font-size: var(--t-sm);
+  }
+
+  /* New order and Back to board are ways out of the receipt; Print is the
+     action. Only Print is filled. */
+  .receipt__actions .plate:not(#receiptPrint) {
+    background: var(--sf);
+    border-color: var(--b600);
+    color: var(--b700);
+  }
+
+  .receipt__actions .plate:not(#receiptPrint):hover {
+    background: var(--b50);
+    border-color: var(--b700);
   }
 
   .receipt__brandmark { height: 48px; }
@@ -1557,6 +1640,16 @@ img.logo {
 
   .paper__metarow dt { color: var(--mut); }
   .paper__metarow dd { color: var(--ink); font-weight: 600; }
+
+  /* The reference is the one figure read out loud, so the first meta row is the
+     design's 28px figure rather than another 14px line. The label stays small;
+     the number leads. */
+  .paper__metarow:first-child dd {
+    font-size: var(--t-xl);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+  }
 
   .paper__items { font-size: var(--t-md); }
 
@@ -1598,6 +1691,20 @@ img.logo {
 
   .hist__filteractions { gap: var(--s2); }
 
+  /* Clear is a way out of the filters, not the page's main action. */
+  #clearBtn,
+  #hClearBtn {
+    background: var(--sf);
+    border-color: var(--b600);
+    color: var(--b700);
+  }
+
+  #clearBtn:hover,
+  #hClearBtn:hover {
+    background: var(--b50);
+    border-color: var(--b700);
+  }
+
   .hist__statusfilter .hist__label { color: var(--mut); }
 
   .hist__statusfilter button {
@@ -1633,8 +1740,15 @@ img.logo {
   }
 
   .hist__table td { color: var(--ink2); }
-  .hist__row td { border-top: 1px solid var(--ln); }
   .hist__row:hover td { background: var(--bg); }
+
+  @media (min-width: 720px) {
+    .hist__row td {
+      border-top: 1px solid var(--ln);
+      padding-top: var(--s3);
+      padding-bottom: var(--s3);
+    }
+  }
 
   .hist__receipt {
     min-height: 44px;
@@ -1677,19 +1791,58 @@ img.logo {
       box-shadow: var(--sh);
     }
 
-    .hist__table td { color: var(--ink2); }
+    .hist__table td { color: var(--ink2); border-top: 0; }
     .hist__table td::before { color: var(--mut); }
     .hist__table td:nth-child(2),
     .hist__table td:nth-child(4),
     .hist__table td:nth-child(5) { color: var(--ink); }
+
+    /* The page's language switch keeps its own width, like the board's, rather
+       than stretching into a full-width field. */
+    #hist .shead__actions .langbar {
+      flex: 0 0 auto;
+      margin-left: auto;
+      justify-content: flex-end;
+    }
   }
 
   /* -------------------------------------------------------------- summary */
 
-  .served__title { font-size: var(--t-md); color: var(--ink); }
-  .served__list li { color: var(--ink2); font-size: var(--t-sm); }
+  .served { margin-top: var(--s5); }
+  .served__title { font-size: var(--t-lg); color: var(--ink); }
+  .served__list {
+    overflow: hidden;
+    border: 1px solid var(--ln);
+    border-radius: var(--r);
+    background: var(--sf);
+    box-shadow: var(--sh);
+  }
+  .served__list li {
+    min-height: 48px;
+    padding: var(--s2) var(--s3);
+    border-bottom: 1px solid var(--ln);
+    color: var(--ink2);
+    font-size: var(--t-sm);
+  }
+  .served__list li:last-child { border-bottom: 0; }
 
-  /* --------------------------------------------------------------- misc */
+  /* --------------------------------------------------------- composer finishing */
+
+  .composer__groupname {
+    font-size: var(--t-xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--mut);
+  }
+
+  .composer__dishes { border-top: 1px solid var(--ln); }
+  .composer__section { gap: var(--s1); }
+  .composer__heading { margin-bottom: var(--s1); }
+  .composer__count { color: var(--mut); font-size: var(--t-xs); }
+  .composer__count[data-tone='bad'] { color: var(--err); }
+
+  /* ------------------------------------------------------------------ misc */
 
   .panel__switch .sw { min-height: 44px; }
   .offlinebar,

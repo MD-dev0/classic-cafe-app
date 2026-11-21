@@ -130,13 +130,14 @@ R2b (2026-11-22) makes the approved design in `docs/ui-design-v1.html` visibly
 apply, in two commits, CSS only. Commit 1 adds the component layer to
 `public/assets/css/brand.css` — buttons, fields, cards, pills, tabs, sheets,
 dialogs, focus rings, the 16/14/12 type steps and tabular figures — and with it
-the guest menu, the staff sign-in and the forced password-change sheet. No
-markup, script, API, database or config file changed, and every rule is inside
+the guest menu, the staff sign-in and the forced password-change sheet. Commit 2
+finishes the receipt on screen (print untouched), both history screens, the
+board and composer, and the manager staff/reset/unlock sheets. No markup,
+script, API, database or config file changed, and every rule is inside
 `@media screen` so the receipt's 80 mm/A4 print layout and wording are
 untouched. `npm.cmd test` passes 75 tests (22 hosting, 53 V1), and the live e2e
-run on port 3125 against a fresh preview folder passes all 418 checks.
-Commit 2 (receipt on screen, history, board and composer finishing, manager
-sheets) is next. No slice is ticked.
+run on port 3125 against a fresh preview folder passes all 418 checks. No slice
+is ticked.
 
 ## Demo venue pack
 
