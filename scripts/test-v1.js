@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,6 +122,14 @@ function runAddStaff(username, name, role) {
   return spawnSync(process.execPath, ['scripts/add-staff.js', username, name, role], {
     cwd: ROOT,
     env: cleanEnv({ DATA_DIR }),
+    encoding: 'utf8'
+  });
+}
+
+function runTrial(peoplePath, dataDir) {
+  return spawnSync(process.execPath, ['scripts/trial-setup.js', peoplePath], {
+    cwd: ROOT,
+    env: cleanEnv(dataDir === undefined ? {} : { DATA_DIR: dataDir }),
     encoding: 'utf8'
   });
 }
@@ -1088,6 +1096,194 @@ test('add-staff does not warn when the username is the lowercase first word', ()
   const temporaryPassword = createdTemporaryPassword(run);
   assert.ok(temporaryPassword, 'the card still carries the temporary password');
   assertTempPasswordShape(temporaryPassword, 'the matching-name password');
+});
+
+test('trial-setup refuses unset, in-repo, unmarked and non-folder DATA_DIR values', () => {
+  const people = join(TEMP_ROOT, 'trial-people-refusals.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+
+  const unset = runTrial(people, undefined);
+  assert.notEqual(unset.status, 0, 'refuses when DATA_DIR is not set');
+  assert.match(`${unset.stdout}${unset.stderr}`, /DATA_DIR is not set/);
+
+  const inside = join(ROOT, `trial-inside-repo-${process.pid}`);
+  const inRepo = runTrial(people, inside);
+  assert.notEqual(inRepo.status, 0, 'refuses a folder inside the repository');
+  assert.match(`${inRepo.stdout}${inRepo.stderr}`, /inside the repository/);
+  assert.equal(existsSync(inside), false, 'the refused in-repo folder was not created');
+
+  const unmarked = join(TEMP_ROOT, 'trial-unmarked');
+  mkdirSync(unmarked, { recursive: true });
+  writeFileSync(join(unmarked, 'keep.txt'), 'keep me\n');
+  const unmarkedRun = runTrial(people, unmarked);
+  assert.notEqual(unmarkedRun.status, 0, 'refuses a non-empty folder without a marker');
+  assert.match(`${unmarkedRun.stdout}${unmarkedRun.stderr}`, /no trial marker/);
+  assert.deepEqual(readdirSync(unmarked), ['keep.txt'], 'the unmarked folder is untouched');
+
+  const foreignMarker = join(TEMP_ROOT, 'trial-foreign-marker');
+  mkdirSync(foreignMarker, { recursive: true });
+  writeFileSync(join(foreignMarker, '.classic-cafe-trial.json'), '{"kind":"something-else"}\n');
+  const foreign = runTrial(people, foreignMarker);
+  assert.notEqual(foreign.status, 0, 'refuses a marker this script did not write');
+  assert.match(`${foreign.stdout}${foreign.stderr}`, /did not write/);
+
+  const dataFile = join(TEMP_ROOT, 'trial-data-is-a-file');
+  writeFileSync(dataFile, 'not a folder\n');
+  const notFolder = runTrial(people, dataFile);
+  assert.notEqual(notFolder.status, 0, 'refuses a DATA_DIR that is a file');
+  assert.match(`${notFolder.stdout}${notFolder.stderr}`, /file, not a folder/);
+});
+
+test('trial-setup refuses a missing, in-repo or malformed people file before creating the folder', () => {
+  const missingDir = join(TEMP_ROOT, 'trial-missing-people');
+  const missing = runTrial(join(TEMP_ROOT, 'no-such-people-file.txt'), missingDir);
+  assert.notEqual(missing.status, 0, 'refuses a missing people file');
+  assert.match(`${missing.stdout}${missing.stderr}`, /No people file there/);
+  assert.equal(existsSync(missingDir), false, 'a missing people file creates nothing');
+
+  const insideDir = join(TEMP_ROOT, 'trial-inside-people');
+  const inside = runTrial(join(ROOT, 'package.json'), insideDir);
+  assert.notEqual(inside.status, 0, 'refuses a people file inside the repository');
+  assert.match(`${inside.stdout}${inside.stderr}`, /people file is inside the repository/);
+  assert.equal(existsSync(insideDir), false, 'an in-repo people file creates nothing');
+
+  const cases = [
+    ['missing-field', 'abdi,Abdi Bekele\n', /expected username,Display Name,role/],
+    ['comma-name', 'abdi,Abdi, Bekele,waiter\n', /expected username,Display Name,role/],
+    ['placeholder', 'USERNAME,Abdi Bekele,waiter\n', /placeholder/],
+    ['capital', 'Abdi,Abdi Bekele,waiter\n', /not safe as a username/],
+    ['space', 'abdi bekele,Abdi Bekele,waiter\n', /not safe as a username/],
+    ['role', 'abdi,Abdi Bekele,cashier\n', /not a role this build knows/],
+    ['duplicate', 'abdi,Abdi Bekele,waiter\nabdi,Abdi Bekele,waiter\n', /listed twice/]
+  ];
+
+  for (const [label, content, message] of cases) {
+    const file = join(TEMP_ROOT, `trial-people-${label}.txt`);
+    writeFileSync(file, content);
+    const dir = join(TEMP_ROOT, `trial-bad-${label}`);
+    const run = runTrial(file, dir);
+    assert.notEqual(run.status, 0, `${label}: refused`);
+    assert.match(`${run.stdout}${run.stderr}`, message, `${label}: clear message`);
+    assert.equal(existsSync(dir), false, `${label}: nothing was created`);
+  }
+});
+
+test('trial-setup installs the Classic Café pack, prints cards once and only adds missing accounts', () => {
+  const liveMenu = readFileSync(join(ROOT, 'data', 'menu.json'));
+  const liveConfigPath = join(ROOT, 'data', 'config.json');
+  const liveConfig = existsSync(liveConfigPath) ? readFileSync(liveConfigPath) : null;
+
+  const dir = join(TEMP_ROOT, 'trial-success');
+  const firstFile = join(TEMP_ROOT, 'trial-people-first.txt');
+  writeFileSync(firstFile, 'abdi,Abdi Bekele,waiter\nhana,Hana Kitchen,kitchen\n');
+
+  const first = runTrial(firstFile, dir);
+  assert.equal(first.status, 0, first.stderr);
+  const cardPattern = /^  Sign in with username (\S+)\. Screen name: (.+?)\. Role: (\w+)\. Temporary password: (\S+) \(shown once; expires in 7 days or when the person sets their own\)$/gm;
+  const firstCards = [...first.stdout.matchAll(cardPattern)];
+  assert.equal(firstCards.length, 2, 'one card per new account');
+  const byUsername = Object.fromEntries(firstCards.map((match) => [match[1], match]));
+  assert.equal(byUsername.abdi[2], 'Abdi Bekele');
+  assert.equal(byUsername.abdi[3], 'waiter');
+  assert.equal(byUsername.hana[2], 'Hana Kitchen');
+  assert.equal(byUsername.hana[3], 'kitchen');
+  assert.ok(!first.stdout.includes('Tell the person to sign in with'), 'matching usernames produce no warning');
+  const passwords = firstCards.map((match) => match[4]);
+  assert.equal(new Set(passwords).size, 2, 'each person gets a different password');
+  for (const password of passwords) {
+    assertTempPasswordShape(password, 'a trial password');
+    tempPasswords.push(password);
+  }
+
+  assert.ok(existsSync(join(dir, '.classic-cafe-trial.json')), 'the trial marker was written');
+  const markerText = readFileSync(join(dir, '.classic-cafe-trial.json'), 'utf8');
+  assert.equal(JSON.parse(markerText).kind, 'classic-cafe-trial');
+  assert.ok(
+    readFileSync(join(dir, 'config.json')).equals(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'config.json'))),
+    'the Classic Café config was copied'
+  );
+  assert.ok(
+    readFileSync(join(dir, 'menu.json')).equals(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'menu.json'))),
+    'the Classic Café menu was copied'
+  );
+  const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+  assert.equal(config.service.customerOrdering, false, 'customer ordering is still off');
+  assert.equal(config.brand.name.en, 'Classic Café & Burger Zone');
+
+  const dbPath = join(dir, 'orders.db');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  let firstHashes;
+  try {
+    const rows = db.prepare('SELECT username, name, role, password_hash, must_change_password FROM STAFF ORDER BY username').all();
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows.map((row) => row.role), ['waiter', 'kitchen']);
+    for (const row of rows) {
+      assert.equal(row.must_change_password, 1);
+      assert.match(row.password_hash, /^scrypt\$/);
+      const card = byUsername[row.username];
+      assert.ok(!row.password_hash.includes(card[4]), 'no plaintext password is stored');
+    }
+    firstHashes = Object.fromEntries(rows.map((row) => [row.username, row.password_hash]));
+    const auditText = JSON.stringify(db.prepare('SELECT * FROM AUDIT_LOG ORDER BY id').all());
+    assert.ok(!auditText.includes('scrypt$'), 'the audit log holds no hash');
+    for (const match of firstCards) assert.ok(!auditText.includes(match[4]), 'no card password is audited');
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'staff.created' AND actor = 'script:trial-setup'").get().n,
+      2
+    );
+  } finally {
+    db.close();
+  }
+
+  writeFileSync(join(dir, 'keep.txt'), 'keep me\n');
+  const firstConfig = readFileSync(join(dir, 'config.json'));
+  const firstMenu = readFileSync(join(dir, 'menu.json'));
+
+  const secondFile = join(TEMP_ROOT, 'trial-people-second.txt');
+  writeFileSync(
+    secondFile,
+    'abdi,Abdi Changed,manager\nhana,Hana Kitchen,kitchen\nnewperson,New Person,owner\n'
+  );
+  const second = runTrial(secondFile, dir);
+  assert.equal(second.status, 0, second.stderr);
+  const secondCards = [...second.stdout.matchAll(cardPattern)];
+  assert.equal(secondCards.length, 1, 'only the missing account gets a card');
+  assert.equal(secondCards[0][1], 'newperson');
+  assert.equal(secondCards[0][3], 'owner');
+  assertTempPasswordShape(secondCards[0][4], 'the added password');
+  tempPasswords.push(secondCards[0][4]);
+
+  const db2 = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const rows = db2.prepare('SELECT username, name, role, password_hash FROM STAFF ORDER BY username').all();
+    assert.equal(rows.length, 3);
+    const abdi = rows.find((row) => row.username === 'abdi');
+    assert.equal(abdi.name, 'Abdi Bekele', 'an existing display name is not overwritten');
+    assert.equal(abdi.role, 'waiter', 'an existing role is not overwritten');
+    assert.equal(abdi.password_hash, firstHashes.abdi, 'an existing password is not reset');
+    assert.equal(rows.find((row) => row.username === 'hana').password_hash, firstHashes.hana);
+    assert.equal(
+      db2.prepare("SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'staff.created' AND actor = 'script:trial-setup'").get().n,
+      3
+    );
+  } finally {
+    db2.close();
+  }
+
+  assert.ok(readFileSync(join(dir, 'config.json')).equals(firstConfig), 'config.json is not overwritten');
+  assert.ok(readFileSync(join(dir, 'menu.json')).equals(firstMenu), 'menu.json is not overwritten');
+  assert.equal(readFileSync(join(dir, '.classic-cafe-trial.json'), 'utf8'), markerText, 'the marker is not rewritten');
+  assert.equal(readFileSync(join(dir, 'keep.txt'), 'utf8'), 'keep me\n', 'an unrelated file is untouched');
+
+  const third = runTrial(secondFile, dir);
+  assert.equal(third.status, 0, third.stderr);
+  assert.match(third.stdout, /No accounts were added/);
+  assert.ok(!third.stdout.includes('Sign in with username'), 'a third run prints no password');
+
+  assert.ok(readFileSync(join(ROOT, 'data', 'menu.json')).equals(liveMenu), 'data/menu.json is unchanged');
+  if (liveConfig) {
+    assert.ok(readFileSync(liveConfigPath).equals(liveConfig), 'data/config.json is unchanged');
+  }
 });
 
 test('lint-data reads the app files when DATA_DIR points outside the checkout', () => {
