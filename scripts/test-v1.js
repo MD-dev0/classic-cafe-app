@@ -1031,6 +1031,65 @@ test('add-staff creates one account with a one-time temporary password and only 
   assert.equal(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'), configText, 'config.json is unchanged');
 });
 
+test('add-staff prints a sign-in card and warns when the username is not the first name', () => {
+  const run = runAddStaff('abdi', 'Dereje Bekele', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  const output = `${run.stdout}${run.stderr}`;
+
+  const card = output.match(
+    /^  Sign in with username abdi\. Screen name: Dereje Bekele\. Role: waiter\. Temporary password: (\S+) \(shown once; expires in 7 days or when the person sets their own\)$/m
+  );
+  assert.ok(card, 'the card names the username, screen name, role and temporary password');
+  assert.equal(output.split('Sign in with username').length - 1, 1, 'the card is printed once');
+  assert.ok(
+    output.includes('Warning: Tell the person to sign in with dereje, not abdi.'),
+    'the card tells the person which username to use'
+  );
+
+  const temporaryPassword = card[1];
+  assertTempPasswordShape(temporaryPassword, 'the card password');
+  tempPasswords.push(temporaryPassword);
+
+  const row = staffRow('abdi');
+  assert.ok(row, 'the account exists');
+  assert.equal(row.name, 'Dereje Bekele');
+  assert.equal(row.role, 'waiter');
+  assert.ok(!row.password_hash.includes(temporaryPassword), 'the card password is only a hash in the database');
+});
+
+test('add-staff refuses placeholder and unsafe usernames before writing', () => {
+  const cases = [
+    ['USERNAME', 'A Person', /placeholder/],
+    ['FULL NAME', 'A Person', /placeholder/],
+    ['full name', 'A Person', /placeholder/],
+    ['Abdi', 'Abdi Bekele', /not safe as a username/],
+    ['abdi bekele', 'Abdi Bekele', /not safe as a username/],
+    ['Abdi.Bekele', 'Abdi Bekele', /not safe as a username/]
+  ];
+
+  for (const [username, name, message] of cases) {
+    const run = runAddStaff(username, name, 'waiter');
+    assert.notEqual(run.status, 0, `"${username}" is refused`);
+    assert.match(`${run.stdout}${run.stderr}`, message, `"${username}" gets a clear message`);
+    assert.equal(staffRow(username), undefined, `"${username}" was not written`);
+  }
+
+  const capitals = runAddStaff('Abdi', 'Abdi Bekele', 'waiter');
+  assert.match(`${capitals.stdout}${capitals.stderr}`, /no spaces and no capital letters/);
+});
+
+test('add-staff does not warn when the username is the lowercase first word', () => {
+  const run = runAddStaff('dereje', 'Dereje Bekele', 'waiter');
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(
+    !`${run.stdout}${run.stderr}`.includes('Tell the person to sign in with'),
+    'a matching username produces no warning'
+  );
+  const temporaryPassword = createdTemporaryPassword(run);
+  assert.ok(temporaryPassword, 'the card still carries the temporary password');
+  assertTempPasswordShape(temporaryPassword, 'the matching-name password');
+});
+
 test('lint-data reads the app files when DATA_DIR points outside the checkout', () => {
   const external = join(TEMP_ROOT, 'external-lint-data');
   const run = spawnSync(process.execPath, ['scripts/lint-data.js'], {

@@ -46,8 +46,32 @@ if (!username || !name || !role || extra.length) {
   process.exit(1);
 }
 
-if (!/^[A-Za-z0-9._-]{1,64}$/.test(username)) {
-  console.error('  The username must be 1-64 letters, digits, dots, underscores or hyphens.');
+/*
+ * A username is typed on a phone at every sign-in and read aloud when a
+ * temporary password is handed over, so it is lowercase only. Capitals and
+ * spaces are the two ways a placeholder such as "FULL NAME" reaches a database
+ * and then cannot be matched to the person standing at the counter.
+ */
+const PLACEHOLDER_USERNAMES = new Set([
+  'username', 'user-name', 'user_name', 'user name',
+  'fullname', 'full-name', 'full_name', 'full name',
+  'firstname', 'first-name', 'first_name', 'first name',
+  'lastname', 'last-name', 'last_name', 'last name',
+  'displayname', 'display-name', 'display_name', 'display name',
+  'yourname', 'your-name', 'your_name', 'name',
+  'placeholder', 'changeme', 'example'
+]);
+
+if (PLACEHOLDER_USERNAMES.has(username.toLowerCase())) {
+  console.error(`  "${username}" is a placeholder, not a person's username.`);
+  console.error('  Use the name the person will sign in with, in lowercase, for example "dereje".');
+  process.exit(1);
+}
+
+if (!/^[a-z0-9._-]{1,64}$/.test(username)) {
+  console.error(`  "${username}" is not safe as a username.`);
+  console.error('  Use 1-64 lowercase letters (a-z), digits, dots, underscores or hyphens:');
+  console.error('  no spaces and no capital letters. For example "dereje", not "Dereje" or "Full Name".');
   process.exit(1);
 }
 
@@ -121,7 +145,15 @@ if (!written || !verifyPassword(temporaryPassword, written.password_hash)) {
 }
 db.close();
 
-console.log(`\n  Account created: ${username} (${name}) — role ${role}`);
-console.log(`  Temporary password: ${temporaryPassword}`);
-console.log(`  Shown once. Expires ${expiresAt} (7 days), or when the person sets their own password.`);
-console.log('  Hand it over, then tell them to sign in and choose a new password.\n');
+/* The sign-in card is the one place a temporary password is shown. It names the
+   exact username, the screen name and the role, because the common failure is a
+   person trying to sign in with their display name. */
+const firstWord = name.trim().split(/\s+/)[0].toLowerCase();
+const usernameMismatch = firstWord && firstWord !== username;
+
+console.log('\n  Sign-in card:');
+console.log(`  Sign in with username ${username}. Screen name: ${name}. Role: ${role}. Temporary password: ${temporaryPassword} (shown once; expires in 7 days or when the person sets their own)`);
+if (usernameMismatch) {
+  console.log(`  Warning: Tell the person to sign in with ${firstWord}, not ${username}.`);
+}
+console.log('  Keep this card private; the password is not shown again.\n');
