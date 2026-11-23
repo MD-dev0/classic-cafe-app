@@ -160,6 +160,44 @@ Known preview gap, left unchanged outside this plan: the demo table picker at
 `showDemoPicker()` renders both groups unconditionally. Opening `/t/T1` shows
 the menu without the picker.
 
+## Café trial setup
+
+2026-11-23: a persistent café trial, separate from the throwaway preview, in
+three commits.
+
+- `72b3e63` — `scripts/add-staff.js` now prints a sign-in card naming the
+  username, screen name, role and one-time temporary password, and warns when
+  the username is not the lowercase first word of the display name. It refuses
+  placeholder and unsafe usernames (capitals, spaces, `USERNAME`, `FULL NAME`)
+  before writing. The generic sign-in error is unchanged.
+- `6105c49` — `scripts/trial-setup.js` creates or extends a trial folder at
+  `DATA_DIR`. It refuses an unset `DATA_DIR`, a path inside the repository, a
+  `DATA_DIR` that is a file, and a non-empty folder without its own
+  `.classic-cafe-trial.json` marker. It installs `demo/classic-cafe/config.json`
+  and `menu.json`, creates accounts from a people file outside the repository,
+  prints each temporary password once as a sign-in card, and on a second run
+  only adds missing accounts. It never deletes or overwrites a file and never
+  resets an existing account.
+- This commit adds `docs/TRIAL.md`, the numbered café-PC runbook, and records
+  the backup findings below.
+
+`npm.cmd test` passes **81 tests** (22 hosting, 59 V1). No slice is ticked.
+
+Changed existing check: the `add-staff.js` username rule was
+`/^[A-Za-z0-9._-]{1,64}$/` (capitals accepted) and is now
+`/^[a-z0-9._-]{1,64}$/` plus a placeholder-name list. This is stricter, not
+weaker, and no check was removed.
+
+Verified for the runbook, against a throwaway trial folder: `npm run backup`
+reads `DATA_DIR` for `orders.db`, `config.json` and `menu.json`, and writes
+under `BACKUP_ROOT` (default the application folder), not into `DATA_DIR`.
+`npm run restore-check` does **not** honour `DATA_DIR` or `BACKUP_ROOT` when it
+looks for the newest backup; it scans the application folder, and an explicit
+path is resolved from there, so an absolute Windows path fails. `docs/TRIAL.md`
+uses a relative `..\ClassicCafeBackups\...` path and says this plainly. The
+combined nightly command (`npm run nightly`) is still part of Slice 5 and does
+not exist yet.
+
 ## Before go-live
 
 The owner checklist before the café uses this app. Every line must be true.
