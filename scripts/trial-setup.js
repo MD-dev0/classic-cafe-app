@@ -382,7 +382,7 @@ for (const item of created) {
   console.log('\n  Sign-in card:');
   console.log(`  Sign in with username ${person.username}. Screen name: ${person.name}. Role: ${person.role}. Temporary password: ${temporaryPassword} (shown once; expires in 7 days or when the person sets their own)`);
   if (mismatch) {
-    console.log(`  Warning: Tell the person to sign in with ${firstWord}, not ${person.username}.`);
+    console.log(`  Warning: Tell the person to sign in with ${person.username}, not ${firstWord}.`);
   }
 }
 

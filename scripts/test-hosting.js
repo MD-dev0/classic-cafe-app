@@ -413,6 +413,27 @@ test('without HOST the server listens on 127.0.0.1 only', async () => {
   }
 });
 
+test('the boot output names the data folder and counts the staff accounts', async () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'boot-data-'));
+  const created = spawnSync(
+    process.execPath,
+    ['scripts/add-staff.js', 'bootmanager', 'Boot Manager', 'manager'],
+    { cwd: ROOT, env: cleanEnv({ DATA_DIR: dir }), encoding: 'utf8' }
+  );
+  assert.equal(created.status, 0, created.stderr);
+
+  const server = await startServer({ dataDir: dir });
+  try {
+    const output = server.output();
+    assert.ok(output.includes(`Data folder ${dir}`), 'the boot output names the folder the server opened');
+    assert.match(output, /Staff accounts loaded: 1\b/, 'the boot output counts the accounts');
+    assert.ok(!output.includes('Boot Manager'), 'the boot output names no staff member');
+    assert.ok(!output.includes('scrypt$'), 'the boot output holds no password hash');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
 test('the demo warning is wired into the header and confirmation in every language', () => {
   const html = readFileSync(join(ROOT, 'public', 'index.html'), 'utf8');
   const guest = readFileSync(join(ROOT, 'public', 'assets', 'js', 'guest.js'), 'utf8');

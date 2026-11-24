@@ -1,7 +1,10 @@
 # Classic Café V1 — café trial runbook
 
 Status: **persistent café trial, not the live V1 install.** Written on 2026-11-23
-against the build at commit `6105c49` plus this document.
+against the build at commit `6105c49` plus this document. Updated on 2026-11-24:
+the server boot output now names its data folder and staff-account count, the
+sign-in warning names the real username first, and section 13 covers a refused
+sign-in.
 
 This runbook is for a fresh Windows café PC that will run the Classic Café trial
 on the café's private staff network. It covers setup, the daily backup, adding a
@@ -211,8 +214,9 @@ written. Fix the cause; do not delete a folder to get past the message.
 | `listed twice` | Keep one line per person. |
 
 If the script reports a mismatch warning such as “Tell the person to sign in
-with dereje, not abdi”, the account was still created. Tell the person the
-username in the warning, not their display name.
+with abdi, not dereje”, the account was still created. The warning names the
+real username first: tell the person the username in the warning, not their
+display name.
 
 ---
 
@@ -231,6 +235,8 @@ npm.cmd start
 Leave that window open. The server prints:
 
 - `Listening on 0.0.0.0`;
+- the data folder it opened and the number of staff accounts it loaded, for
+  example `Data folder C:\ClassicCafeTrial` and `Staff accounts loaded: 4`;
 - the guest address, for example `http://192.168.1.20:3125/?t=T7`;
 - the staff address, `http://localhost:3125/staff`;
 - one line per LAN address, for phones.
@@ -553,7 +559,83 @@ No password is revealed by unlocking.
 
 ---
 
-## 13. Update the app safely
+## 13. Sign-in refused — work through this in order
+
+The sign-in error is deliberately generic: it never says whether the username
+exists, the password is wrong or the account is locked. Work through these four
+checks in order and stop when one explains the refusal. Do not keep retrying:
+five failures in fifteen minutes lock the username for fifteen minutes.
+
+### 13.1 Check the printed data folder
+
+At boot the server prints the folder it opened and how many accounts it can see,
+for example:
+
+```text
+  Data folder C:\ClassicCafeTrial
+  Staff accounts loaded: 4
+```
+
+- The folder must be the one the account was created in (sections 4 and 10). If
+  it is `C:\classic-cafe-app\data`, the server window is missing
+  `set DATA_DIR=C:\ClassicCafeTrial`; stop the server (`Ctrl+C`), set the
+  variable, and start it again (section 5).
+- `Staff accounts loaded: 0` means this folder holds no accounts. The account was
+  probably created against a different folder. Fix `DATA_DIR` first; do not
+  create the person a second time in the wrong folder.
+- The count is a number only. The server never prints a username, a password or a
+  hash, so this line proves which folder is open, not which person can sign in.
+
+**Unverified:** the exact values on the café PC. The two lines themselves are
+covered by the automated suite (section 16).
+
+### 13.2 Check the username on the card
+
+Read the sign-in card, not the display name. The card says
+`Sign in with username <name>`; type that exact lowercase name. For username
+`testmanager` and display name “Test Manager”, the card also warns:
+
+```text
+  Warning: Tell the person to sign in with testmanager, not test.
+```
+
+A person who types the display name, or its first word, is refused even though
+the account exists. The username also appears under the display name in the
+manager's **Profile → Staff accounts** list as `<username> · <role>`. The scripts
+create and reset accounts; they do not print a list of accounts.
+
+### 13.3 Reset the password with set-password.js
+
+If the folder and the username are right, reset the password on the café PC as in
+section 11.2, with the same `DATA_DIR`:
+
+```cmd
+cd /d C:\classic-cafe-app
+set DATA_DIR=C:\ClassicCafeTrial
+set STAFF_PASSWORD=<new password, 8 or more characters>
+node scripts\set-password.js <username>
+set STAFF_PASSWORD=
+```
+
+The new password works immediately, clears any lock and ends older sessions. Sign
+in once with it, typing the username from the card.
+
+### 13.4 Wait out the lockout
+
+If the first three checks pass and sign-in still fails, the username is probably
+locked. Five failed attempts within fifteen minutes lock it for fifteen minutes,
+and another attempt during the lock can extend it. Wait the full fifteen minutes,
+then try once with the correct username and password. A waiter or kitchen account
+can be unlocked sooner by a manager (section 12); a manager or owner account
+clears a lock with `scripts/set-password.js` (section 11.2). Unlocking never
+reveals a password.
+
+**Unverified:** a real fifteen-minute wait and the manager's Unlock button on the
+café PC. The lock rules are covered by the automated suite, not by a real wait.
+
+---
+
+## 14. Update the app safely
 
 The trial data is outside the application folder, so replacing the app does not
 touch orders or accounts. Do the backup first anyway.
@@ -590,7 +672,7 @@ new application folder. Keep the people file outside the repository.
 
 ---
 
-## 14. Paper fallback
+## 15. Paper fallback
 
 The app has no offline mode, no local queue and no backdated orders. If the PC,
 the server or the staff network is down, the kitchen runs on paper.
@@ -622,14 +704,15 @@ does not come back, keep using paper and call the person who supports the PC.
 
 ---
 
-## 15. What was verified, and what was not
+## 16. What was verified, and what was not
 
-### Verified in this repository on 2026-11-23
+### Verified in this repository on 2026-11-24
 
-- `npm.cmd test` passes **81 tests**: 22 hosting and 59 V1.
+- `npm.cmd test` passes **83 tests**: 23 hosting and 60 V1.
 - `scripts/add-staff.js` prints the sign-in card, rejects placeholder and unsafe
   usernames, and warns when the username is not the lowercase first word of the
-  display name.
+  display name. The warning names the real username first, for example
+  “sign in with testmanager, not test”.
 - `scripts/trial-setup.js` refuses an unset `DATA_DIR`, a path inside the
   repository, a non-empty folder without its marker, a foreign marker, a
   `DATA_DIR` that is a file, a missing people file, a people file inside the
@@ -645,12 +728,17 @@ does not come back, keep using paper and call the person who supports the PC.
 - The server binds `127.0.0.1` without `HOST`, and the code prints the LAN
   addresses when `HOST=0.0.0.0`. The automated hosting suite covers the default
   loopback bind.
+- The server prints the full data folder it opened and a staff-account count, with
+  no username or hash in that output; the hosting suite starts a real server and
+  checks both lines.
 - `scripts/set-password.js` writes a new hash, clears a lock, ends older sessions
   and never prints the password.
 
 ### Not verified here — check on the café PC
 
 - The Node.js installer screens and the exact Node download page.
+- The data folder and staff-account count printed on the café PC, and a real
+  refused sign-in walked through section 13.
 - The app archive's folder layout and the extraction steps.
 - The exact Windows Security and firewall screens on the café PC.
 - That the staff Wi-Fi is really separate from the customer Wi-Fi, and that the
@@ -671,7 +759,7 @@ the server on the customer Wi-Fi, or forward a port to make the trial work.
 
 ---
 
-## 16. First-day checklist
+## 17. First-day checklist
 
 - [ ] Node prints `v24.21.0`.
 - [ ] `C:\classic-cafe-app` contains the app and no `node_modules` is required.

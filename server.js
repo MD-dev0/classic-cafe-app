@@ -2,10 +2,10 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { config, qrBaseUrl, qrBaseUrlSource, PUBLIC_DIR, ROOT } from './src/config.js';
+import { config, qrBaseUrl, qrBaseUrlSource, PUBLIC_DIR, ROOT, DATA_DIR } from './src/config.js';
 import { seed, checkpointWAL } from './src/db.js';
 import { handleApi } from './src/api.js';
-import { parseCookies, sweepSessions, importLegacyStaff } from './src/auth.js';
+import { parseCookies, sweepSessions, importLegacyStaff, listStaff } from './src/auth.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 /* How many consecutive ports to try before giving up. A demo handed to someone
@@ -271,6 +271,15 @@ const importedStaff = importLegacyStaff();
 if (importedStaff > 0) {
   console.log(`  Imported ${importedStaff} staff account(s) from config.json into the database.`);
 }
+
+/*
+ * Name the folder this process actually opened, and count the accounts in it.
+ * A second data folder, or a trial folder with no accounts, is the commonest
+ * reason a password that "should work" is refused. The count is a number only:
+ * no username, hash or password is printed here or anywhere else at boot.
+ */
+console.log(`  Data folder ${DATA_DIR}`);
+console.log(`  Staff accounts loaded: ${listStaff().length}`);
 
 /*
  * Fold any write-ahead log left behind by the previous run into orders.db before

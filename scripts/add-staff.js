@@ -154,6 +154,6 @@ const usernameMismatch = firstWord && firstWord !== username;
 console.log('\n  Sign-in card:');
 console.log(`  Sign in with username ${username}. Screen name: ${name}. Role: ${role}. Temporary password: ${temporaryPassword} (shown once; expires in 7 days or when the person sets their own)`);
 if (usernameMismatch) {
-  console.log(`  Warning: Tell the person to sign in with ${firstWord}, not ${username}.`);
+  console.log(`  Warning: Tell the person to sign in with ${username}, not ${firstWord}.`);
 }
 console.log('  Keep this card private; the password is not shown again.\n');

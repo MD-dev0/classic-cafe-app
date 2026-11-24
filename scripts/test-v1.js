@@ -1050,7 +1050,7 @@ test('add-staff prints a sign-in card and warns when the username is not the fir
   assert.ok(card, 'the card names the username, screen name, role and temporary password');
   assert.equal(output.split('Sign in with username').length - 1, 1, 'the card is printed once');
   assert.ok(
-    output.includes('Warning: Tell the person to sign in with dereje, not abdi.'),
+    output.includes('Warning: Tell the person to sign in with abdi, not dereje.'),
     'the card tells the person which username to use'
   );
 
@@ -1096,6 +1096,28 @@ test('add-staff does not warn when the username is the lowercase first word', ()
   const temporaryPassword = createdTemporaryPassword(run);
   assert.ok(temporaryPassword, 'the card still carries the temporary password');
   assertTempPasswordShape(temporaryPassword, 'the matching-name password');
+});
+
+test('the display-name warning names the real username first, in both scripts', () => {
+  const expected = 'Warning: Tell the person to sign in with testmanager, not test.';
+  const backwards = 'sign in with test, not testmanager';
+
+  const addStaff = runAddStaff('testmanager', 'Test Manager', 'manager');
+  assert.equal(addStaff.status, 0, addStaff.stderr);
+  const addStaffOutput = `${addStaff.stdout}${addStaff.stderr}`;
+  assert.ok(addStaffOutput.includes(expected), 'add-staff names testmanager, the username that works');
+  assert.ok(!addStaffOutput.includes(backwards), 'add-staff never sends the person to the display name');
+  assertTempPasswordShape(createdTemporaryPassword(addStaff), 'the add-staff warning password');
+
+  const dir = join(TEMP_ROOT, 'trial-warning');
+  const people = join(TEMP_ROOT, 'trial-people-warning.txt');
+  writeFileSync(people, 'testmanager,Test Manager,manager\n');
+  const trial = runTrial(people, dir);
+  assert.equal(trial.status, 0, trial.stderr);
+  const trialOutput = `${trial.stdout}${trial.stderr}`;
+  assert.ok(trialOutput.includes(expected), 'trial-setup names testmanager, the username that works');
+  assert.ok(!trialOutput.includes(backwards), 'trial-setup never sends the person to the display name');
+  assertTempPasswordShape(createdTemporaryPassword(trial), 'the trial-setup warning password');
 });
 
 test('trial-setup refuses unset, in-repo, unmarked and non-folder DATA_DIR values', () => {

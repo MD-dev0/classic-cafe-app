@@ -183,6 +183,30 @@ three commits.
 
 `npm.cmd test` passes **81 tests** (22 hosting, 59 V1). No slice is ticked.
 
+### Trial sign-in fixes (2026-11-24)
+
+- `server.js` prints `Data folder <full path>` and `Staff accounts loaded: <n>`
+  at boot. The count is a number only; no username, password or hash is printed.
+- `scripts/add-staff.js` and `scripts/trial-setup.js` now name the real username
+  first in the display-name warning: for username `testmanager` and display name
+  “Test Manager” the card says “sign in with testmanager, not test”. Before, it
+  named the display name's first word first, which sent the person to a username
+  that does not exist.
+- `docs/TRIAL.md` gains section 13, “Sign-in refused”, covering the printed data
+  folder, the username on the card, `scripts/set-password.js`, and the 15-minute
+  lockout wait. Café-PC-only steps are marked **unverified**. Later sections
+  renumber to 14–17.
+- New tests: a hosting test starts a real server and checks both boot lines name
+  the right folder, count one account and print no name or hash; a V1 test checks
+  the exact “testmanager, not test” warning from both scripts.
+- `npm.cmd test` passes **83 tests** (23 hosting, 60 V1).
+
+Changed existing check: the warning assertion in `scripts/test-v1.js` expected
+`sign in with dereje, not abdi` (display name first) for username `abdi`; it now
+expects `sign in with abdi, not dereje` (the real username first). The assertion
+still checks the warning text and that the card appears once, and it is now the
+correct username. No check was removed or weakened.
+
 Changed existing check: the `add-staff.js` username rule was
 `/^[A-Za-z0-9._-]{1,64}$/` (capitals accepted) and is now
 `/^[a-z0-9._-]{1,64}$/` plus a placeholder-name list. This is stricter, not
