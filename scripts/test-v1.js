@@ -126,8 +126,8 @@ function runAddStaff(username, name, role) {
   });
 }
 
-function runTrial(peoplePath, dataDir) {
-  return spawnSync(process.execPath, ['scripts/trial-setup.js', peoplePath], {
+function runTrial(peoplePath, dataDir, extraArgs = []) {
+  return spawnSync(process.execPath, ['scripts/trial-setup.js', peoplePath, ...extraArgs], {
     cwd: ROOT,
     env: cleanEnv(dataDir === undefined ? {} : { DATA_DIR: dataDir }),
     encoding: 'utf8'
@@ -1306,6 +1306,174 @@ test('trial-setup installs the Classic Café pack, prints cards once and only ad
   if (liveConfig) {
     assert.ok(readFileSync(liveConfigPath).equals(liveConfig), 'data/config.json is unchanged');
   }
+});
+
+test('trial-setup --tables writes Table 1..N into a new config and refuses an existing one', () => {
+  const packConfigPath = join(ROOT, 'demo', 'classic-cafe', 'config.json');
+  const packMenuPath = join(ROOT, 'demo', 'classic-cafe', 'menu.json');
+  const liveConfigPath = join(ROOT, 'data', 'config.json');
+  const packConfigBefore = readFileSync(packConfigPath);
+  const packMenuBefore = readFileSync(packMenuPath);
+  const liveConfigBefore = existsSync(liveConfigPath) ? readFileSync(liveConfigPath) : null;
+  const liveMenuBefore = readFileSync(join(ROOT, 'data', 'menu.json'));
+
+  const people = join(TEMP_ROOT, 'trial-people-tables-count.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+  const dir = join(TEMP_ROOT, 'trial-tables-count');
+
+  const run = runTrial(people, dir, ['--tables', '20']);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Tables: 20; rooms: 0/);
+
+  const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+  assert.deepEqual(
+    config.locations.tables.map((table) => table.label),
+    Array.from({ length: 20 }, (_, index) => `Table ${index + 1}`),
+    'the labels run from Table 1 to Table 20'
+  );
+  assert.deepEqual(
+    config.locations.tables.map((table) => table.id),
+    Array.from({ length: 20 }, (_, index) => `T${index + 1}`)
+  );
+  assert.deepEqual(
+    config.locations.tables.map((table) => table.number),
+    Array.from({ length: 20 }, (_, index) => String(index + 1))
+  );
+  assert.deepEqual(config.locations.rooms, [], 'rooms stay empty');
+  assert.equal(config.service.customerOrdering, false, 'customer ordering is still off');
+  assert.equal(config.brand.name.en, 'Classic Café & Burger Zone', 'the rest of the pack is kept');
+  assert.ok(readFileSync(join(dir, 'menu.json')).equals(packMenuBefore), 'the pack menu is still copied');
+
+  const db = new DatabaseSync(join(dir, 'orders.db'), { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM STAFF').get().n, 1, 'the account was still created');
+  } finally {
+    db.close();
+  }
+
+  const configBefore = readFileSync(join(dir, 'config.json'));
+  const secondPeople = join(TEMP_ROOT, 'trial-people-tables-second.txt');
+  writeFileSync(secondPeople, 'hana,Hana Kitchen,kitchen\n');
+  const refused = runTrial(secondPeople, dir, ['--tables', '5']);
+  assert.notEqual(refused.status, 0, 'a second run with --tables is refused');
+  assert.match(`${refused.stdout}${refused.stderr}`, /already has config\.json/);
+  assert.ok(
+    readFileSync(join(dir, 'config.json')).equals(configBefore),
+    'the existing trial config is byte-for-byte unchanged'
+  );
+
+  const afterRefusal = new DatabaseSync(join(dir, 'orders.db'), { readOnly: true });
+  try {
+    assert.equal(afterRefusal.prepare('SELECT COUNT(*) AS n FROM STAFF').get().n, 1, 'no account was added either');
+  } finally {
+    afterRefusal.close();
+  }
+
+  const added = runTrial(secondPeople, dir);
+  assert.equal(added.status, 0, added.stderr);
+  assertTempPasswordShape(createdTemporaryPassword(added), 'the table-option follow-up password');
+  const afterAdd = new DatabaseSync(join(dir, 'orders.db'), { readOnly: true });
+  try {
+    assert.equal(afterAdd.prepare('SELECT COUNT(*) AS n FROM STAFF').get().n, 2, 'without the option a run adds people');
+  } finally {
+    afterAdd.close();
+  }
+
+  assert.ok(readFileSync(packConfigPath).equals(packConfigBefore), 'demo/classic-cafe/config.json is unchanged');
+  assert.ok(readFileSync(packMenuPath).equals(packMenuBefore), 'demo/classic-cafe/menu.json is unchanged');
+  assert.ok(readFileSync(join(ROOT, 'data', 'menu.json')).equals(liveMenuBefore), 'data/menu.json is unchanged');
+  if (liveConfigBefore) {
+    assert.ok(readFileSync(liveConfigPath).equals(liveConfigBefore), 'data/config.json is unchanged');
+  }
+});
+
+test('trial-setup --tables-file keeps the file order and refuses duplicates and empty names', () => {
+  const people = join(TEMP_ROOT, 'trial-people-tables-file.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+
+  const tablesFile = join(TEMP_ROOT, 'trial-tables-good.txt');
+  writeFileSync(tablesFile, 'Table 1\r\nBar counter\r\nWindow seat\r\n');
+  const dir = join(TEMP_ROOT, 'trial-tables-file');
+  const run = runTrial(people, dir, ['--tables-file', tablesFile]);
+  assert.equal(run.status, 0, run.stderr);
+
+  const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+  assert.deepEqual(config.locations.tables, [
+    { id: 'T1', label: 'Table 1', number: '1' },
+    { id: 'T2', label: 'Bar counter', number: 'Bar counter' },
+    { id: 'T3', label: 'Window seat', number: 'Window seat' }
+  ]);
+  assert.deepEqual(config.locations.rooms, [], 'rooms stay empty');
+
+  const cases = [
+    ['duplicate', 'Table 1\nTable 1\n', /listed twice/],
+    ['case-duplicate', 'Table 1\ntable 1\n', /listed twice/],
+    ['empty-middle', 'Table 1\n   \nTable 2\n', /table name is empty/],
+    ['empty-file', '', /has no table names/],
+    ['blank-only', '   \n', /table name is empty/]
+  ];
+
+  for (const [label, content, message] of cases) {
+    const file = join(TEMP_ROOT, `trial-tables-${label}.txt`);
+    writeFileSync(file, content);
+    const badDir = join(TEMP_ROOT, `trial-tables-bad-${label}`);
+    const bad = runTrial(people, badDir, ['--tables-file', file]);
+    assert.notEqual(bad.status, 0, `${label}: refused`);
+    assert.match(`${bad.stdout}${bad.stderr}`, message, `${label}: clear message`);
+    assert.equal(existsSync(badDir), false, `${label}: nothing was created`);
+  }
+
+  const bothDir = join(TEMP_ROOT, 'trial-tables-both-options');
+  const both = runTrial(people, bothDir, ['--tables', '5', '--tables-file', tablesFile]);
+  assert.notEqual(both.status, 0, 'the two options cannot be combined');
+  assert.match(`${both.stdout}${both.stderr}`, /only one of --tables and --tables-file/);
+  assert.equal(existsSync(bothDir), false, 'a refused option pair creates nothing');
+});
+
+test('trial-setup refuses bad table counts and unsafe tables files before writing', () => {
+  const people = join(TEMP_ROOT, 'trial-people-table-refusals.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+
+  const countCases = [
+    ['zero', ['--tables', '0'], /between 1 and 500/],
+    ['too-many', ['--tables', '501'], /between 1 and 500/],
+    ['negative', ['--tables', '-1'], /whole number/],
+    ['decimal', ['--tables', '2.5'], /whole number/],
+    ['text', ['--tables', 'twenty'], /whole number/],
+    ['missing', ['--tables'], /needs a whole number/]
+  ];
+
+  for (const [label, extraArgs, message] of countCases) {
+    const dir = join(TEMP_ROOT, `trial-table-count-${label}`);
+    const run = runTrial(people, dir, extraArgs);
+    assert.notEqual(run.status, 0, `${label}: refused`);
+    assert.match(`${run.stdout}${run.stderr}`, message, `${label}: clear message`);
+    assert.equal(existsSync(dir), false, `${label}: nothing was created`);
+  }
+
+  const unknownDir = join(TEMP_ROOT, 'trial-table-unknown-option');
+  const unknown = runTrial(people, unknownDir, ['--table', '5']);
+  assert.notEqual(unknown.status, 0, 'an unknown option is refused');
+  assert.match(`${unknown.stdout}${unknown.stderr}`, /Unknown option: --table/);
+  assert.equal(existsSync(unknownDir), false, 'an unknown option creates nothing');
+
+  const inRepoDir = join(TEMP_ROOT, 'trial-tables-in-repo');
+  const inRepo = runTrial(people, inRepoDir, ['--tables-file', join(ROOT, 'package.json')]);
+  assert.notEqual(inRepo.status, 0, 'a tables file inside the repository is refused');
+  assert.match(`${inRepo.stdout}${inRepo.stderr}`, /tables file is inside the repository/);
+  assert.equal(existsSync(inRepoDir), false, 'an in-repo tables file creates nothing');
+
+  const missingDir = join(TEMP_ROOT, 'trial-tables-missing');
+  const missing = runTrial(people, missingDir, ['--tables-file', join(TEMP_ROOT, 'no-such-tables.txt')]);
+  assert.notEqual(missing.status, 0, 'a missing tables file is refused');
+  assert.match(`${missing.stdout}${missing.stderr}`, /No tables file there/);
+  assert.equal(existsSync(missingDir), false, 'a missing tables file creates nothing');
+
+  const folderDir = join(TEMP_ROOT, 'trial-tables-is-folder');
+  const folder = runTrial(people, folderDir, ['--tables-file', TEMP_ROOT]);
+  assert.notEqual(folder.status, 0, 'a tables path that is a folder is refused');
+  assert.match(`${folder.stdout}${folder.stderr}`, /No tables file there/);
+  assert.equal(existsSync(folderDir), false, 'a folder path creates nothing');
 });
 
 test('lint-data reads the app files when DATA_DIR points outside the checkout', () => {

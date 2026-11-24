@@ -222,6 +222,21 @@ uses a relative `..\ClassicCafeBackups\...` path and says this plainly. The
 combined nightly command (`npm run nightly`) is still part of Slice 5 and does
 not exist yet.
 
+### Trial table list option (2026-11-24)
+
+`scripts/trial-setup.js` now accepts `--tables N` and `--tables-file PATH` for a
+**new** trial folder's `config.json` only. `--tables 20` writes Table 1 to
+Table 20; the file option reads one name per line from a file outside the
+repository. Rooms stay empty, and `demo/classic-cafe/`, `data/` and an existing
+trial folder's config are never changed. Bad numbers (outside 1 to 500), empty
+names, duplicate names (ignoring case), a missing or in-repo tables file, and
+using the option on an existing config are refused before anything is written.
+
+New tests cover both modes, every refusal, and the existing-config refusal with
+an account, config and database assertion. `npm.cmd test` passes **86 tests**
+(23 hosting, 63 V1). No existing check was changed, removed or weakened. No
+slice is ticked.
+
 ## Before go-live
 
 The owner checklist before the café uses this app. Every line must be true.

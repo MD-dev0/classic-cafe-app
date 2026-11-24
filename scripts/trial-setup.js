@@ -3,6 +3,12 @@
  *
  *   set DATA_DIR=C:\ClassicCafeTrial
  *   node scripts/trial-setup.js C:\Users\you\Desktop\trial-staff.txt
+ *   node scripts/trial-setup.js C:\Users\you\Desktop\trial-staff.txt --tables 20
+ *
+ * --tables N installs Table 1 to Table N in a NEW trial folder's config.json;
+ * --tables-file PATH installs one table name per line from a file outside the
+ * checkout. Rooms are always empty. The option never changes an existing trial
+ * folder's config, and it never writes demo/ or data/.
  *
  * The people file is a plain text file outside this checkout, one person per
  * line:
@@ -41,6 +47,7 @@ const MARKER_NAME = '.classic-cafe-trial.json';
 const MARKER_KIND = 'classic-cafe-trial';
 const PACK_FILES = ['config.json', 'menu.json'];
 const ROLES = ['waiter', 'kitchen', 'manager', 'owner'];
+const MAX_TABLES = 500;
 
 /*
  * The same rule scripts/add-staff.js enforces. Kept here as a list because this
@@ -62,12 +69,22 @@ const usage = `
     set DATA_DIR=C:\\ClassicCafeTrial
     node scripts/trial-setup.js C:\\Users\\you\\Desktop\\trial-staff.txt
 
+  Choose the tables of a NEW trial folder with one option:
+
+    --tables N            install Table 1 to Table N (1 to ${MAX_TABLES})
+    --tables-file PATH    read one table name per line from PATH
+
+  The table list is written only when this run creates config.json. Rooms are
+  always empty. An existing trial folder's config.json is never changed, so the
+  option is refused on a second run.
+
   DATA_DIR must be an empty folder outside this checkout, or a folder this
   script already marked with ${MARKER_NAME}. The script copies
   demo/classic-cafe/config.json and menu.json there, then creates the accounts
   listed in the people file that do not exist yet.
 
-  The people file must stay outside this checkout. One line per person:
+  The people file and any tables file must stay outside this checkout. One
+  person per line in the people file:
 
     username,Display Name,role
 
@@ -78,16 +95,80 @@ const usage = `
 `;
 
 const args = process.argv.slice(2);
-if (args.includes('--help') || args.includes('-h')) {
-  console.log(usage);
-  process.exit(0);
+let accountsArg = null;
+let tableCountArg = null;
+let tablesFileArg = null;
+let tablesOptionSeen = false;
+
+for (let index = 0; index < args.length; index++) {
+  const arg = args[index];
+
+  if (arg === '--help' || arg === '-h') {
+    console.log(usage);
+    process.exit(0);
+  }
+
+  if (arg === '--tables' || arg === '--tables-file') {
+    if (tablesOptionSeen) {
+      console.error('  Use only one of --tables and --tables-file, once. Nothing was written.');
+      console.error(usage);
+      process.exit(1);
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--')) {
+      console.error(
+        arg === '--tables'
+          ? '  --tables needs a whole number, for example --tables 20. Nothing was written.'
+          : '  --tables-file needs a file path. Nothing was written.'
+      );
+      process.exit(1);
+    }
+    index++;
+    tablesOptionSeen = true;
+    if (arg === '--tables') tableCountArg = value;
+    else tablesFileArg = value;
+    continue;
+  }
+
+  if (arg.startsWith('--')) {
+    console.error(`  Unknown option: ${arg}. Nothing was written.`);
+    console.error(usage);
+    process.exit(1);
+  }
+
+  if (accountsArg !== null) {
+    console.error(`  Unexpected argument: ${arg}. Nothing was written.`);
+    console.error(usage);
+    process.exit(1);
+  }
+  accountsArg = arg;
 }
-if (args.length !== 1 || args[0].startsWith('--')) {
-  console.error(args.length ? `  Unknown option: ${args.join(' ')}` : '  The people file path is missing.');
+
+if (accountsArg === null) {
+  console.error('  The people file path is missing.');
   console.error(usage);
   process.exit(1);
 }
-const accountsArg = args[0];
+
+let tableCount = null;
+if (tableCountArg !== null) {
+  if (!/^[0-9]+$/.test(tableCountArg)) {
+    console.error(
+      `\n  --tables needs a whole number, not "${tableCountArg}".\n\n` +
+      `  Use a number from 1 to ${MAX_TABLES}, for example --tables 20.\n` +
+      '  Nothing was written.\n'
+    );
+    process.exit(1);
+  }
+  tableCount = Number(tableCountArg);
+  if (tableCount < 1 || tableCount > MAX_TABLES) {
+    console.error(
+      `\n  --tables must be between 1 and ${MAX_TABLES}, not ${tableCountArg}.\n\n` +
+      '  Nothing was written.\n'
+    );
+    process.exit(1);
+  }
+}
 
 /* ------------------------------------------------------------ DATA_DIR guard */
 
@@ -265,6 +346,112 @@ for (let index = 0; index < lines.length; index++) {
   people.push({ username, name, role });
 }
 
+/* ----------------------------------------------------------- tables input */
+
+let tableNames = null;
+
+if (tableCount !== null) {
+  tableNames = Array.from({ length: tableCount }, (_, index) => `Table ${index + 1}`);
+}
+
+if (tablesFileArg !== null) {
+  const tablesPath = resolve(process.cwd(), tablesFileArg);
+  const tablesLower = tablesPath.toLowerCase();
+  if (tablesLower === rootLower || tablesLower.startsWith(rootLower + sep)) {
+    console.error(
+      '\n  The tables file is inside the repository:\n\n' +
+      `    ${tablesPath}\n\n` +
+      '  Keep it outside the checkout, where a commit cannot pick it up. Move it\n' +
+      '  somewhere else and pass that path. Nothing was written.\n'
+    );
+    process.exit(1);
+  }
+
+  if (!existsSync(tablesPath) || !statSync(tablesPath).isFile()) {
+    console.error(
+      '\n  No tables file there:\n\n' +
+      `    ${tablesPath}\n\n` +
+      '  Pass a plain text file outside the repository, one table name per line.\n' +
+      '  Nothing was written.\n'
+    );
+    process.exit(1);
+  }
+
+  const tablesText = readFileSync(tablesPath, 'utf8').replace(/^\uFEFF/, '');
+  const tableLines = tablesText.split(/\r?\n/);
+  if (tableLines.length && tableLines[tableLines.length - 1] === '') tableLines.pop();
+
+  const seenNames = new Set();
+  tableNames = [];
+  for (let index = 0; index < tableLines.length; index++) {
+    const name = tableLines[index].trim();
+    const where = `  ${tablesPath}:${index + 1}`;
+    if (!name) {
+      console.error(
+        `\n${where}: the table name is empty.\n\n` +
+        '  One name per line. Nothing was written.\n'
+      );
+      process.exit(1);
+    }
+    const key = name.toLowerCase();
+    if (seenNames.has(key)) {
+      console.error(
+        `\n${where}: "${name}" is listed twice.\n\n` +
+        '  Table names must be unique, ignoring capital letters. Nothing was written.\n'
+      );
+      process.exit(1);
+    }
+    seenNames.add(key);
+    tableNames.push(name);
+  }
+
+  if (!tableNames.length) {
+    console.error(
+      '\n  The tables file has no table names:\n\n' +
+      `    ${tablesPath}\n\n` +
+      '  Put one table name per line. Nothing was written.\n'
+    );
+    process.exit(1);
+  }
+}
+
+/*
+ * The table list is for a new config only. Refusing an existing config before
+ * anything is created is what keeps a second run from changing a list the café
+ * may already have edited by hand.
+ */
+const CONFIG_PATH = join(TARGET, 'config.json');
+let packConfig = null;
+
+if (tableNames) {
+  if (existsSync(CONFIG_PATH)) {
+    console.error(
+      '\n  This trial folder already has config.json:\n\n' +
+      `    ${CONFIG_PATH}\n\n` +
+      "  --tables and --tables-file only set the table list when this run creates\n" +
+      "  the config. An existing trial folder's config is never changed.\n" +
+      '  Nothing was written.\n\n' +
+      '  Run again without the option to add people, or choose a new DATA_DIR.\n'
+    );
+    process.exit(1);
+  }
+
+  try {
+    packConfig = JSON.parse(readFileSync(join(PACK_DIR, 'config.json'), 'utf8'));
+  } catch {
+    console.error('\n  demo/classic-cafe/config.json is not valid JSON. Nothing was written.\n');
+    process.exit(1);
+  }
+}
+
+function tableEntries(names) {
+  return names.map((name, index) => ({
+    id: `T${index + 1}`,
+    label: name,
+    number: name.replace(/^table\s+/i, '').trim() || name
+  }));
+}
+
 /* ------------------------------------------------------------ create files */
 
 mkdirSync(TARGET, { recursive: true });
@@ -278,9 +465,21 @@ if (!existsSync(MARKER_PATH)) {
   writeFileSync(MARKER_PATH, `${JSON.stringify(marker, null, 2)}\n`, { flag: 'wx' });
 }
 
-for (const name of PACK_FILES) {
-  const target = join(TARGET, name);
-  if (!existsSync(target)) copyFileSync(join(PACK_DIR, name), target);
+if (tableNames) {
+  packConfig.locations = {
+    ...(packConfig.locations ?? {}),
+    tables: tableEntries(tableNames),
+    rooms: []
+  };
+  /* wx: this run promised not to overwrite a config, and this enforces it even
+     if a file appears after the guard above. */
+  writeFileSync(CONFIG_PATH, `${JSON.stringify(packConfig, null, 2)}\n`, { flag: 'wx' });
+} else if (!existsSync(CONFIG_PATH)) {
+  copyFileSync(join(PACK_DIR, 'config.json'), CONFIG_PATH);
+}
+
+if (!existsSync(join(TARGET, 'menu.json'))) {
+  copyFileSync(join(PACK_DIR, 'menu.json'), join(TARGET, 'menu.json'));
 }
 
 /* Only now may the data layer open its database. */
@@ -372,6 +571,11 @@ db.close();
 console.log(`\n  Trial data folder: ${TARGET}`);
 console.log(`  Marker: ${MARKER_NAME}`);
 console.log('  Venue pack: demo/classic-cafe (config.json and menu.json)');
+if (tableNames) {
+  console.log(`  Tables: ${tableNames.length}; rooms: 0 (written to config.json)`);
+} else {
+  console.log('  Tables: from the Classic Café demo pack');
+}
 console.log('  Customer ordering stays off: the pack sets service.customerOrdering to false.');
 
 for (const item of created) {

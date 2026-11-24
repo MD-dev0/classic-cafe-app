@@ -3,8 +3,8 @@
 Status: **persistent café trial, not the live V1 install.** Written on 2026-11-23
 against the build at commit `6105c49` plus this document. Updated on 2026-11-24:
 the server boot output now names its data folder and staff-account count, the
-sign-in warning names the real username first, and section 13 covers a refused
-sign-in.
+sign-in warning names the real username first, section 13 covers a refused
+sign-in, and section 4.1 adds the table list for a new trial folder.
 
 This runbook is for a fresh Windows café PC that will run the Classic Café trial
 on the café's private staff network. It covers setup, the daily backup, adding a
@@ -26,8 +26,9 @@ folder. It holds:
 - `.session-secret`, created by the server;
 - `.classic-cafe-trial.json`, the marker written by `scripts/trial-setup.js`.
 
-`scripts/trial-setup.js` installs the Classic Café demo pack: 10 tables, no
-rooms, English only, birr, ticket prefix `CC`, and
+`scripts/trial-setup.js` installs the Classic Café demo pack: 10 tables by
+default (or the list you choose with `--tables` / `--tables-file`), no rooms,
+English only, birr, ticket prefix `CC`, and
 `service.customerOrdering: false`. Customers can read the menu but cannot send an
 order. Only signed-in staff create table or takeaway orders.
 
@@ -169,6 +170,10 @@ set DATA_DIR=
 
 Then set the trial path and run the command again.
 
+The pack installs 10 tables and no rooms. To choose a different table list for
+this **new** folder, add `--tables 20` or `--tables-file PATH` to the same
+command. Section 4.1 has the rules.
+
 What the script does:
 
 1. Refuses an unset `DATA_DIR`, a path inside the repository, a path that is a
@@ -176,7 +181,8 @@ What the script does:
 2. Writes `.classic-cafe-trial.json` to the folder. This is the marker that lets
    a later run recognise the folder as a trial.
 3. Copies `demo/classic-cafe/config.json` and `menu.json` only if those files are
-   missing. It never overwrites them.
+   missing. It never overwrites them. With `--tables` or `--tables-file` on a new
+   folder, it writes the new config with that table list and no rooms.
 4. Creates every account in the people file that does not exist yet. Existing
    accounts are left exactly as they are: same password hash, same name, same
    role.
@@ -193,7 +199,49 @@ Read each card once, hand it over privately, and tell the person to sign in and
 choose their own password. The temporary password is stored only as a scrypt
 hash. It stops working after 7 days or when the person sets their own password.
 
-### 4.1 If the setup refuses
+### 4.1 Choosing the tables (new folder only)
+
+By default a new trial folder gets the pack's 10 tables. To choose a different
+list, add exactly one of these options to the setup command:
+
+```cmd
+node scripts\trial-setup.js C:\Users\<you>\Desktop\trial-staff.txt --tables 20
+```
+
+`--tables 20` writes Table 1 to Table 20. Or keep one table name per line in a
+plain text file outside the repository:
+
+```text
+Table 1
+Table 2
+Bar counter
+```
+
+```cmd
+node scripts\trial-setup.js C:\Users\<you>\Desktop\trial-staff.txt --tables-file C:\Users\<you>\Desktop\trial-tables.txt
+```
+
+Rules:
+
+- `--tables` takes a whole number from 1 to 500.
+- A tables-file line is the table's name. Leading and trailing spaces are
+  trimmed. Empty names and duplicate names are refused; duplicates are compared
+  ignoring capital letters.
+- The name becomes the table's label, the id is `T1`, `T2`, ... in file order,
+  and the number is the name with a leading `Table ` removed (`Table 7` becomes
+  `7`; `Bar counter` stays `Bar counter`).
+- Rooms are always empty.
+- The list is written only when this run creates `config.json`. On a folder that
+  already has `config.json`, using either option is refused and **nothing** is
+  written: no account and no file. Run again without the option to add people,
+  or use a new `DATA_DIR`.
+- The tables file must stay outside the repository. Every line in it must be a
+  name; it has no comment syntax.
+- Bad numbers, empty names, duplicate names and a missing or in-repo tables file
+  are refused before the folder, marker or database is written.
+- The option never changes `demo/classic-cafe/` or `data/`.
+
+### 4.2 If the setup refuses
 
 The guard refusals in this table happen before the folder or database is
 written. Fix the cause; do not delete a folder to get past the message.
@@ -211,7 +259,13 @@ written. Fix the cause; do not delete a folder to get past the message.
 | `placeholder` | Use the person's lowercase sign-in name, not `USERNAME` or `FULL NAME`. |
 | `not safe as a username` | Use lowercase letters, digits, dots, underscores or hyphens only. |
 | `not a role` | Use `waiter`, `kitchen`, `manager` or `owner`. |
-| `listed twice` | Keep one line per person. |
+| `listed twice` | Keep one line per person, and one unique name per line in a tables file. |
+| `needs a whole number` or `between 1 and 500` | Fix the `--tables` number. |
+| `tables file is inside the repository` | Move the tables file outside the checkout and pass its new path. |
+| `No tables file there` | Check the tables file path; it must be a plain text file, not a folder. |
+| `table name is empty` or `has no table names` | Every line in the tables file must be a table name. |
+| `only one of --tables and --tables-file` | Pass one table option, once. |
+| `already has config.json` | The table option is for a new folder only. Run without it to add people, or use a new `DATA_DIR`. |
 
 If the script reports a mismatch warning such as “Tell the person to sign in
 with abdi, not dereje”, the account was still created. The warning names the
@@ -708,7 +762,7 @@ does not come back, keep using paper and call the person who supports the PC.
 
 ### Verified in this repository on 2026-11-24
 
-- `npm.cmd test` passes **83 tests**: 23 hosting and 60 V1.
+- `npm.cmd test` passes **86 tests**: 23 hosting and 63 V1.
 - `scripts/add-staff.js` prints the sign-in card, rejects placeholder and unsafe
   usernames, and warns when the username is not the lowercase first word of the
   display name. The warning names the real username first, for example
@@ -721,6 +775,11 @@ does not come back, keep using paper and call the person who supports the PC.
   creates accounts, prints one card per new account, and on a second run adds
   only missing accounts without overwriting config, menu, marker or existing
   accounts.
+- `scripts/trial-setup.js --tables N` and `--tables-file PATH` write the chosen
+  table list into a new folder's config only, with no rooms. Bad counts, empty
+  and duplicate names, a missing or in-repo tables file and an existing
+  `config.json` are refused before anything is written. `demo/classic-cafe/`
+  and `data/` stay unchanged.
 - `npm run backup` reads `DATA_DIR` and writes to `BACKUP_ROOT`; it copies
   `orders.db`, `config.json` and `menu.json`, not `.session-secret`.
 - `npm run restore-check` opens a named backup, runs `PRAGMA integrity_check`,
@@ -766,6 +825,8 @@ the server on the customer Wi-Fi, or forward a port to make the trial work.
 - [ ] The people file is outside the repository and has one line per person.
 - [ ] `trial-setup.js` created `C:\ClassicCafeTrial` and printed one card per
       new person.
+- [ ] The new folder has the intended tables and no rooms (`--tables` or
+      `--tables-file`), or the pack's 10 tables by default.
 - [ ] Each person has signed in once and chosen their own password.
 - [ ] The server runs with `HOST=0.0.0.0` on port 3125.
 - [ ] A staff phone on the private staff Wi-Fi opens `/healthz` and `/staff`.
