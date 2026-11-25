@@ -1527,6 +1527,83 @@ test('trial-setup --tables writes Table 1..N into a new config and refuses an ex
   }
 });
 
+test('trial-setup --qr-base writes the public site address into a new config only', () => {
+  const people = join(TEMP_ROOT, 'trial-people-qr-base.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+  const base = 'https://classic-cafe-menu.synctect.com';
+
+  const dir = join(TEMP_ROOT, 'trial-qr-base');
+  const run = runTrial(people, dir, ['--tables', '20', '--qr-base', base]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Tables: 20; rooms: 0/);
+  assert.ok(run.stdout.includes(`QR base: ${base} (written to config.json)`), 'the output names the base');
+
+  const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+  assert.equal(config.qr.baseUrl, base, 'qr.baseUrl is the new public address');
+  assert.equal(config.locations.tables.length, 20);
+  assert.deepEqual(config.locations.rooms, [], 'rooms stay empty');
+  assert.equal(config.brand.name.en, 'Classic Café & Burger Zone', 'the rest of the pack is kept');
+  assert.equal(config.service.customerOrdering, false, 'customer ordering is still off');
+
+  const alone = join(TEMP_ROOT, 'trial-qr-base-alone');
+  const runAlone = runTrial(people, alone, ['--qr-base', base]);
+  assert.equal(runAlone.status, 0, runAlone.stderr);
+  const aloneConfig = JSON.parse(readFileSync(join(alone, 'config.json'), 'utf8'));
+  assert.equal(aloneConfig.qr.baseUrl, base);
+  assert.equal(aloneConfig.locations.tables.length, 10, 'the pack table list is kept when only the base is set');
+  assert.deepEqual(aloneConfig.locations.rooms, [], 'rooms stay empty');
+
+  const configBefore = readFileSync(join(dir, 'config.json'));
+  const secondPeople = join(TEMP_ROOT, 'trial-people-qr-base-second.txt');
+  writeFileSync(secondPeople, 'hana,Hana Kitchen,kitchen\n');
+  const refused = runTrial(secondPeople, dir, ['--qr-base', 'https://another.example']);
+  assert.notEqual(refused.status, 0, 'a second run with --qr-base is refused');
+  assert.match(`${refused.stdout}${refused.stderr}`, /already has config\.json/);
+  assert.ok(
+    readFileSync(join(dir, 'config.json')).equals(configBefore),
+    'the existing trial config is byte-for-byte unchanged'
+  );
+
+  const afterRefusal = new DatabaseSync(join(dir, 'orders.db'), { readOnly: true });
+  try {
+    assert.equal(afterRefusal.prepare('SELECT COUNT(*) AS n FROM STAFF').get().n, 1, 'no account was added either');
+  } finally {
+    afterRefusal.close();
+  }
+});
+
+test('trial-setup refuses an unsafe --qr-base before writing', () => {
+  const people = join(TEMP_ROOT, 'trial-people-qr-refusals.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+
+  const base = 'https://classic-cafe-menu.synctect.com';
+  const cases = [
+    ['http', ['--qr-base', 'http://classic-cafe-menu.synctect.com'], /must use https/],
+    ['trailing-slash', ['--qr-base', `${base}/`], /must not end with a slash/],
+    ['path', ['--qr-base', `${base}/menu`], /only the site address/],
+    ['query', ['--qr-base', `${base}/?t=T6`], /only the site address/],
+    ['fragment', ['--qr-base', `${base}/#t=T6`], /only the site address/],
+    ['credentials', ['--qr-base', 'https://user:pass@classic-cafe-menu.synctect.com'], /username or password/],
+    ['spaces', ['--qr-base', 'https://classic cafe.synctect.com'], /must not contain spaces/],
+    ['not-a-url', ['--qr-base', 'classic-cafe-menu.synctect.com'], /not a valid URL/],
+    ['missing', ['--qr-base'], /needs an https address/]
+  ];
+
+  for (const [label, extraArgs, message] of cases) {
+    const dir = join(TEMP_ROOT, `trial-qr-base-bad-${label}`);
+    const run = runTrial(people, dir, extraArgs);
+    assert.notEqual(run.status, 0, `${label}: refused`);
+    assert.match(`${run.stdout}${run.stderr}`, message, `${label}: clear message`);
+    assert.equal(existsSync(dir), false, `${label}: nothing was created`);
+  }
+
+  const repeatedDir = join(TEMP_ROOT, 'trial-qr-base-repeated');
+  const repeated = runTrial(people, repeatedDir, ['--qr-base', base, '--qr-base', base]);
+  assert.notEqual(repeated.status, 0, 'the option cannot be repeated');
+  assert.match(`${repeated.stdout}${repeated.stderr}`, /Use only one --qr-base/);
+  assert.equal(existsSync(repeatedDir), false, 'a repeated option creates nothing');
+});
+
 test('trial-setup --tables-file keeps the file order and refuses duplicates and empty names', () => {
   const people = join(TEMP_ROOT, 'trial-people-tables-file.txt');
   writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');

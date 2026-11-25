@@ -4,11 +4,14 @@
  *   set DATA_DIR=C:\ClassicCafeTrial
  *   node scripts/trial-setup.js C:\Users\you\Desktop\trial-staff.txt
  *   node scripts/trial-setup.js C:\Users\you\Desktop\trial-staff.txt --tables 20
+ *   node scripts/trial-setup.js C:\Users\you\Desktop\trial-staff.txt --qr-base https://classic-cafe-menu.synctect.com
  *
  * --tables N installs Table 1 to Table N in a NEW trial folder's config.json;
  * --tables-file PATH installs one table name per line from a file outside the
- * checkout. Rooms are always empty. The option never changes an existing trial
- * folder's config, and it never writes demo/ or data/.
+ * checkout. Rooms are always empty. --qr-base URL sets qr.baseUrl in a NEW
+ * trial folder's config.json only: an https site address with no trailing
+ * slash, path, query or fragment. Neither option changes an existing trial
+ * folder's config, and neither writes demo/ or data/.
  *
  * The people file is a plain text file outside this checkout, one person per
  * line:
@@ -74,9 +77,13 @@ const usage = `
     --tables N            install Table 1 to Table N (1 to ${MAX_TABLES})
     --tables-file PATH    read one table name per line from PATH
 
-  The table list is written only when this run creates config.json. Rooms are
-  always empty. An existing trial folder's config.json is never changed, so the
-  option is refused on a second run.
+  Set the QR address of a NEW trial folder with:
+
+    --qr-base URL         an https site address, no trailing slash, path or query
+
+  The table list and the QR address are written only when this run creates
+  config.json. Rooms are always empty. An existing trial folder's config.json
+  is never changed, so the options are refused on a second run.
 
   DATA_DIR must be an empty folder outside this checkout, or a folder this
   script already marked with ${MARKER_NAME}. The script copies
@@ -99,6 +106,8 @@ let accountsArg = null;
 let tableCountArg = null;
 let tablesFileArg = null;
 let tablesOptionSeen = false;
+let qrBaseArg = null;
+let qrBaseSeen = false;
 
 for (let index = 0; index < args.length; index++) {
   const arg = args[index];
@@ -127,6 +136,25 @@ for (let index = 0; index < args.length; index++) {
     tablesOptionSeen = true;
     if (arg === '--tables') tableCountArg = value;
     else tablesFileArg = value;
+    continue;
+  }
+
+  if (arg === '--qr-base') {
+    if (qrBaseSeen) {
+      console.error('  Use only one --qr-base, once. Nothing was written.');
+      console.error(usage);
+      process.exit(1);
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith('--')) {
+      console.error(
+        '  --qr-base needs an https address, for example --qr-base https://classic-cafe-menu.synctect.com. Nothing was written.'
+      );
+      process.exit(1);
+    }
+    index++;
+    qrBaseSeen = true;
+    qrBaseArg = value;
     continue;
   }
 
@@ -168,6 +196,52 @@ if (tableCountArg !== null) {
     );
     process.exit(1);
   }
+}
+
+/*
+ * The address inside every printed card. It must be the public site itself:
+ * a trailing slash, a path, a query or a fragment would put a different address
+ * inside the code from the one the café prints above it.
+ */
+function qrBaseProblem(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) {
+    return '--qr-base needs an https address, for example --qr-base https://classic-cafe-menu.synctect.com';
+  }
+  if (/\s/.test(raw)) return `--qr-base must not contain spaces: "${raw}"`;
+  if (raw.endsWith('/')) return `--qr-base must not end with a slash: "${raw}"`;
+  if (/[?#]/.test(raw)) {
+    return `--qr-base must be only the site address - no path, query or fragment: "${raw}"`;
+  }
+
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return `--qr-base is not a valid URL: "${raw}"`;
+  }
+
+  if (url.protocol !== 'https:') {
+    return `--qr-base must use https, not "${url.protocol.replace(/:$/, '')}": "${raw}"`;
+  }
+  if (url.username || url.password) {
+    return `--qr-base must not carry a username or password: "${raw}"`;
+  }
+  if (url.pathname !== '/') return `--qr-base must be only the site address - no path: "${raw}"`;
+  if (url.search || url.hash) {
+    return `--qr-base must be only the site address - no query or fragment: "${raw}"`;
+  }
+  return null;
+}
+
+let qrBase = null;
+if (qrBaseArg !== null) {
+  const problem = qrBaseProblem(qrBaseArg);
+  if (problem) {
+    console.error(`\n  ${problem}\n\n  Nothing was written.\n`);
+    process.exit(1);
+  }
+  qrBase = new URL(qrBaseArg).origin;
 }
 
 /* ------------------------------------------------------------ DATA_DIR guard */
@@ -416,22 +490,23 @@ if (tablesFileArg !== null) {
 }
 
 /*
- * The table list is for a new config only. Refusing an existing config before
- * anything is created is what keeps a second run from changing a list the café
- * may already have edited by hand.
+ * The table list and the QR address are for a new config only. Refusing an
+ * existing config before anything is created is what keeps a second run from
+ * changing values the café may already have edited by hand.
  */
 const CONFIG_PATH = join(TARGET, 'config.json');
 let packConfig = null;
+const writesConfig = tableNames !== null || qrBase !== null;
 
-if (tableNames) {
+if (writesConfig) {
   if (existsSync(CONFIG_PATH)) {
     console.error(
       '\n  This trial folder already has config.json:\n\n' +
       `    ${CONFIG_PATH}\n\n` +
-      "  --tables and --tables-file only set the table list when this run creates\n" +
-      "  the config. An existing trial folder's config is never changed.\n" +
+      "  --tables, --tables-file and --qr-base only set values when this run\n" +
+      "  creates the config. An existing trial folder's config is never changed.\n" +
       '  Nothing was written.\n\n' +
-      '  Run again without the option to add people, or choose a new DATA_DIR.\n'
+      '  Run again without the options to add people, or choose a new DATA_DIR.\n'
     );
     process.exit(1);
   }
@@ -471,6 +546,13 @@ if (tableNames) {
     tables: tableEntries(tableNames),
     rooms: []
   };
+}
+
+if (qrBase !== null) {
+  packConfig.qr = { ...(packConfig.qr ?? {}), baseUrl: qrBase };
+}
+
+if (writesConfig) {
   /* wx: this run promised not to overwrite a config, and this enforces it even
      if a file appears after the guard above. */
   writeFileSync(CONFIG_PATH, `${JSON.stringify(packConfig, null, 2)}\n`, { flag: 'wx' });
@@ -575,6 +657,9 @@ if (tableNames) {
   console.log(`  Tables: ${tableNames.length}; rooms: 0 (written to config.json)`);
 } else {
   console.log('  Tables: from the Classic Café demo pack');
+}
+if (qrBase !== null) {
+  console.log(`  QR base: ${qrBase} (written to config.json)`);
 }
 console.log('  Customer ordering stays off: the pack sets service.customerOrdering to false.');
 
