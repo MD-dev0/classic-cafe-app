@@ -4,7 +4,9 @@ Status: **persistent café trial, not the live V1 install.** Written on 2026-11-
 against the build at commit `6105c49` plus this document. Updated on 2026-11-24:
 the server boot output now names its data folder and staff-account count, the
 sign-in warning names the real username first, section 13 covers a refused
-sign-in, and section 4.1 adds the table list for a new trial folder.
+sign-in, and section 4.1 adds the table list for a new trial folder. Updated on
+2026-11-25: section 9 now documents `npm run nightly`, its 14-backup retention,
+the USB copy, exit codes, the empty-backup rule and the `restore-copy` rehearsal.
 
 This runbook is for a fresh Windows café PC that will run the Classic Café trial
 on the café's private staff network. It covers setup, the daily backup, adding a
@@ -36,8 +38,9 @@ The trial is **not**:
 
 - a deployment to the internet;
 - the finished V1. Slice 3C (three-state item availability), Slice 4
-  (void/edit and the audit screens) and Slice 5 (owner summary, expenses and the
-  nightly backup command) are not built yet;
+  (void/edit and the audit screens) and the Slice 5 owner summary and expenses
+  are not built yet. The Slice 5 nightly backup command **is** built; see
+  section 9;
 - encrypted. V1 has no HTTPS, so passwords cross the local network as plain HTTP.
   That is why the server must stay on the private staff Wi-Fi, never the
   customer Wi-Fi and never the internet;
@@ -433,80 +436,182 @@ reboot before the café relies on it.
 
 ---
 
-## 9. Daily backup and restore check
+## 9. Nightly backup, restore check and restore rehearsal
 
-### 9.1 What these two commands really do
+### 9.1 What `npm run nightly` does
 
-Verified on 2026-11-23 by running them against a throwaway trial folder:
+`npm run nightly` is the daily command. It:
 
-- **`npm run backup` honours `DATA_DIR` for reading.** It reads `orders.db`,
-  `config.json` and `menu.json` from `DATA_DIR`, and writes a new
-  `data-backup-<timestamp>/` folder under `BACKUP_ROOT`. `BACKUP_ROOT` defaults
-  to the application folder, not `DATA_DIR`. It deliberately does not copy
-  `.session-secret`.
-- **`npm run restore-check` does not honour `DATA_DIR` or `BACKUP_ROOT` when it
-  looks for the newest backup.** With no argument it scans the **application
-  folder** for `data-backup-*`. A path given as an argument is resolved from the
-  application folder; an absolute Windows path such as `C:\...` is joined onto
-  the application folder and fails. Use a path relative to the application
-  folder, for example `..\ClassicCafeBackups\data-backup-...`.
+1. refuses a `BACKUP_ROOT` that is a drive root, the repository or application
+   folder, or `DATA_DIR` (or a folder inside either);
+2. takes a consistent copy with the existing `scripts/backup.js` mechanism
+   (`VACUUM INTO`), not a plain file copy of a live SQLite file;
+3. writes `orders.db`, `config.json` and `menu.json` into
+   `BACKUP_ROOT\data-backup-<timestamp>-nightly\`; it never copies
+   `.session-secret`;
+4. runs `npm run restore-check` against that exact new folder;
+5. only if that passes, keeps the newest 14 **marked nightly** folders and
+   deletes older ones;
+6. optionally copies the new folder to `BACKUP_COPY_DIR`, the USB drive.
 
-Keep `BACKUP_ROOT` on the same drive as the application folder so the relative
-path works. If backups are inside the application folder, `npm run restore-check`
-with no argument finds the newest one, but an app-folder rename during an update
-leaves them behind in the old folder.
+The backup contains staff password hashes and the venue config. Treat every
+backup and the USB drive as private. Never email a backup, upload it to shared
+storage, or put it on a cloud drive.
 
-The backup contains staff password hashes. Keep the backup folder private.
+Retention deletes only direct children of `BACKUP_ROOT` whose name matches
+`data-backup-*-nightly` and which carry the `.nightly-backup.json` marker the
+nightly script writes. It never deletes the newest backup, a manual
+`npm run backup` folder, an unmarked folder, or a nested folder. If the new
+backup fails its restore check, nothing is deleted.
 
-### 9.2 The daily commands
+### 9.2 Exit codes and output
 
-After service, or at least once a day:
+- `0` = PASS.
+- `1` = FAIL: backup, restore check or retention failed.
+- `2` = WARN: local backup PASS, USB copy failed. The local backup is still valid.
+
+The local result and USB result are separate lines:
+
+```text
+Local: PASS - C:\ClassicCafeBackups\data-backup-20261125-233000-nightly
+Restore check: PASS; retention kept 14, removed 0.
+USB: copied to E:\ClassicCafeBackupCopy\data-backup-20261125-233000-nightly
+```
+
+USB states are exactly `USB: not set`, `USB: copied to <folder>` or
+`USB: FAILED - <reason>`. If the USB is unplugged or unwritable, the command
+prints `WARN` and exits 2; do not ignore it, but the local backup is still
+usable.
+
+### 9.3 Run it by hand
 
 ```cmd
 cd /d C:\classic-cafe-app
 set DATA_DIR=C:\ClassicCafeTrial
 set BACKUP_ROOT=C:\ClassicCafeBackups
-npm.cmd run backup
+set BACKUP_COPY_DIR=E:\ClassicCafeBackupCopy
+npm.cmd run nightly
 ```
 
-The output names the exact folder it wrote, for example:
+`BACKUP_ROOT` is required: `npm run nightly` refuses the application folder as a
+backup root. Use a folder outside the repository and outside `DATA_DIR`.
 
-```text
-Wrote C:\ClassicCafeBackups\data-backup-20261123-143012
-  orders.db        100.0 KiB, 12 order(s), 24 line(s)
-```
+### 9.4 Schedule it with Task Scheduler
 
-Read the folder name. Then run the restore check against **that** folder:
+**Unverified:** these Task Scheduler steps have not been run on the café PC. The
+commands and settings are exact; the Windows screens and the stored account may
+differ.
+
+Create a wrapper outside the repository, at `C:\ClassicCafeTrial\run-nightly.cmd`:
 
 ```cmd
-npm.cmd run restore-check -- "..\ClassicCafeBackups\data-backup-20261123-143012"
+@echo off
+if not exist "C:\ClassicCafeBackups" mkdir "C:\ClassicCafeBackups"
+set DATA_DIR=C:\ClassicCafeTrial
+set BACKUP_ROOT=C:\ClassicCafeBackups
+set BACKUP_COPY_DIR=E:\ClassicCafeBackupCopy
+cd /d C:\classic-cafe-app
+npm.cmd run nightly >> "C:\ClassicCafeBackups\nightly.log" 2>&1
+exit /b %ERRORLEVEL%
 ```
 
-A good result ends with:
+Then:
 
-```text
-The backup opens and reads.
+1. Open Task Scheduler (`taskschd.msc`) and choose **Create Task** (not Create
+   Basic Task). Name it `Classic Cafe nightly backup`.
+2. **General:** choose **Run whether user is logged on or not**. This stores the
+   Windows account password; update the task if that password changes.
+3. **Triggers → New → Daily**, start **23:30** — a time the PC is on. Change it
+   to the café's closing time if 23:30 is not suitable.
+4. **Actions → New → Start a program**:
+   - Program/script: `C:\Windows\System32\cmd.exe`
+   - Add arguments: `/c "C:\ClassicCafeTrial\run-nightly.cmd"`
+   - Start in: `C:\ClassicCafeTrial`
+5. **Conditions:** clear **Start the task only if the computer is on AC power**
+   if the PC is a desktop. Tick **Wake the computer to run this task** only if
+   you want the PC to wake for it.
+6. **Settings:** tick **Run task as soon as possible after a scheduled start is
+   missed**. Tick **If the task fails, restart every 5 minutes**, up to 3 times.
+   Clear **Stop the task if it runs longer than**, or set it to 1 hour.
+7. Save. The exact command line Task Scheduler runs is:
+
+   ```text
+   C:\Windows\System32\cmd.exe /c "C:\ClassicCafeTrial\run-nightly.cmd"
+   ```
+
+8. Check the next morning: open Task Scheduler, select the task, and read
+   **Last Run Result**. `0x0` is PASS, `0x1` is FAIL, `0x2` is WARN (USB
+   failed). Open `C:\ClassicCafeBackups\nightly.log` for the printed lines.
+9. To inspect the task from CMD:
+
+   ```cmd
+   schtasks /Query /TN "Classic Cafe nightly backup" /V /FO LIST
+   ```
+
+If the PC was off at 23:30, the missed-run setting starts the task as soon as
+the PC is back on.
+
+### 9.5 Restore rehearsal with `restore-copy`
+
+`restore-check` proves a backup opens. `restore-copy` also writes a separate copy
+so you can open it and compare the counts. It never writes into live data.
+
+Choose a new, empty folder outside the repository and outside `DATA_DIR`:
+
+```cmd
+cd /d C:\classic-cafe-app
+set DATA_DIR=C:\ClassicCafeTrial
+set BACKUP_ROOT=C:\ClassicCafeBackups
+npm.cmd run restore-copy -- "C:\ClassicCafeBackups\data-backup-20261125-233000-nightly" "C:\ClassicCafeRestoreRehearsal-20261125"
 ```
 
-and exits 0. A failure exits non-zero. Do not update the app, and do not trust
-that backup, until this passes.
+The command refuses:
 
-Important: `restore-check` reports a backup with **zero orders** as a problem.
-That is deliberate: an empty snapshot is what a failed backup looks like from
-the outside. Before the trial has its first order, take one test order first, or
-expect the check to report `The copy contains no orders`. After real orders
-exist, a zero-order result is a warning, not a clean result.
+- a target that is not empty;
+- a target that is a file;
+- the live `DATA_DIR`, or any folder inside it;
+- any folder inside the repository;
+- a backup path that does not exist.
 
-There is **no combined nightly command in this build**. `npm run nightly` does
-not exist yet (Slice 5 is not done). Run the two commands by hand, or schedule
-only the backup and still run the restore check by hand against the new folder.
-The backup script has no automatic pruning; keep old backups and watch disk
-space. Do not delete backups without the owner's decision.
+It copies `orders.db`, `config.json` and `menu.json`, never `.session-secret`,
+runs `PRAGMA integrity_check`, and prints the order and account counts. A good
+result ends with `The restored copy opens and reads.` The live folder is not
+touched.
 
-There is also **no restore command** in this build. `restore-check` only reads and
-proves the copy opens. Copying a backup back over a live database is not covered
-here; ask before doing it. The backup does not include `.session-secret` or the
-trial marker, so a restore is not a one-step folder copy.
+To open the rehearsal on another port:
+
+```cmd
+cd /d C:\classic-cafe-app
+set DATA_DIR=C:\ClassicCafeRestoreRehearsal-20261125
+set PORT=3126
+npm.cmd start
+```
+
+Then open `http://localhost:3126/staff` and sign in with a known account. The
+server creates a new `.session-secret`; the restored staff table and their hashes
+are the ones from the backup. Do not point the live server at this folder. Stop
+it with `Ctrl+C` when the check is done.
+
+**Unverified:** a restore rehearsal with real café data on the café PC. The
+refusal rules and the copy comparison are covered by `npm.cmd test`.
+
+### 9.6 The empty-backup rule
+
+Before 2026-11-25, `restore-check` treated **any** backup with zero orders as a
+failure.
+
+Now:
+
+- an empty backup **fails** when the live database in `DATA_DIR` has orders;
+- an empty backup **passes with a printed note** when the live database is
+  readable and has no orders (a new trial folder);
+- an empty backup **fails** with `No live database found in DATA_DIR - wrong
+  folder?` when there is no live database at all, because that usually means
+  `DATA_DIR` points at the wrong folder.
+
+`npm run backup` and `npm run restore-check` still work by hand. `restore-check`
+now looks under `BACKUP_ROOT` when it is set and accepts an absolute Windows
+path. Manual backup folders are never pruned by `npm run nightly`.
 
 ---
 
@@ -695,9 +800,9 @@ The trial data is outside the application folder, so replacing the app does not
 touch orders or accounts. Do the backup first anyway.
 
 1. **Back up and prove the backup** using section 9. Do not continue unless the
-   restore check says `The backup opens and reads.` If the trial has no orders
-   yet, create one test order first; the restore check reports an empty snapshot
-   as a problem by design.
+   restore check says `The backup opens and reads.` A backup of a trial folder
+   with no orders yet passes with a printed note; one test order still proves
+   more, so create one if the trial is otherwise empty.
 2. **Stop the server** with `Ctrl+C` in its window. If Task Scheduler started it,
    stop the task or the process.
 3. **Unzip the new build into a new folder**, for example
@@ -760,9 +865,9 @@ does not come back, keep using paper and call the person who supports the PC.
 
 ## 16. What was verified, and what was not
 
-### Verified in this repository on 2026-11-24
+### Verified in this repository on 2026-11-25
 
-- `npm.cmd test` passes **86 tests**: 23 hosting and 63 V1.
+- `npm.cmd test` passes **96 tests**: 23 hosting and 73 V1.
 - `scripts/add-staff.js` prints the sign-in card, rejects placeholder and unsafe
   usernames, and warns when the username is not the lowercase first word of the
   display name. The warning names the real username first, for example
@@ -781,9 +886,26 @@ does not come back, keep using paper and call the person who supports the PC.
   `config.json` are refused before anything is written. `demo/classic-cafe/`
   and `data/` stay unchanged.
 - `npm run backup` reads `DATA_DIR` and writes to `BACKUP_ROOT`; it copies
-  `orders.db`, `config.json` and `menu.json`, not `.session-secret`.
-- `npm run restore-check` opens a named backup, runs `PRAGMA integrity_check`,
-  counts orders and exits non-zero when the copy has no orders.
+  `orders.db`, `config.json` and `menu.json`, not `.session-secret`. `menu.json`
+  now falls back to the shipped menu when `DATA_DIR` has none.
+- `npm run restore-check` looks under `BACKUP_ROOT` when it is set, accepts an
+  absolute Windows path, opens the copy read-only and runs
+  `PRAGMA integrity_check`.
+- The empty-backup rule is tested in both directions: an empty copy fails when
+  the live database has orders, passes with a note when the live database is
+  readable and empty, and fails with `No live database found in DATA_DIR - wrong
+  folder?` when there is no live database.
+- `npm run nightly` takes a backup, passes the restore check, keeps the newest
+  14 marked nightly folders, leaves manual and unmarked folders alone, copies to
+  a temp USB folder, and returns `0` for PASS and `2` for local PASS with a USB
+  failure. A restore-check failure deletes nothing.
+- `npm run nightly` refuses a drive root, the live `DATA_DIR`, the application
+  folder/repository, and a folder inside the repository before it starts a
+  backup.
+- `npm run restore-copy` restores an identical separate copy: the order rows,
+  account rows and `config.json` match the backup, and the live database is not
+  touched. Every refusal (non-empty target, live `DATA_DIR`, a folder inside it,
+  the repository, a file, a missing backup, missing arguments) is tested.
 - The server binds `127.0.0.1` without `HOST`, and the code prints the LAN
   addresses when `HOST=0.0.0.0`. The automated hosting suite covers the default
   loopback bind.
@@ -808,8 +930,13 @@ does not come back, keep using paper and call the person who supports the PC.
 - The BIOS/UEFI **Restore on AC Power Loss** setting.
 - A full power-cut and recovery test.
 - Reachability from a real staff phone on the café network.
-- An actual restore from a backup. Only the restore **check** was run; no restore
-  command exists in this build.
+- The Task Scheduler nightly task: creating it, the 23:30 trigger, the stored
+  Windows account, and the **Run task as soon as possible after a scheduled
+  start is missed** setting.
+- The real USB drive letter and a USB copy to the café's own drive.
+- A restore rehearsal with real café data on the café PC. The refusal rules and
+  the matching-copy comparison are tested here, but no café data has been
+  restored on the café PC.
 - The café's internet exposure. The trial must not be exposed; if unsure, keep
   `HOST` unset and keep the router's port forwarding closed.
 
@@ -834,4 +961,10 @@ the server on the customer Wi-Fi, or forward a port to make the trial work.
 - [ ] Staff Wi-Fi and customer Wi-Fi are separate.
 - [ ] A reboot starts the server automatically.
 - [ ] One test order was created, backed up, and the restore check passed.
+- [ ] `npm run nightly` prints `Local: PASS` and `USB: copied` when the USB is
+      connected; the USB drive and all backups stay private.
+- [ ] Task Scheduler runs the nightly task at 23:30, with **Run task as soon as
+      possible after a scheduled start is missed** ticked.
+- [ ] A `restore-copy` rehearsal into a new folder prints matching order and
+      account counts.
 - [ ] The guest page shows a menu but no cart and no send button.

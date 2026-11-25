@@ -118,8 +118,9 @@ DEMO_MODE=1 npm run reset-demo -- --yes
 ```
 
 The menu, venue settings, `config.json` and staff password hashes are untouched.
-A backup root can be moved with `BACKUP_ROOT`; unset, backups stay beside the
-repository as usual.
+A backup root can be moved with `BACKUP_ROOT`; unset, `npm run backup` stays
+beside the repository as before. `npm run nightly` requires an explicit
+`BACKUP_ROOT` outside the application folder.
 
 `GET /healthz` returns `{"ok":true}` without touching the database, for a host or
 uptime check.
@@ -661,7 +662,9 @@ npm run check:deps  # proves the app imports nothing outside node:
 npm run test:e2e    # the full gate over real HTTP (server must be running,
                     # and E2E_STAFF_USERNAME / E2E_STAFF_PASSWORD set - see below)
 npm run backup           # a consistent copy of the database, server running
-npm run restore-check    # open the newest backup and count the orders in it
+npm run restore-check    # open a backup, check it and count the orders in it
+npm run nightly          # backup, restore check, keep 14, optional USB copy
+npm run restore-copy     # restore a backup into a new empty folder
 npm run audit            # the last 20 audit rows, read-only, never the detail
 npm run reset-demo       # DEMO_MODE=1 and --yes required; backs up first
 ```
@@ -741,11 +744,32 @@ itself and lands as a single file, so no `-wal` has to come along for the copy t
 be complete. `config.json` and `menu.json` are copied with it; the live
 `data/.session-secret` deliberately is not.
 
-`npm run restore-check` opens the most recent backup (or one you name), runs
-`PRAGMA integrity_check`, and counts the orders and lines in it. A backup nobody
-has opened is a belief, not a backup — and a snapshot with zero orders is what a
-failed backup looks like from the outside, so that is reported as a problem
-rather than as a clean result. It only ever reads.
+`npm run restore-check` opens the most recent backup under `BACKUP_ROOT` (or one
+you name; an absolute path is used as given), runs `PRAGMA integrity_check`, and
+counts the orders and lines in it. It only ever reads. A backup nobody has opened
+is a belief, not a backup. An empty copy fails when the live `DATA_DIR` database
+has orders, passes with a printed note when the live database is readable and
+empty, and fails with `No live database found in DATA_DIR - wrong folder?` when
+there is no live database at all.
+
+`npm run nightly` runs the same consistent backup with the `nightly` label,
+checks that exact new folder, and only after it passes keeps the newest 14 marked
+`data-backup-*-nightly` folders. Retention deletes only direct children of
+`BACKUP_ROOT` that match that name and carry the `.nightly-backup.json` marker;
+the newest folder, manual backups, unmarked folders and nested folders are never
+deleted. If `BACKUP_COPY_DIR` is set, the new folder is copied there. Exit codes
+are `0` PASS, `1` FAIL and `2` local PASS with a USB copy failure; the local and
+USB results are printed on separate lines.
+
+Backups contain staff password hashes and the venue config. Keep the backup
+folder and the USB drive private: never email a backup, upload it to shared
+storage, or put it on a cloud drive.
+
+`npm run restore-copy` writes a chosen backup into a new empty folder outside the
+repository and outside `DATA_DIR`. It refuses a non-empty target, a file, the
+live data folder or anything inside it, and any folder inside the repository. It
+copies `orders.db`, `config.json` and `menu.json`, never `.session-secret`, then
+runs `PRAGMA integrity_check` and prints the order and account counts.
 
 The server also folds the write-ahead log back into `orders.db` at boot and on a
 clean `SIGINT`/`SIGTERM`, after in-flight requests have finished, so an orderly

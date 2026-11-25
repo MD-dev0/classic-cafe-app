@@ -212,15 +212,13 @@ Changed existing check: the `add-staff.js` username rule was
 `/^[a-z0-9._-]{1,64}$/` plus a placeholder-name list. This is stricter, not
 weaker, and no check was removed.
 
-Verified for the runbook, against a throwaway trial folder: `npm run backup`
-reads `DATA_DIR` for `orders.db`, `config.json` and `menu.json`, and writes
-under `BACKUP_ROOT` (default the application folder), not into `DATA_DIR`.
-`npm run restore-check` does **not** honour `DATA_DIR` or `BACKUP_ROOT` when it
-looks for the newest backup; it scans the application folder, and an explicit
-path is resolved from there, so an absolute Windows path fails. `docs/TRIAL.md`
-uses a relative `..\ClassicCafeBackups\...` path and says this plainly. The
-combined nightly command (`npm run nightly`) is still part of Slice 5 and does
-not exist yet.
+Verified for the runbook, against a throwaway trial folder on 2026-11-23:
+`npm run backup` reads `DATA_DIR` for `orders.db`, `config.json` and `menu.json`,
+and writes under `BACKUP_ROOT` (default the application folder), not into
+`DATA_DIR`. At that time `npm run restore-check` did **not** honour `DATA_DIR` or
+`BACKUP_ROOT`, did not accept an absolute Windows path, and treated every empty
+backup as a failure; `npm run nightly` did not exist. Those three gaps are
+superseded by 5a-backup below.
 
 ### Trial table list option (2026-11-24)
 
@@ -236,6 +234,69 @@ New tests cover both modes, every refusal, and the existing-config refusal with
 an account, config and database assertion. `npm.cmd test` passes **86 tests**
 (23 hosting, 63 V1). No existing check was changed, removed or weakened. No
 slice is ticked.
+
+## Slice 5 progress
+
+- [x] 5a-backup — nightly backup, restore check and restore rehearsal (2026-11-25)
+- [ ] Owner summary and expenses — not started
+
+2026-11-25, two commits:
+
+- `6506a6c` — code and tests: `scripts/backup-paths.js`, `scripts/nightly.js`,
+  `scripts/restore-copy.js`, `scripts/backup.js`, `scripts/restore-check.js`,
+  `scripts/test-v1.js`, `package.json`.
+- this docs commit — `docs/TRIAL.md`, `README.md`, `PROGRESS.md`.
+
+`npm run nightly` takes the existing `VACUUM INTO` backup with the `nightly`
+label, checks `orders.db`, `config.json` and `menu.json`, runs `restore-check`
+on the exact new folder, and only then keeps the newest 14 marked
+`data-backup-*-nightly` folders. Retention deletes only direct children of
+`BACKUP_ROOT` with that name and the `.nightly-backup.json` marker; it never
+deletes the newest folder, a manual backup, an unmarked folder or a nested
+folder, and it does nothing when the new backup fails its restore check. It
+refuses a drive root, the live `DATA_DIR`, the application folder/repository,
+and a folder inside either. `BACKUP_COPY_DIR` optionally receives the new
+folder. Exit codes are `0` PASS, `1` FAIL and `2` local PASS with a USB failure;
+the local and USB lines print separately.
+
+`npm run restore-copy` writes a chosen backup into a new empty folder outside the
+repository and outside `DATA_DIR`, copies `orders.db`, `config.json` and
+`menu.json` (never `.session-secret`), runs `PRAGMA integrity_check`, and prints
+the order and account counts. It refuses a non-empty target, a file, the live
+`DATA_DIR` or anything inside it, and any folder inside the repository. It never
+overwrites live data.
+
+Changed checks and behaviour, before and after:
+
+- **Newest backup lookup** — before: `restore-check` scanned only the
+  application folder. After: it scans `BACKUP_ROOT` when set, else the
+  application folder.
+- **Explicit backup path** — before: a path was joined onto the application
+  folder, so an absolute Windows path failed. After: an absolute path is used as
+  given; a relative path is still resolved from the application folder.
+- **Empty backup** — before: any 0-order copy failed. After: it fails only when
+  the live `DATA_DIR` database has orders; it passes with a note when the live
+  database is readable and empty; an absent live database fails with
+  `No live database found in DATA_DIR - wrong folder?`; an unreadable live
+  database also fails.
+- **`backup.js` menu source (behaviour change)** — before: `menu.json` was
+  copied only if it existed in `DATA_DIR`, otherwise it was skipped. After:
+  `dataFile('menu.json')` is used, so the shipped menu is copied when the data
+  folder has none. The database copy is unchanged (`VACUUM INTO`).
+- **Retention** — before: no pruning; old backups were kept forever. After:
+  after a passed restore check, the newest 14 marked nightly folders are kept and
+  older marked ones are deleted. This is the owner-approved exception to the
+  no-delete rule, limited to folders nightly itself created.
+- **Nightly exit codes** — before: no command. After: `0` PASS, `1` FAIL,
+  `2` WARN when the local backup passed but the USB copy failed.
+
+New tests cover `BACKUP_ROOT` and absolute-path lookup, all three empty-backup
+cases, nightly PASS, nightly FAIL with no pruning, every retention guard, the
+14-folder limit with manual/unmarked/nested folders, USB WARN, restore-copy
+matching counts, and every restore-copy refusal. `npm.cmd test` passes **96
+tests** (23 hosting, 73 V1). No existing check was removed or weakened. No slice
+is ticked: Slice 5 still needs the owner summary, expenses and the owner's phone
+check.
 
 ## Before go-live
 
@@ -262,6 +323,12 @@ The owner checklist before the café uses this app. Every line must be true.
       that only works on one host. The café start script sets `HOST=0.0.0.0`
       explicitly.
 - [ ] Confirm the restore test has passed.
+- [ ] Confirm `npm run nightly` prints `Local: PASS` and `USB: copied`, and that
+      the Task Scheduler missed-run setting is on.
+- [ ] Confirm a `restore-copy` rehearsal prints matching order and account
+      counts.
+- [ ] Confirm backups and the USB drive stay private: password hashes and venue
+      config are inside, so they are never emailed or put on shared storage.
 - [ ] Disable demo mode and reset features on the café install (reset-demo requires DEMO_MODE=1 and --yes, no reset HTTP endpoint; off by default).
 
 ## Notes
