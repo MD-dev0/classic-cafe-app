@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs';
 import {
   readMenu, db, nextOrderId, nowIso, readOrders, readOrder, readHistory, STATUSES, readSettings, writeSettings,
   setSoldOut, readStock, audit
 } from './db.js';
-import { config, qrBaseUrl, demoMode, customerOrdering } from './config.js';
+import { config, qrBaseUrl, demoMode, customerOrdering, DATA_DIR, ROOT, dataFile, reload } from './config.js';
 import { qrToSVG } from './qr.js';
+import {
+  dataDirEditProblem, saveMenuFile, restoreMenuFile, PRICE_MIN, PRICE_MAX
+} from './menu-store.js';
+import { savePhotoPair, validatePhotoPayload } from './menu-photos.js';
 import {
   verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE,
   normalizeRole, hasRole, findStaff, listStaff, hashPassword, generateTemporaryPassword,
@@ -38,6 +43,13 @@ async function readBody(req, limit = 64 * 1024) {
     throw new Error('invalid JSON');
   }
 }
+
+/*
+ * Two 120 KB WebP files become roughly 320 KB of base64, plus JSON. The cap is
+ * close enough to refuse a flood and high enough for the documented contract;
+ * each photograph is checked against its own 120 KB ceiling after decoding.
+ */
+const MENU_EDIT_BODY_LIMIT = 512 * 1024;
 
 const defaultLang = () => config().copy?.defaultLanguage ?? 'en';
 
@@ -655,6 +667,238 @@ const routes = [
           const f = flags.get(item.id) ?? { soldOut: false, available: false };
           return { ...item, soldOut: f.soldOut, available: f.available && !f.soldOut };
         })
+      });
+    }
+  },
+
+  {
+    /*
+     * Manager menu editing: price and photograph only.
+     *
+     * Names, descriptions, sections, adding and deleting dishes stay out of
+     * this slice, and the request body is never allowed to say which file to
+     * write or what a dish is called. The master copy is DATA_DIR/menu.json;
+     * MENU_ITEMS is updated in the same save so the board, composer and guest
+     * menu see the change on their next fetch, without a restart.
+     *
+     * The role gate above runs before this handler, so anonymous callers get
+     * 401 and waiter, kitchen, owner and unknown roles get 403 before the body
+     * is read. The session cookie is the existing HttpOnly, SameSite=Strict one
+     * every other staff write uses.
+     */
+    method: 'PATCH',
+    path: /^\/api\/menu\/items\/([^/]+)$/,
+    staffOnly: true,
+    roles: ['manager'],
+    handle: async (req, res, ctx) => {
+      const id = Number(ctx.match[1]);
+      if (!Number.isInteger(id) || id < 1) {
+        return json(res, 400, {
+          error: 'menu item id must be a positive whole number',
+          code: 'BAD_ITEM_ID'
+        });
+      }
+
+      /*
+       * The default DATA_DIR is inside the repository. The café folder is not,
+       * and this editor refuses to write anywhere else: never data/, demo/ or
+       * public/. The refusal happens before the body is read or a file named.
+       */
+      const guard = dataDirEditProblem(DATA_DIR, ROOT);
+      if (guard) {
+        return json(res, 409, { error: guard, code: 'DATA_DIR_NOT_WRITABLE' });
+      }
+
+      const row = db
+        .prepare('SELECT id, name, price, image_url, retired FROM MENU_ITEMS WHERE id = ?')
+        .get(id);
+      if (!row || row.retired) {
+        return json(res, 404, { error: 'no such menu item', code: 'NO_SUCH_ITEM' });
+      }
+
+      let body;
+      try {
+        body = await readBody(req, MENU_EDIT_BODY_LIMIT);
+      } catch {
+        return json(res, 413, {
+          error: 'the photo upload is too large',
+          code: 'PAYLOAD_TOO_LARGE'
+        });
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return json(res, 400, {
+          error: 'send a price, a photo, or both',
+          code: 'BAD_BODY'
+        });
+      }
+
+      const hasPrice = Object.prototype.hasOwnProperty.call(body, 'price');
+      const hasPhoto = Object.prototype.hasOwnProperty.call(body, 'photo');
+      if (!hasPrice && !hasPhoto) {
+        return json(res, 400, {
+          error: 'send a price, a photo, or both',
+          code: 'NOTHING_TO_CHANGE'
+        });
+      }
+
+      let nextPrice = row.price;
+      if (hasPrice) {
+        if (
+          typeof body.price !== 'number' ||
+          !Number.isInteger(body.price) ||
+          body.price < PRICE_MIN ||
+          body.price > PRICE_MAX
+        ) {
+          return json(res, 400, {
+            error: `price must be a whole number of birr from ${PRICE_MIN} to ${PRICE_MAX}`,
+            code: 'BAD_PRICE'
+          });
+        }
+        nextPrice = body.price;
+      }
+
+      const currentPhoto = row.image_url ?? null;
+      let nextPhoto = currentPhoto;
+      let photoBuffers = null;
+      if (hasPhoto) {
+        if (body.photo === null) {
+          nextPhoto = null;
+        } else {
+          const checked = validatePhotoPayload(body.photo);
+          if (checked.error) {
+            return json(res, checked.error.status ?? 400, {
+              error: checked.error.message,
+              code: checked.error.code
+            });
+          }
+          photoBuffers = checked;
+        }
+      }
+
+      const photoWillChange = hasPhoto && (photoBuffers !== null || currentPhoto !== null);
+      if (nextPrice === row.price && !photoWillChange) {
+        return json(res, 200, {
+          item: { id: row.id, price: row.price, image_url: currentPhoto },
+          changed: []
+        });
+      }
+
+      let oldBytes;
+      let menu;
+      try {
+        oldBytes = readFileSync(dataFile('menu.json'));
+        menu = JSON.parse(oldBytes.toString('utf8'));
+      } catch {
+        return json(res, 500, {
+          error: 'the menu file could not be read',
+          code: 'MENU_NOT_READABLE'
+        });
+      }
+
+      const entry = (menu.items ?? []).find((item) => Number(item.id) === id);
+      if (!entry) {
+        return json(res, 404, { error: 'no such menu item', code: 'NO_SUCH_ITEM' });
+      }
+
+      const changed = [];
+      if (hasPrice && nextPrice !== row.price) {
+        entry.price = nextPrice;
+        changed.push('price');
+      }
+
+      let photoChanged = false;
+      if (hasPhoto) {
+        if (photoBuffers) {
+          let saved;
+          try {
+            saved = savePhotoPair({
+              dataDir: DATA_DIR,
+              id,
+              card: photoBuffers.card,
+              large: photoBuffers.large
+            });
+          } catch {
+            return json(res, 500, {
+              error: 'the photo could not be written',
+              code: 'PHOTO_WRITE_FAILED'
+            });
+          }
+          nextPhoto = saved.imageUrl;
+          entry.photo = saved.imageUrl;
+          delete entry.image_url;
+          photoChanged = true;
+        } else if (currentPhoto !== null) {
+          delete entry.photo;
+          delete entry.image_url;
+          photoChanged = true;
+        }
+      }
+      if (photoChanged) changed.push('photo');
+
+      try {
+        saveMenuFile({ dataDir: DATA_DIR, oldBytes, menu });
+      } catch {
+        return json(res, 500, {
+          error: 'the menu file could not be written; the old menu is untouched',
+          code: 'MENU_WRITE_FAILED'
+        });
+      }
+
+      /*
+       * The file is the master. The database is updated only after the file is
+       * safely in place, and the audit rows share that transaction. If the
+       * database save fails, the old file is put back atomically so the restart
+       * seed cannot pick up a half-saved edit.
+       */
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          db.prepare('UPDATE MENU_ITEMS SET price = ?, image_url = ? WHERE id = ?')
+            .run(nextPrice, nextPhoto, id);
+          if (changed.includes('price')) {
+            audit({
+              actor: ctx.staff.username,
+              actorName: ctx.staff.name,
+              role: ctx.staff.role,
+              action: 'menu.price_changed',
+              subject: String(id),
+              before: { price: row.price },
+              after: { price: nextPrice }
+            });
+          }
+          if (changed.includes('photo')) {
+            audit({
+              actor: ctx.staff.username,
+              actorName: ctx.staff.name,
+              role: ctx.staff.role,
+              action: 'menu.photo_changed',
+              subject: String(id),
+              before: { photo: currentPhoto },
+              after: { photo: nextPhoto }
+            });
+          }
+          db.exec('COMMIT');
+        } catch (err) {
+          db.exec('ROLLBACK');
+          throw err;
+        }
+      } catch {
+        try {
+          restoreMenuFile({ dataDir: DATA_DIR, bytes: oldBytes });
+        } catch {
+          /* The snapshot is still on disk; the response names the failure. */
+        }
+        return json(res, 500, {
+          error: 'the menu save failed; the old menu was restored',
+          code: 'MENU_SAVE_FAILED'
+        });
+      }
+
+      // Drop the memoised menu/config so the next read sees the new mtime.
+      reload();
+      json(res, 200, {
+        item: { id, price: nextPrice, image_url: nextPhoto },
+        changed
       });
     }
   },

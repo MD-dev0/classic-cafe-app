@@ -18,12 +18,16 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { dataDirEditProblem, PRICE_MAX, PRICE_MIN, snapshotMenu, writeMenuAtomic } from '../src/menu-store.js';
+import {
+  MENU_PHOTO_DIR, PHOTO_CARD, PHOTO_LARGE, PHOTO_MAX_BYTES
+} from '../src/menu-photos.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'classic-cafe-v1-'));
@@ -74,6 +78,12 @@ let currencyCode = '';
 let brandNameEn = '';
 let staffTableOrderId = '';
 let configText = '';
+let menuOriginalImage = null;
+let menuOldOrderId = '';
+let menuNewOrderId = '';
+let menuTargetPrice = 0;
+let menuPersistPrice = 0;
+let menuPhotoUrl = '';
 const cookies = {};
 
 const base = () => `http://127.0.0.1:${port}`;
@@ -278,6 +288,24 @@ async function stopServer(child) {
   ]);
 }
 
+async function startServer() {
+  server = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT,
+    env: cleanEnv({ HOST: '127.0.0.1', PORT: String(port), DATA_DIR }),
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  server.stdout.on('data', (chunk) => { serverOutput += chunk; });
+  server.stderr.on('data', (chunk) => { serverOutput += chunk; });
+  await waitForServer(server);
+}
+
+/** Stop and start on the same DATA_DIR, on a fresh port. Sessions stay valid. */
+async function restartServer() {
+  await stopServer(server);
+  port = await freePort();
+  await startServer();
+}
+
 /** One JSON request against the temporary server. */
 async function api(path, { method = 'GET', body, cookie } = {}) {
   const headers = {};
@@ -370,6 +398,67 @@ async function createStaffOrder(cookie, {
   return api('/api/staff/orders', { method: 'POST', cookie, body });
 }
 
+/**
+ * A WebP header of the requested canvas, with no image library involved.
+ *
+ * The server validates the RIFF/WEBP signature and the canvas in the header,
+ * exactly as the shipped lint does. These tests drive that contract; the real
+ * browser encoder is exercised by the 6B phone check.
+ */
+function webpFixture(width, height, size = 128) {
+  const buf = Buffer.alloc(Math.max(size, 32));
+  buf.write('RIFF', 0, 'latin1');
+  buf.writeUInt32LE(Math.max(0, buf.length - 8), 4);
+  buf.write('WEBP', 8, 'latin1');
+  buf.write('VP8X', 12, 'latin1');
+  buf.writeUInt32LE(10, 16);
+  const w = width - 1;
+  const h = height - 1;
+  buf[24] = w & 0xff;
+  buf[25] = (w >> 8) & 0xff;
+  buf[26] = (w >> 16) & 0xff;
+  buf[27] = h & 0xff;
+  buf[28] = (h >> 8) & 0xff;
+  buf[29] = (h >> 16) & 0xff;
+  return buf;
+}
+
+function photoPayload({
+  card = PHOTO_CARD,
+  large = PHOTO_LARGE,
+  cardSize = 128,
+  largeSize = 256
+} = {}) {
+  return {
+    card: webpFixture(card.width, card.height, cardSize).toString('base64'),
+    large: webpFixture(large.width, large.height, largeSize).toString('base64')
+  };
+}
+
+function menuEdit(cookie, body, id = itemId) {
+  return api(`/api/menu/items/${id}`, { method: 'PATCH', cookie, body });
+}
+
+async function menuItem(id = itemId) {
+  const menu = await api('/api/menu');
+  assert.equal(menu.status, 200);
+  return menu.body.items.find((item) => item.id === id);
+}
+
+function menuFileItem(dir, id = itemId) {
+  const file = JSON.parse(readFileSync(join(dir, 'menu.json'), 'utf8'));
+  return file.items.find((item) => Number(item.id) === id);
+}
+
+async function rawGet(path) {
+  const res = await fetch(`${base()}${path}`, { headers: { connection: 'close' } });
+  return {
+    status: res.status,
+    headers: res.headers,
+    body: Buffer.from(await res.arrayBuffer())
+  };
+}
+
 before(async () => {
   mkdirSync(DATA_DIR, { recursive: true });
   const example = JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
@@ -384,14 +473,7 @@ before(async () => {
   writeFileSync(join(DATA_DIR, 'config.json'), configText);
 
   port = await freePort();
-  server = spawn(process.execPath, ['server.js'], {
-    cwd: ROOT,
-    env: cleanEnv({ HOST: '127.0.0.1', PORT: String(port), DATA_DIR }),
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-  server.stdout.on('data', (chunk) => { serverOutput += chunk; });
-  server.stderr.on('data', (chunk) => { serverOutput += chunk; });
-  await waitForServer(server);
+  await startServer();
 
   const menu = await api('/api/menu');
   assert.equal(menu.status, 200);
@@ -399,6 +481,7 @@ before(async () => {
   assert.ok(item, 'the seeded menu has an orderable dish');
   itemId = item.id;
   itemPrice = item.price;
+  menuOriginalImage = item.image_url ?? null;
   otherItemId = menu.body.items.find((entry) => entry.available !== false && entry.id !== itemId)?.id ?? itemId;
 
   const config = await api('/api/config');
@@ -3105,5 +3188,303 @@ test('no temporary password, hash or plaintext password reached the audit log or
     assert.ok(!serverOutput.includes(password), 'no plaintext password is in the server output');
   }
   assert.equal(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'), configText, 'config.json stayed untouched');
+});
+
+/* ------------------------------------------- Slice 6A: manager menu editor */
+
+test('menu editing is manager-only and refuses every other role', async () => {
+  await signIn('winta');
+  await signIn('kebede');
+  await signIn('omar', OMAR_NEW);
+  const item = await menuItem();
+  const beforePrice = item.price;
+  const beforeRows = auditRows().filter((row) => /^menu\./.test(row.action)).length;
+
+  const anonymous = await menuEdit(null, { price: beforePrice + 1 });
+  assert.equal(anonymous.status, 401, 'anonymous menu edit is refused');
+  assert.equal(anonymous.body.code, 'UNAUTHENTICATED');
+
+  for (const [label, cookie] of [
+    ['waiter', cookies.winta],
+    ['kitchen', cookies.kebede],
+    ['owner', cookies.omar],
+    ['unknown role', cookies.nobody]
+  ]) {
+    const refused = await menuEdit(cookie, { price: beforePrice + 1 });
+    assert.equal(refused.status, 403, `${label} is refused`);
+    assert.equal(refused.body.code, 'FORBIDDEN', `${label} carries the stable code`);
+  }
+
+  assert.equal((await menuItem()).price, beforePrice, 'no refused role changed the price');
+  assert.equal(
+    auditRows().filter((row) => /^menu\./.test(row.action)).length,
+    beforeRows,
+    'no refused role wrote a menu audit row'
+  );
+});
+
+test('menu price editing is whole birr from 1 to 100000 and old orders keep their saved price', async () => {
+  await signIn('makeda', MAKEDA_SCRIPT);
+  const oldOrder = await createStaffOrder(cookies.makeda);
+  assert.equal(oldOrder.status, 201, JSON.stringify(oldOrder.body));
+  menuOldOrderId = oldOrder.body.order.id;
+
+  assert.equal((await menuItem()).price, itemPrice, 'the fixture starts at the seeded price');
+
+  for (const price of [0, PRICE_MAX + 1, 1.5, '650', null]) {
+    const refused = await menuEdit(cookies.makeda, { price });
+    assert.equal(refused.status, 400, `price ${String(price)} is refused`);
+    assert.equal(refused.body.code, 'BAD_PRICE', `price ${String(price)} has a stable code`);
+  }
+  assert.equal((await menuItem()).price, itemPrice, 'a refused price changes nothing');
+
+  for (const price of [PRICE_MIN, PRICE_MAX]) {
+    const saved = await menuEdit(cookies.makeda, { price });
+    assert.equal(saved.status, 200, `${price} is accepted: ${JSON.stringify(saved.body)}`);
+    assert.deepEqual(saved.body.changed, ['price']);
+    assert.equal((await menuItem()).price, price, `${price} is served by the API`);
+    assert.equal(menuFileItem(DATA_DIR).price, price, `${price} is written to DATA_DIR/menu.json`);
+  }
+
+  menuTargetPrice = [itemPrice + 1, itemPrice - 1, PRICE_MIN, PRICE_MAX - 2]
+    .find((price) => price >= PRICE_MIN && price <= PRICE_MAX && price !== PRICE_MAX);
+  const saved = await menuEdit(cookies.makeda, { price: menuTargetPrice });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal((await menuItem()).price, menuTargetPrice);
+
+  const same = await menuEdit(cookies.makeda, { price: menuTargetPrice });
+  assert.equal(same.status, 200);
+  assert.deepEqual(same.body.changed, [], 'saving the same price writes no audit row');
+
+  const newOrder = await createStaffOrder(cookies.makeda);
+  assert.equal(newOrder.status, 201, JSON.stringify(newOrder.body));
+  menuNewOrderId = newOrder.body.order.id;
+
+  const oldRead = await api(`/api/orders/${menuOldOrderId}`, { cookie: cookies.makeda });
+  assert.equal(oldRead.status, 200, JSON.stringify(oldRead.body));
+  assert.equal(oldRead.body.order.items[0].price, itemPrice, 'the old order keeps its saved line price');
+  assert.equal(oldRead.body.order.total, itemPrice, 'the old total is unchanged');
+
+  const newRead = await api(`/api/orders/${menuNewOrderId}`, { cookie: cookies.makeda });
+  assert.equal(newRead.status, 200, JSON.stringify(newRead.body));
+  assert.equal(newRead.body.order.items[0].price, menuTargetPrice, 'a new order uses the new price');
+
+  const rows = auditRows()
+    .filter((row) => row.subject === String(itemId) && row.action === 'menu.price_changed');
+  const last = rows[rows.length - 1];
+  assert.ok(last, 'the price edit is in the audit log');
+  assert.equal(last.actor, 'makeda');
+  assert.equal(last.actor_name, 'Makeda Manager');
+  assert.equal(last.role, 'manager');
+  assert.equal(last.subject, String(itemId));
+  assert.deepEqual(JSON.parse(last.before_json), { price: PRICE_MAX });
+  assert.deepEqual(JSON.parse(last.after_json), { price: menuTargetPrice });
+});
+
+test('menu photo editing validates both sizes, ignores client names and serves safely', async () => {
+  await signIn('makeda', MAKEDA_SCRIPT);
+  const upload = photoPayload();
+  const saved = await menuEdit(cookies.makeda, {
+    photo: { ...upload, filename: '../../evil.webp', name: 'chosen-by-client.webp' }
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.changed, ['photo']);
+  menuPhotoUrl = saved.body.item.image_url;
+  assert.match(
+    menuPhotoUrl,
+    new RegExp(`^/menu-photo/menu-${itemId}-v\\d+-[a-f0-9]{8}\\.webp$`),
+    'the server generated the filename'
+  );
+  assert.ok(!menuPhotoUrl.includes('evil') && !menuPhotoUrl.includes('chosen-by-client'));
+
+  const cardName = menuPhotoUrl.split('/').pop();
+  const largeUrl = menuPhotoUrl.replace(/\.webp$/, '-lg.webp');
+  const largeName = largeUrl.split('/').pop();
+  assert.ok(existsSync(join(DATA_DIR, MENU_PHOTO_DIR, cardName)), 'the card file is under DATA_DIR');
+  assert.ok(existsSync(join(DATA_DIR, MENU_PHOTO_DIR, largeName)), 'the large file is under DATA_DIR');
+  assert.equal((await menuItem()).image_url, menuPhotoUrl);
+  assert.equal(menuFileItem(DATA_DIR).photo, menuPhotoUrl, 'the menu file points at the new photo');
+
+  const served = await rawGet(menuPhotoUrl);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get('content-type'), 'image/webp');
+  assert.match(served.headers.get('cache-control') ?? '', /immutable/);
+  assert.equal(served.body.length, 128, 'the card bytes are served unchanged');
+  const servedLarge = await rawGet(largeUrl);
+  assert.equal(servedLarge.status, 200);
+  assert.equal(servedLarge.headers.get('content-type'), 'image/webp');
+  assert.equal(servedLarge.body.length, 256, 'the large bytes are served unchanged');
+
+  const uploadRow = auditRows()
+    .filter((row) => row.subject === String(itemId) && row.action === 'menu.photo_changed')
+    .pop();
+  assert.ok(uploadRow, 'the photo edit is in the audit log');
+  assert.equal(uploadRow.actor, 'makeda');
+  assert.equal(uploadRow.actor_name, 'Makeda Manager');
+  assert.equal(uploadRow.role, 'manager');
+  assert.deepEqual(JSON.parse(uploadRow.before_json), { photo: menuOriginalImage });
+  assert.deepEqual(JSON.parse(uploadRow.after_json), { photo: menuPhotoUrl });
+
+  const cases = [
+    ['wrong type', {
+      card: Buffer.from('not a webp').toString('base64'),
+      large: photoPayload().large
+    }, 'PHOTO_WRONG_TYPE'],
+    ['wrong card size', photoPayload({ card: { width: 481, height: 360 } }), 'PHOTO_WRONG_SIZE'],
+    ['wrong large size', photoPayload({ large: { width: 1024, height: 769 } }), 'PHOTO_WRONG_SIZE'],
+    ['too big', photoPayload({ cardSize: PHOTO_MAX_BYTES + 1 }), 'PHOTO_TOO_LARGE'],
+    ['missing large', { card: photoPayload().card }, 'BAD_PHOTO']
+  ];
+  for (const [label, photo, code] of cases) {
+    const refused = await menuEdit(cookies.makeda, { photo });
+    assert.equal(refused.status, 400, label);
+    assert.equal(refused.body.code, code, label);
+  }
+  assert.equal((await menuItem()).image_url, menuPhotoUrl, 'a refused photo leaves the old one');
+
+  for (const path of [
+    '/menu-photo/..%2F..%2Fconfig.json',
+    '/menu-photo/%2e%2e%5cconfig.json',
+    '/menu-photo/%2e%2e%2f%2e%2e%2fdata%2fconfig.json',
+    '/menu-photo/not-a-server-name.webp'
+  ]) {
+    const refused = await rawGet(path);
+    assert.equal(refused.status, 404, `${path} is not a photo`);
+  }
+
+  const removed = await menuEdit(cookies.makeda, { photo: null });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.deepEqual(removed.body.changed, ['photo']);
+  assert.equal(removed.body.item.image_url, null);
+  assert.equal((await menuItem()).image_url, null, 'the guest menu shows no photo');
+  const removeRow = auditRows()
+    .filter((row) => row.subject === String(itemId) && row.action === 'menu.photo_changed')
+    .pop();
+  assert.deepEqual(JSON.parse(removeRow.before_json), { photo: menuPhotoUrl });
+  assert.deepEqual(JSON.parse(removeRow.after_json), { photo: null });
+});
+
+test('price and photo survive a restart, and a hand-restored version returns the old price', async () => {
+  menuPersistPrice = menuTargetPrice >= PRICE_MAX ? PRICE_MAX - 1 : menuTargetPrice + 1;
+  if (menuPersistPrice === menuTargetPrice) menuPersistPrice = PRICE_MIN;
+  const payload = photoPayload({ cardSize: 192, largeSize: 384 });
+  const saved = await menuEdit(cookies.makeda, {
+    price: menuPersistPrice,
+    photo: payload
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual([...saved.body.changed].sort(), ['photo', 'price']);
+  menuPhotoUrl = saved.body.item.image_url;
+
+  await restartServer();
+  // Sessions live in memory, so the restarted process asks the manager to sign in again.
+  await signIn('makeda', MAKEDA_SCRIPT);
+
+  const afterRestart = await menuItem();
+  assert.equal(afterRestart.price, menuPersistPrice, 'the price survives a restart');
+  assert.equal(afterRestart.image_url, menuPhotoUrl, 'the photo survives a restart');
+  const served = await rawGet(menuPhotoUrl);
+  assert.equal(served.status, 200, 'the photo is served after a restart');
+  assert.equal(served.body.length, 192);
+
+  const oldRead = await api(`/api/orders/${menuOldOrderId}`, { cookie: cookies.makeda });
+  assert.equal(oldRead.status, 200, JSON.stringify(oldRead.body));
+  assert.equal(oldRead.body.order.items[0].price, itemPrice, 'the old order still has its price after a restart');
+  const newRead = await api(`/api/orders/${menuNewOrderId}`, { cookie: cookies.makeda });
+  assert.equal(newRead.status, 200, JSON.stringify(newRead.body));
+  assert.equal(newRead.body.order.items[0].price, menuTargetPrice);
+
+  /*
+   * Undo the bad edit the way the runbook will: copy a menu-versions file over
+   * DATA_DIR/menu.json by hand, then restart. Boot reseeds MENU_ITEMS from the
+   * file, so the old price is what the board and the order route see again.
+   */
+  const versions = readdirSync(join(DATA_DIR, 'menu-versions')).sort();
+  let restored = null;
+  for (const name of versions) {
+    const candidate = JSON.parse(readFileSync(join(DATA_DIR, 'menu-versions', name), 'utf8'));
+    const entry = (candidate.items ?? []).find((item) => Number(item.id) === itemId);
+    if (entry && entry.price === itemPrice && (entry.photo ?? entry.image_url ?? null) === menuOriginalImage) {
+      restored = name;
+    }
+  }
+  assert.ok(restored, 'a menu-versions file with the original price is on disk');
+  copyFileSync(join(DATA_DIR, 'menu-versions', restored), join(DATA_DIR, 'menu.json'));
+
+  await restartServer();
+  await signIn('makeda', MAKEDA_SCRIPT);
+  const afterRestore = await menuItem();
+  assert.equal(afterRestore.price, itemPrice, 'the hand-restored file is the price a restart seeds');
+  assert.equal(afterRestore.image_url, menuOriginalImage, 'the old photo reference is back');
+
+  const oldReadAgain = await api(`/api/orders/${menuOldOrderId}`, { cookie: cookies.makeda });
+  assert.equal(oldReadAgain.status, 200, JSON.stringify(oldReadAgain.body));
+  assert.equal(oldReadAgain.body.order.items[0].price, itemPrice);
+  const newReadAgain = await api(`/api/orders/${menuNewOrderId}`, { cookie: cookies.makeda });
+  assert.equal(newReadAgain.status, 200, JSON.stringify(newReadAgain.body));
+  assert.equal(
+    newReadAgain.body.order.items[0].price,
+    menuTargetPrice,
+    'the order saved at the edited price still has that price'
+  );
+});
+
+test('menu editing refuses a DATA_DIR that is unset or inside the repository', () => {
+  assert.match(
+    dataDirEditProblem(null, ROOT),
+    /DATA_DIR is not set/,
+    'an unset folder gets a clear message'
+  );
+  assert.match(
+    dataDirEditProblem('', ROOT),
+    /DATA_DIR is not set/,
+    'an empty folder gets the same message'
+  );
+  assert.match(
+    dataDirEditProblem(join(ROOT, 'data'), ROOT),
+    /inside the application folder/,
+    'the default repo/data folder is refused'
+  );
+  assert.match(
+    dataDirEditProblem(ROOT, ROOT),
+    /inside the application folder/,
+    'the repository root is refused'
+  );
+  assert.equal(dataDirEditProblem(DATA_DIR, ROOT), null, 'the throwaway folder outside the repo is writable');
+});
+
+test('a failed menu rename leaves the old menu intact', () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'menu-atomic-failure-'));
+  const target = join(dir, 'menu.json');
+  const oldText = '{"items":[{"id":1,"price":10}]}\n';
+  writeFileSync(target, oldText);
+
+  assert.throws(
+    () => writeMenuAtomic({
+      dataDir: dir,
+      menu: { items: [{ id: 1, price: 20 }] },
+      ops: { renameSync() { throw new Error('forced rename failure'); } }
+    }),
+    /forced rename failure/
+  );
+  assert.equal(readFileSync(target, 'utf8'), oldText, 'the old menu is still there');
+  assert.deepEqual(
+    readdirSync(dir).filter((name) => name.endsWith('.tmp')),
+    [],
+    'the temporary file did not survive the failure'
+  );
+});
+
+test('every menu version is kept, not only the newest 50', () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'menu-versions-all-'));
+  for (let i = 0; i < 55; i += 1) {
+    snapshotMenu({ dataDir: dir, bytes: `{"n":${i}}\n` });
+  }
+  const files = readdirSync(join(dir, 'menu-versions'));
+  assert.equal(files.length, 55, 'all 55 snapshots are still on disk');
+  const numbers = files
+    .map((name) => JSON.parse(readFileSync(join(dir, 'menu-versions', name), 'utf8')).n)
+    .sort((a, b) => a - b);
+  assert.deepEqual(numbers, Array.from({ length: 55 }, (_, i) => i));
 });
 
