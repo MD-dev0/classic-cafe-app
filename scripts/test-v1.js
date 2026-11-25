@@ -17,9 +17,11 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -134,6 +136,61 @@ function runTrial(peoplePath, dataDir, extraArgs = []) {
   });
 }
 
+function runScript(args, env = {}) {
+  return spawnSync(process.execPath, args, {
+    cwd: ROOT,
+    env: cleanEnv(env),
+    encoding: 'utf8'
+  });
+}
+
+/** A valid orders database with the production schema and no orders. */
+function createEmptyBackup(dir) {
+  mkdirSync(dir, { recursive: true });
+  const scratch = mkdtempSync(join(TEMP_ROOT, 'empty-backup-scratch-'));
+  const script = `
+    import { db } from './src/db.js';
+    db.prepare('VACUUM INTO ?').run(process.argv[1]);
+    db.close();
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script, join(dir, 'orders.db')], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: scratch }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+}
+
+/** A live folder that has a readable orders database with zero orders. */
+function createEmptyLiveDb(dir) {
+  mkdirSync(dir, { recursive: true });
+  const script = "import { db } from './src/db.js'; db.close();";
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dir }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+}
+
+function nightlyDirectories(root) {
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^data-backup-\d{8}-\d{6}-nightly$/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+function makeMarkedNightly(root, name, mtimeMs = null) {
+  const full = join(root, name);
+  mkdirSync(full, { recursive: true });
+  writeFileSync(join(full, '.nightly-backup.json'), '{"kind":"classic-cafe-nightly-backup"}\n');
+  if (mtimeMs !== null) {
+    const at = new Date(mtimeMs);
+    utimesSync(full, at, at);
+  }
+  return full;
+}
+
 function createdTemporaryPassword(run) {
   const match = `${run.stdout}\n${run.stderr}`.match(/Temporary password:\s*(\S+)/);
   if (!match) return null;
@@ -149,7 +206,7 @@ function cleanEnv(extra = {}) {
   const env = { ...process.env };
   for (const key of [
     'DATA_DIR', 'DEMO_MODE', 'PUBLIC_BASE_URL', 'QR_BASE_URL', 'STAFF_PASSWORD_HASH',
-    'BACKUP_ROOT', 'TRUST_PROXY', 'ORDER_LIMIT_MAX', 'ORDER_LIMIT_WINDOW_MIN'
+    'BACKUP_ROOT', 'BACKUP_COPY_DIR', 'TRUST_PROXY', 'ORDER_LIMIT_MAX', 'ORDER_LIMIT_WINDOW_MIN'
   ]) {
     delete env[key];
   }
@@ -2737,6 +2794,299 @@ test('an older ORDERS table gains order_type and the staff stamp, and rooms are 
   assert.equal(result.room.order_type, 'room', 'a configured room is backfilled as room');
   assert.equal(result.table.created_by, null);
   assert.equal(result.room.created_by_name, null);
+});
+
+test('restore-check looks under BACKUP_ROOT and accepts an absolute path', () => {
+  const root = mkdtempSync(join(TEMP_ROOT, 'backup-root-'));
+  const first = runScript(['scripts/backup.js', 'first'], { DATA_DIR, BACKUP_ROOT: root });
+  assert.equal(first.status, 0, first.stderr);
+  const second = runScript(['scripts/backup.js', 'second'], { DATA_DIR, BACKUP_ROOT: root });
+  assert.equal(second.status, 0, second.stderr);
+
+  const names = readdirSync(root).filter((name) => name.startsWith('data-backup-'));
+  assert.equal(names.length, 2, 'two backups were written under BACKUP_ROOT');
+  const firstDir = join(root, names.find((name) => name.endsWith('-first')));
+  const secondDir = join(root, names.find((name) => name.endsWith('-second')));
+
+  const now = Date.now();
+  utimesSync(firstDir, new Date(now - 60000), new Date(now - 60000));
+  utimesSync(secondDir, new Date(now - 30000), new Date(now - 30000));
+
+  const newest = runScript(['scripts/restore-check.js'], { DATA_DIR, BACKUP_ROOT: root });
+  assert.equal(newest.status, 0, newest.stderr);
+  assert.ok(newest.stdout.includes(secondDir), 'the newest folder under BACKUP_ROOT was chosen');
+  assert.ok(
+    !newest.stdout.includes(join(ROOT, 'data-backup-')),
+    'the application folder was not scanned when BACKUP_ROOT was set'
+  );
+
+  const absolute = runScript(['scripts/restore-check.js', firstDir], { DATA_DIR, BACKUP_ROOT: root });
+  assert.equal(absolute.status, 0, absolute.stderr);
+  assert.ok(absolute.stdout.includes(firstDir), 'an absolute Windows path is used as given');
+});
+
+test('an empty backup fails when the live database has orders', () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'empty-backup-with-live-orders-'));
+  createEmptyBackup(dir);
+  const run = runScript(['scripts/restore-check.js', join(dir, 'orders.db')], { DATA_DIR });
+  assert.equal(run.status, 1, 'an empty copy is refused while live orders exist');
+  assert.match(run.stderr, /The copy contains no orders/);
+  assert.match(run.stderr, /the live database has \d+/);
+});
+
+test('an empty backup passes with a note when the live database is empty', () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'empty-backup-empty-live-'));
+  createEmptyBackup(dir);
+  const live = mkdtempSync(join(TEMP_ROOT, 'empty-live-db-'));
+  createEmptyLiveDb(live);
+
+  const run = runScript(['scripts/restore-check.js', join(dir, 'orders.db')], { DATA_DIR: live });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /the live database in DATA_DIR has/);
+  assert.match(run.stdout, /none either/);
+  assert.match(run.stdout, /The backup opens and reads/);
+});
+
+test('an empty backup fails with the wrong-folder message when DATA_DIR has no database', () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'empty-backup-missing-live-'));
+  createEmptyBackup(dir);
+  const live = join(TEMP_ROOT, 'no-live-database-here');
+
+  const run = runScript(['scripts/restore-check.js', join(dir, 'orders.db')], { DATA_DIR: live });
+  assert.equal(run.status, 1, 'an absent live database is not a pass');
+  assert.match(run.stderr, /No live database found in DATA_DIR - wrong folder\?/);
+});
+
+test('nightly takes a backup, passes the restore check and copies it to USB', () => {
+  const root = mkdtempSync(join(TEMP_ROOT, 'nightly-pass-root-'));
+  const usb = mkdtempSync(join(TEMP_ROOT, 'nightly-pass-usb-'));
+
+  const run = runScript(['scripts/nightly.js'], {
+    DATA_DIR, BACKUP_ROOT: root, BACKUP_COPY_DIR: usb
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Local: PASS - /);
+  assert.match(run.stdout, /Restore check: PASS/);
+  assert.match(run.stdout, /USB: copied to /);
+  assert.match(run.stdout, /^\s*PASS\s*$/m);
+
+  const names = nightlyDirectories(root);
+  assert.equal(names.length, 1, 'one nightly folder was written');
+  const backup = join(root, names[0]);
+  for (const file of ['orders.db', 'config.json', 'menu.json', '.nightly-backup.json']) {
+    assert.ok(existsSync(join(backup, file)), `${file} is in the backup`);
+  }
+  assert.ok(!existsSync(join(backup, '.session-secret')), 'the session secret is never copied');
+  assert.ok(existsSync(join(usb, names[0], 'orders.db')), 'the USB copy holds the database');
+
+  const checked = runScript(['scripts/restore-check.js', backup], { DATA_DIR, BACKUP_ROOT: root });
+  assert.equal(checked.status, 0, checked.stderr);
+});
+
+test('nightly refuses a drive root, the live DATA_DIR, the app folder or a folder inside the repo', () => {
+  const cases = [
+    ['drive root', parse(ROOT).root, /drive root/],
+    ['live DATA_DIR', DATA_DIR, /live DATA_DIR/],
+    ['application folder and repository', ROOT, /application folder and repository/],
+    ['inside the repository', join(ROOT, 'nightly-inside-repo-refusal'), /inside the repository/]
+  ];
+  const before = nightlyDirectories(ROOT);
+
+  for (const [label, root, pattern] of cases) {
+    const run = runScript(['scripts/nightly.js'], { DATA_DIR, BACKUP_ROOT: root });
+    assert.equal(run.status, 1, label);
+    assert.match(run.stderr, /Local: FAIL/, label);
+    assert.match(run.stderr, pattern, label);
+    assert.match(run.stderr, /USB: not attempted/, label);
+    assert.ok(
+      !`${run.stdout}${run.stderr}`.includes('Backing up the database'),
+      `${label}: backup.js was never started`
+    );
+  }
+
+  assert.deepEqual(nightlyDirectories(ROOT), before, 'nothing was written into the repository');
+});
+
+test('retention keeps the newest 14 marked nightly folders and leaves every other folder alone', () => {
+  const root = mkdtempSync(join(TEMP_ROOT, 'nightly-retention-root-'));
+  const base = Date.now() - 60 * 60 * 1000;
+  const oldNames = [];
+  for (let i = 0; i < 15; i += 1) {
+    const name = `data-backup-20260101-${100000 + i}-nightly`;
+    oldNames.push(name);
+    makeMarkedNightly(root, name, base + i * 1000);
+  }
+
+  const unmarked = 'data-backup-20260101-999999-nightly';
+  mkdirSync(join(root, unmarked));
+  const manual = join(root, 'data-backup-manual');
+  mkdirSync(manual);
+  const nested = join(manual, 'nested', 'data-backup-20260101-888888-nightly');
+  mkdirSync(nested, { recursive: true });
+  writeFileSync(join(nested, '.nightly-backup.json'), '{"kind":"classic-cafe-nightly-backup"}\n');
+
+  const run = runScript(['scripts/nightly.js'], { DATA_DIR, BACKUP_ROOT: root });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /removed 2/);
+
+  const after = nightlyDirectories(root);
+  const marked = after.filter((name) => existsSync(join(root, name, '.nightly-backup.json')));
+  assert.equal(marked.length, 14, 'the newest 14 marked nightly folders remain');
+  assert.ok(existsSync(join(root, oldNames[0])) === false, 'the oldest marked folder was removed');
+  assert.ok(existsSync(join(root, oldNames[1])) === false, 'the second oldest marked folder was removed');
+  for (const name of oldNames.slice(2)) {
+    assert.ok(existsSync(join(root, name)), `${name} is still there`);
+  }
+  assert.ok(existsSync(join(root, unmarked)), 'an unmarked folder is never deleted');
+  assert.ok(existsSync(manual), 'a manual backup folder is never deleted');
+  assert.ok(existsSync(nested), 'a nested folder is never a direct child candidate');
+
+  const newName = after.find((name) => !oldNames.includes(name) && name !== unmarked);
+  assert.ok(newName, 'the new backup is present');
+  assert.ok(existsSync(join(root, newName, '.nightly-backup.json')), 'the newest backup was not deleted');
+});
+
+test('nightly deletes nothing when the new backup fails its restore check', () => {
+  const root = mkdtempSync(join(TEMP_ROOT, 'nightly-no-prune-root-'));
+  const first = makeMarkedNightly(root, 'data-backup-20260101-000000-nightly', Date.now() - 2000);
+  const second = makeMarkedNightly(root, 'data-backup-20260101-000001-nightly', Date.now() - 1000);
+  const pretend = join(root, 'pretend-new-backup');
+  mkdirSync(pretend);
+
+  const script = `
+    import { runNightly } from './scripts/nightly.js';
+    const code = runNightly({
+      root: process.argv[1],
+      copyRoot: null,
+      runBackup: () => process.argv[2],
+      runRestoreCheck: () => ({ ok: false, status: 1 }),
+      prune: () => { console.log('PRUNE CALLED'); return { kept: 0, deleted: [] }; },
+      copyBackup: () => { console.log('USB CALLED'); return process.argv[2]; }
+    });
+    process.exit(code);
+  `;
+  const run = runScript(
+    ['--input-type=module', '-e', script, root, pretend],
+    { DATA_DIR: mkdtempSync(join(TEMP_ROOT, 'nightly-no-prune-data-')) }
+  );
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /Local: FAIL - restore check failed/);
+  assert.match(run.stderr, /USB: not attempted/);
+  assert.ok(!run.stdout.includes('PRUNE CALLED'), 'retention was not reached');
+  assert.ok(!run.stdout.includes('USB CALLED'), 'the USB copy was not attempted');
+  assert.ok(existsSync(first), 'the older backup was not deleted');
+  assert.ok(existsSync(second), 'the second older backup was not deleted');
+});
+
+test('restore-copy refuses every unsafe target and never touches live data', () => {
+  const root = mkdtempSync(join(TEMP_ROOT, 'restore-copy-source-root-'));
+  const backupRun = runScript(['scripts/backup.js', 'restore-copy-source'], {
+    DATA_DIR, BACKUP_ROOT: root
+  });
+  assert.equal(backupRun.status, 0, backupRun.stderr);
+  const sourceName = readdirSync(root).find((name) => name.endsWith('-restore-copy-source'));
+  const source = join(root, sourceName);
+  const liveBefore = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+
+  const nonEmpty = mkdtempSync(join(TEMP_ROOT, 'restore-copy-non-empty-'));
+  const keep = join(nonEmpty, 'keep.txt');
+  writeFileSync(keep, 'keep me');
+  const refusedNonEmpty = runScript(['scripts/restore-copy.js', source, nonEmpty], { DATA_DIR });
+  assert.equal(refusedNonEmpty.status, 1);
+  assert.match(refusedNonEmpty.stderr, /not empty/);
+  assert.ok(existsSync(keep), 'the existing target file was not overwritten');
+
+  const refusedLive = runScript(['scripts/restore-copy.js', source, DATA_DIR], { DATA_DIR });
+  assert.equal(refusedLive.status, 1);
+  assert.match(refusedLive.stderr, /live DATA_DIR/);
+
+  const insideLive = join(DATA_DIR, 'restore-rehearsal-refused');
+  const refusedInsideLive = runScript(['scripts/restore-copy.js', source, insideLive], { DATA_DIR });
+  assert.equal(refusedInsideLive.status, 1);
+  assert.match(refusedInsideLive.stderr, /inside the live DATA_DIR/);
+  assert.ok(!existsSync(insideLive), 'nothing was created inside the live data folder');
+
+  const insideRepo = join(ROOT, `restore-copy-refused-${process.pid}`);
+  const refusedInsideRepo = runScript(['scripts/restore-copy.js', source, insideRepo], { DATA_DIR });
+  assert.equal(refusedInsideRepo.status, 1);
+  assert.match(refusedInsideRepo.stderr, /inside the repository/);
+  assert.ok(!existsSync(insideRepo), 'nothing was created inside the repository');
+
+  const targetFile = join(TEMP_ROOT, 'restore-copy-target-file.txt');
+  writeFileSync(targetFile, 'not a folder');
+  const refusedFile = runScript(['scripts/restore-copy.js', source, targetFile], { DATA_DIR });
+  assert.equal(refusedFile.status, 1);
+  assert.match(refusedFile.stderr, /is a file/);
+
+  const missing = runScript(
+    ['scripts/restore-copy.js', join(TEMP_ROOT, 'no-such-backup-folder'), join(TEMP_ROOT, 'unused-target')],
+    { DATA_DIR }
+  );
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /No backup there/);
+
+  const noArgs = runScript(['scripts/restore-copy.js'], { DATA_DIR });
+  assert.equal(noArgs.status, 1);
+  assert.match(noArgs.stderr, /Usage:/);
+
+  assert.equal(
+    readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n),
+    liveBefore,
+    'the live database was not touched'
+  );
+});
+
+test('restore-copy restores an identical separate copy and prints the counts', () => {
+  const root = mkdtempSync(join(TEMP_ROOT, 'restore-copy-match-root-'));
+  const backupRun = runScript(['scripts/backup.js', 'restore-copy-match'], {
+    DATA_DIR, BACKUP_ROOT: root
+  });
+  assert.equal(backupRun.status, 0, backupRun.stderr);
+  const sourceName = readdirSync(root).find((name) => name.endsWith('-restore-copy-match'));
+  const source = join(root, sourceName);
+  const target = join(TEMP_ROOT, `restore-copy-match-target-${process.pid}`);
+
+  const liveBefore = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+  const run = runScript(['scripts/restore-copy.js', source, target], { DATA_DIR });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /integrity_check: ok/);
+  assert.match(run.stdout, /orders\s+:\s+\d+/);
+  assert.match(run.stdout, /accounts\s+:\s+\d+/);
+  assert.ok(!existsSync(join(target, '.session-secret')), 'no session secret was copied');
+
+  const readIds = (file) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return db.prepare('SELECT id FROM ORDERS ORDER BY id').all().map((row) => row.id);
+    } finally {
+      db.close();
+    }
+  };
+  const readAccounts = (file) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return db.prepare('SELECT username FROM STAFF ORDER BY username').all().map((row) => row.username);
+    } finally {
+      db.close();
+    }
+  };
+
+  const sourceFile = join(source, 'orders.db');
+  const targetFile = join(target, 'orders.db');
+  assert.deepEqual(readIds(targetFile), readIds(sourceFile), 'the order rows match the backup');
+  assert.deepEqual(readAccounts(targetFile), readAccounts(sourceFile), 'the account rows match the backup');
+  assert.deepEqual(
+    readFileSync(join(target, 'config.json')),
+    readFileSync(join(source, 'config.json')),
+    'config.json matches the backup'
+  );
+  assert.ok(existsSync(join(target, 'menu.json')), 'menu.json was restored');
+
+  assert.equal(
+    readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n),
+    liveBefore,
+    'the live database was not touched'
+  );
 });
 
 test('no temporary password, hash or plaintext password reached the audit log or server output', () => {

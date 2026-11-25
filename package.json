@@ -13,6 +13,8 @@
     "reseed": "node scripts/reseed.js",
     "backup": "node scripts/backup.js",
     "restore-check": "node scripts/restore-check.js",
+    "nightly": "node scripts/nightly.js",
+    "restore-copy": "node scripts/restore-copy.js",
     "audit": "node scripts/show-audit.js",
     "lint:data": "node scripts/lint-data.js",
     "check:deps": "node scripts/check-deps.js",

@@ -1,9 +1,14 @@
 /*
  * Open a backup and prove it is readable and complete.
  *
- *   npm run restore-check                              (newest data-backup-*)
+ *   npm run restore-check                              (newest under BACKUP_ROOT)
  *   npm run restore-check -- data-backup-20261006-143012
+ *   npm run restore-check -- C:\ClassicCafeBackups\data-backup-20261006-143012
  *   npm run restore-check -- <path to a directory or to an orders.db>
+ *
+ * BACKUP_ROOT decides where "newest" is, and an absolute Windows path is used
+ * exactly as given. Unset BACKUP_ROOT keeps the old behaviour: the application
+ * folder.
  *
  * A backup nobody has opened is a belief, not a backup. This opens the copy,
  * asks SQLite whether it is internally consistent, and counts the orders in it,
@@ -14,13 +19,15 @@
  * what the live file holds, which is useful but is not a check of any backup.
  *
  * Exits non-zero when the copy cannot be opened, fails its integrity check, or
- * has no orders in it - because a backup of an empty database is exactly what a
- * failed snapshot looks like from the outside.
+ * is empty while the live database has orders. An empty copy passes only when
+ * the live database can be read and is empty too; a missing live database is a
+ * failure, because that usually means DATA_DIR points at the wrong folder.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT } from '../src/config.js';
+import { DATA_DIR } from '../src/config.js';
+import { backupRoot, newestBackupDir, resolveGivenPath } from './backup-paths.js';
 
 /**
  * The most recent data-backup-* directory, or null when there is none.
@@ -32,31 +39,24 @@ import { ROOT } from '../src/config.js';
  * ended up offering a months-old stage snapshot as "the most recent backup".
  * Modification time is what "most recent" actually means here, and the name is
  * only used to break a tie between two written in the same second.
+ *
+ * BACKUP_ROOT decides where to look. Unset, it stays the application folder.
  */
-function newestBackupDir() {
-  const dirs = readdirSync(ROOT, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && /^data-backup-/.test(e.name))
-    .map((e) => {
-      const full = join(ROOT, e.name);
-      return { full, name: e.name, mtimeMs: statSync(full).mtimeMs };
-    })
-    .sort((a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name));
-  return dirs.length ? dirs[0].full : null;
-}
 
 const given = process.argv.slice(2).join(' ').trim();
+const root = backupRoot();
 let file;
 
 if (!given) {
-  const dir = newestBackupDir();
+  const dir = newestBackupDir(root);
   if (!dir) {
-    console.error('\n  No data-backup-* directory found. Take one first:  npm run backup\n');
+    console.error(`\n  No data-backup-* directory found in ${root}. Take one first:  npm run backup\n`);
     process.exit(1);
   }
   file = join(dir, 'orders.db');
   console.log(`\n  Checking the most recent backup:\n    ${file}`);
 } else {
-  const path = join(ROOT, given);
+  const path = resolveGivenPath(given);
   file = existsSync(path) && statSync(path).isDirectory() ? join(path, 'orders.db') : path;
   console.log(`\n  Checking:\n    ${file}`);
 }
@@ -64,6 +64,33 @@ if (!given) {
 if (!existsSync(file)) {
   console.error('\n  No orders.db there. Pass a data-backup-* directory or an orders.db file.\n');
   process.exit(1);
+}
+
+/**
+ * What the live database holds, for the one case where it matters: a copy with
+ * no orders is only a failure when the live folder actually has orders to lose.
+ *
+ * Absent is not the same as empty. A missing live database usually means
+ * DATA_DIR points at the wrong folder, and an empty backup taken from the wrong
+ * folder must not be blessed as a clean result.
+ */
+function liveDatabase() {
+  const liveFile = join(DATA_DIR, 'orders.db');
+  if (!existsSync(liveFile)) return { state: 'absent' };
+  try {
+    const live = new DatabaseSync(liveFile, { readOnly: true });
+    try {
+      const tables = new Set(
+        live.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
+      );
+      if (!tables.has('ORDERS')) return { state: 'unreadable', reason: 'no ORDERS table' };
+      return { state: 'readable', orders: live.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n };
+    } finally {
+      live.close();
+    }
+  } catch (err) {
+    return { state: 'unreadable', reason: err.message };
+  }
 }
 
 let db;
@@ -131,9 +158,29 @@ try {
   }
 
   if (orders === 0) {
-    console.error('\n  The copy contains no orders. A snapshot with nothing in it is what a');
-    console.error('  failed backup looks like from the outside - do not rely on this one.\n');
-    bad++;
+    /*
+     * An empty copy used to fail unconditionally. That was right when every live
+     * database already had orders, but a new trial folder has none yet, and a
+     * first nightly run must not report a false failure. The live database is
+     * the only thing that can tell the two apart.
+     */
+    const live = liveDatabase();
+    if (live.state === 'absent') {
+      console.error('\n  No live database found in DATA_DIR - wrong folder?\n');
+      bad++;
+    } else if (live.state === 'unreadable') {
+      console.error(`\n  Could not read the live database in DATA_DIR: ${live.reason}`);
+      console.error('  An empty copy cannot be accepted without proving the live database is empty.\n');
+      bad++;
+    } else if (live.orders === 0) {
+      console.log('\n  Note: the copy contains no orders, and the live database in DATA_DIR has');
+      console.log('  none either. The empty copy is accepted because there is nothing to lose.\n');
+    } else {
+      console.error(`\n  The copy contains no orders, but the live database has ${live.orders}.`);
+      console.error('  A snapshot with nothing in it is what a failed backup looks like from the');
+      console.error('  outside - do not rely on this one.\n');
+      bad++;
+    }
   }
 
   console.log(bad ? `\n  ${bad} problem(s) found.\n` : '\n  The backup opens and reads.\n');

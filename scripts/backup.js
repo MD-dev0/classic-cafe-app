@@ -29,7 +29,7 @@
 import { mkdirSync, copyFileSync, existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { db, checkpointWAL, DB_FILE } from '../src/db.js';
-import { DATA_DIR, ROOT } from '../src/config.js';
+import { ROOT, dataFile } from '../src/config.js';
 
 /* Local time, zero-padded, so a directory listing sorts the way the day ran:
    data-backup-20261006-143012. Local rather than UTC because the person reading
@@ -79,7 +79,12 @@ db.prepare('VACUUM INTO ?').run(target);
 
 const copied = ['config.json', 'menu.json'];
 for (const file of copied) {
-  const from = join(DATA_DIR, file);
+  /*
+   * menu.json may live only beside the application, not in DATA_DIR. dataFile()
+   * applies that fallback, so a backup always carries the menu the venue is
+   * actually serving instead of skipping it and calling the backup complete.
+   */
+  const from = dataFile(file);
   if (!existsSync(from)) {
     console.log(`  skipped ${file} - not on disk`);
     continue;
