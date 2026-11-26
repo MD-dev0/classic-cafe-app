@@ -235,6 +235,59 @@ an account, config and database assertion. `npm.cmd test` passes **86 tests**
 (23 hosting, 63 V1). No existing check was changed, removed or weakened. No
 slice is ticked.
 
+## Trial QR cards (2026-11-26)
+
+Six commits, one per item:
+
+- `96f070d` — `scripts/trial-setup.js` gains `--qr-base URL` for a **new** trial
+  folder's `config.json`. It requires `https`, refuses a trailing slash, path,
+  query, fragment, credentials, spaces, a repeated option and an existing
+  config. `scripts/test-v1.js` covers both success paths and every refusal.
+- `635cc18` — the approved design change: `public/assets/js/qr-links.js` builds
+  the exact card URL, and both `public/assets/js/print.js` and the staff Codes
+  tab in `public/assets/js/staff.js` now encode `BASE/?t=ID` (for T6,
+  `https://classic-cafe-menu.synctect.com/?t=T6`). The server keeps `/t/ID` and
+  `/room/ID` as redirects for old cards, with a test. `src/qr.js` clamps the
+  quiet zone to at least four modules; `/qr.svg` passes the margin explicitly.
+  Both sheets print six cards on A4 (2 columns by 3 rows), with the app chrome
+  hidden and the table name at 1.5rem.
+- `8d44915` — `scripts/verify-qr.js` decodes every card from its finished
+  symbol and compares it to the exact public URL for all 20 tables; the old
+  `/t/` and `/room/` forms stay in the round-trip set. `scripts/test-v1.js` runs
+  it against a 20-table trial folder with the new base.
+- `1a7042f` — a regression test proves the generated trial config keeps
+  `brand.hours` at **7:00 AM - 10:00 PM** in all four language slots and that
+  the generated menu carries no old hours line.
+- `cf05408` — the Classic Café trial pack sets `copy.guest.demoNote` to an empty
+  string, so the guest footer omits the DEMO line. `data/config.example.json`
+  is unchanged. The lint rule that refuses empty copy strings now permits
+  exactly this optional key, and still refuses every other empty string.
+- this docs commit — `docs/TRIAL.md` and `PROGRESS.md`.
+
+`npm.cmd test` passes **111 tests** (23 hosting, 88 V1). No slice is ticked.
+`data/config.json` and `demo/classic-cafe/menu-source.txt` were not edited.
+
+Changed checks, before and after:
+
+- **`scripts/lint-data.js` empty-string rule** — before: any empty string
+  outside a `description` path was a problem. After: exactly
+  `copy.guest.demoNote` may also be empty, because an empty string is the
+  documented way to hide the footer DEMO line; every other empty string still
+  fails, and the repeated-word and middle-dot checks are unchanged. This is a
+  narrow allowance, not a removed check.
+- **`scripts/verify-qr.js` card coverage** — before: the location fixtures were
+  the old `/t/ID` and `/room/ID` URLs round-tripped through the encoder; no
+  finished card was decoded. After: every card is decoded from its finished
+  symbol and compared to the exact `BASE/?t=ID` (or `BASE/?room=ID`) form, and
+  the old forms are still round-tripped as well. No check was removed.
+- **Print layout** — before: `/print` used three columns and a 40 mm code;
+  the staff Codes tab had no 6-up print rule and printed the app header. After:
+  both use A4, two columns by three rows, a 38 mm code, a 1.5rem table name and
+  hidden app chrome. New CSS checks were added; no check was weakened.
+- **Card URL design** — before: the sheets encoded `BASE/t/ID` and depended on
+  the staff server's redirect. After, by the owner's approval: they encode
+  `BASE/?t=ID` directly; `server.js` keeps the redirect and a test covers it.
+
 ## Slice 5 progress
 
 - [x] 5a-backup — nightly backup, restore check and restore rehearsal (2026-11-25)

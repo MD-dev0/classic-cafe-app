@@ -7,6 +7,8 @@ sign-in warning names the real username first, section 13 covers a refused
 sign-in, and section 4.1 adds the table list for a new trial folder. Updated on
 2026-11-25: section 9 now documents `npm run nightly`, its 14-backup retention,
 the USB copy, exit codes, the empty-backup rule and the `restore-copy` rehearsal.
+Updated on 2026-11-26: `--qr-base` and the 20 table cards, the exact public card
+URL, six cards per A4, the café hours audit and the hidden footer demo line.
 
 This runbook is for a fresh Windows café PC that will run the Classic Café trial
 on the café's private staff network. It covers setup, the daily backup, adding a
@@ -33,6 +35,16 @@ default (or the list you choose with `--tables` / `--tables-file`), no rooms,
 English only, birr, ticket prefix `CC`, and
 `service.customerOrdering: false`. Customers can read the menu but cannot send an
 order. Only signed-in staff create table or takeaway orders.
+
+A new folder can also be given its public QR address with `--qr-base`. Every
+table card then carries `BASE/?t=ID`, for example
+`https://classic-cafe-menu.synctect.com/?t=T6`. The café hours are
+**7:00 AM - 10:00 PM** in `brand.hours` in all four language slots.
+`demo/classic-cafe/menu-source.txt` is a raw copy of the old page and still says
+8:00 AM; the app never reads it, and it is not edited. The trial pack leaves
+`copy.guest.demoNote` empty, so the guest footer does not show the DEMO line.
+That is separate from `DEMO_MODE=1`, which controls the header and confirmation
+warning.
 
 The trial is **not**:
 
@@ -162,7 +174,7 @@ Open a CMD window at the application folder:
 ```cmd
 cd /d C:\classic-cafe-app
 set DATA_DIR=C:\ClassicCafeTrial
-node scripts\trial-setup.js C:\Users\<you>\Desktop\trial-staff.txt
+node scripts\trial-setup.js C:\Users\<you>\Desktop\trial-staff.txt --tables 20 --qr-base https://classic-cafe-menu.synctect.com
 ```
 
 If `DATA_DIR` is already set to something else in that window, clear it first:
@@ -173,9 +185,12 @@ set DATA_DIR=
 
 Then set the trial path and run the command again.
 
-The pack installs 10 tables and no rooms. To choose a different table list for
-this **new** folder, add `--tables 20` or `--tables-file PATH` to the same
-command. Section 4.1 has the rules.
+The command above installs 20 tables, no rooms, and the public QR base. Without
+those options the pack's 10 tables and its `https://example.com` base are used,
+so a trial that will print cards should pass both. `--qr-base` is an `https`
+site address with **no trailing slash, path, query or fragment**; the example
+above writes exactly `https://classic-cafe-menu.synctect.com` into
+`qr.baseUrl`. Section 4.1 has the rules.
 
 What the script does:
 
@@ -184,8 +199,9 @@ What the script does:
 2. Writes `.classic-cafe-trial.json` to the folder. This is the marker that lets
    a later run recognise the folder as a trial.
 3. Copies `demo/classic-cafe/config.json` and `menu.json` only if those files are
-   missing. It never overwrites them. With `--tables` or `--tables-file` on a new
-   folder, it writes the new config with that table list and no rooms.
+   missing. It never overwrites them. With `--tables`, `--tables-file` or
+   `--qr-base` on a new folder, it writes the new config with those values and
+   no rooms.
 4. Creates every account in the people file that does not exist yet. Existing
    accounts are left exactly as they are: same password hash, same name, same
    role.
@@ -202,10 +218,11 @@ Read each card once, hand it over privately, and tell the person to sign in and
 choose their own password. The temporary password is stored only as a scrypt
 hash. It stops working after 7 days or when the person sets their own password.
 
-### 4.1 Choosing the tables (new folder only)
+### 4.1 Choosing the tables and QR address (new folder only)
 
-By default a new trial folder gets the pack's 10 tables. To choose a different
-list, add exactly one of these options to the setup command:
+By default a new trial folder gets the pack's 10 tables and its
+`https://example.com` QR base. To choose a different table list, add exactly one
+of these options to the setup command:
 
 ```cmd
 node scripts\trial-setup.js C:\Users\<you>\Desktop\trial-staff.txt --tables 20
@@ -224,6 +241,13 @@ Bar counter
 node scripts\trial-setup.js C:\Users\<you>\Desktop\trial-staff.txt --tables-file C:\Users\<you>\Desktop\trial-tables.txt
 ```
 
+Set the public QR address in the same run with `--qr-base`. It can be combined
+with either table option:
+
+```cmd
+node scripts\trial-setup.js C:\Users\<you>\Desktop\trial-staff.txt --tables 20 --qr-base https://classic-cafe-menu.synctect.com
+```
+
 Rules:
 
 - `--tables` takes a whole number from 1 to 500.
@@ -233,16 +257,23 @@ Rules:
 - The name becomes the table's label, the id is `T1`, `T2`, ... in file order,
   and the number is the name with a leading `Table ` removed (`Table 7` becomes
   `7`; `Bar counter` stays `Bar counter`).
+- `--qr-base` takes an `https` site address only: no trailing slash, no path, no
+  query and no fragment. The value is written to `qr.baseUrl`. Every table card
+  encodes exactly `BASE/?t=ID`; for example, T6 carries
+  `https://classic-cafe-menu.synctect.com/?t=T6`. That address must be the
+  published site guests will reach. A new card does not carry the staff server's
+  `/t/T6` route; the server keeps that route only as a redirect for old cards.
 - Rooms are always empty.
-- The list is written only when this run creates `config.json`. On a folder that
-  already has `config.json`, using either option is refused and **nothing** is
-  written: no account and no file. Run again without the option to add people,
-  or use a new `DATA_DIR`.
+- The table list and QR address are written only when this run creates
+  `config.json`. On a folder that already has `config.json`, using any of these
+  options is refused and **nothing** is written: no account and no file. Run
+  again without the options to add people, or use a new `DATA_DIR`.
 - The tables file must stay outside the repository. Every line in it must be a
   name; it has no comment syntax.
-- Bad numbers, empty names, duplicate names and a missing or in-repo tables file
-  are refused before the folder, marker or database is written.
-- The option never changes `demo/classic-cafe/` or `data/`.
+- Bad numbers, empty names, duplicate names, an unsafe `--qr-base` and a missing
+  or in-repo tables file are refused before the folder, marker or database is
+  written.
+- The options never change `demo/classic-cafe/` or `data/`.
 
 ### 4.2 If the setup refuses
 
@@ -268,7 +299,13 @@ written. Fix the cause; do not delete a folder to get past the message.
 | `No tables file there` | Check the tables file path; it must be a plain text file, not a folder. |
 | `table name is empty` or `has no table names` | Every line in the tables file must be a table name. |
 | `only one of --tables and --tables-file` | Pass one table option, once. |
-| `already has config.json` | The table option is for a new folder only. Run without it to add people, or use a new `DATA_DIR`. |
+| `--qr-base needs an https address` | Add the address, for example `--qr-base https://classic-cafe-menu.synctect.com`. |
+| `--qr-base must use https` | Replace `http://` with `https://`. |
+| `--qr-base must not end with a slash` | Remove the final `/`. |
+| `--qr-base must be only the site address` | Remove the path, query or fragment; pass only the site origin. |
+| `--qr-base is not a valid URL` | Check the spelling, including `https://`. |
+| `Use only one --qr-base` | Pass the QR base once. |
+| `already has config.json` | The table and QR options are for a new folder only. Run without them to add people, or use a new `DATA_DIR`. |
 
 If the script reports a mismatch warning such as “Tell the person to sign in
 with abdi, not dereje”, the account was still created. The warning names the
@@ -296,6 +333,8 @@ Leave that window open. The server prints:
   example `Data folder C:\ClassicCafeTrial` and `Staff accounts loaded: 4`;
 - the guest address, for example `http://192.168.1.20:3125/?t=T7`;
 - the staff address, `http://localhost:3125/staff`;
+- the QR base it will stamp into printed cards, for example
+  `QR base  https://classic-cafe-menu.synctect.com   (data/config.json)`;
 - one line per LAN address, for phones.
 
 On a staff phone connected to the **private staff Wi-Fi**, open:
@@ -323,6 +362,40 @@ http://<LAN-IP>:3125/healthz
 ```
 
 It returns `{"ok":true}` when the phone can reach the server.
+
+### 5.1 Print the 20 table cards
+
+A card is scanned on the **published public site**, not on the staff server that
+draws the sheet. The address inside it comes from `qr.baseUrl`, which
+`--qr-base` writes.
+
+1. On the café PC, sign in at `http://localhost:3125/staff` as the manager.
+2. Open the **Codes** tab. The page shows the address every code carries. It
+   must read `https://classic-cafe-menu.synctect.com`; if it does not, stop and
+   check `config.json` before printing. The separate `/print` page shows the same
+   cards and the same address.
+3. Tap **Print**. The print styles use A4 portrait, two columns by three rows,
+   so six cards fit on a page: 20 cards print on four pages. The app header, tab
+   bar, print button and sign-in screen are hidden on paper.
+4. Each card has the table name in large type and a crisp SVG code with a quiet
+   zone of at least four modules. Cut the cards and stand one on each table.
+5. Scan T1 and T6 with a phone. They must open:
+
+   ```text
+   https://classic-cafe-menu.synctect.com/?t=T1
+   https://classic-cafe-menu.synctect.com/?t=T6
+   ```
+
+   If those addresses do not answer, fix the public site, DNS or HTTPS before
+   cutting the sheet. A card pointing at a dead address cannot be repaired after
+   it is on a table.
+6. Old cards that carry `/t/T1` still work: the server redirects `/t/T1` to
+   `/?t=T1`. That redirect is only for old cards; a new card carries the exact
+   public query URL and needs no staff-server route.
+
+The café trial must not be exposed to the internet while it has demo accounts or
+while `service.customerOrdering` is on. If the public site is not ready, keep
+`HOST` unset and do not print cards yet.
 
 ---
 
@@ -865,9 +938,9 @@ does not come back, keep using paper and call the person who supports the PC.
 
 ## 16. What was verified, and what was not
 
-### Verified in this repository on 2026-11-25
+### Verified in this repository on 2026-11-26
 
-- `npm.cmd test` passes **96 tests**: 23 hosting and 73 V1.
+- `npm.cmd test` passes **111 tests**: 23 hosting and 88 V1.
 - `scripts/add-staff.js` prints the sign-in card, rejects placeholder and unsafe
   usernames, and warns when the username is not the lowercase first word of the
   display name. The warning names the real username first, for example
@@ -885,6 +958,29 @@ does not come back, keep using paper and call the person who supports the PC.
   and duplicate names, a missing or in-repo tables file and an existing
   `config.json` are refused before anything is written. `demo/classic-cafe/`
   and `data/` stay unchanged.
+- `scripts/trial-setup.js --qr-base URL` writes `qr.baseUrl` into a new folder's
+  config only. It requires `https`, refuses a trailing slash, path, query,
+  fragment, credentials, spaces, a repeated option and an existing
+  `config.json`, and it can be combined with either table option. A new folder
+  with 20 tables and `https://classic-cafe-menu.synctect.com` builds every card
+  as exactly `BASE/?t=T1` through `BASE/?t=T20`.
+- `scripts/verify-qr.js` decodes every table card from the finished symbol and
+  compares it to the exact public URL, for all 20 tables. It also keeps the old
+  `/t/T1` and `/room/101` forms in its round-trip set.
+- The server still redirects `/t/:id` to `/?t=:id` and `/room/:id` to
+  `/?room=:id`; a test calls both routes and checks the 302 and the location.
+- The Classic Café pack publishes the hours **7:00 AM - 10:00 PM** in all four
+  language slots, a generated trial config keeps them, and the generated menu
+  carries no old 8:00 AM or 10:00 PM hours line. `menu-source.txt` is the raw old
+  page and was not edited.
+- The trial pack leaves `copy.guest.demoNote` empty, so the guest footer omits
+  the DEMO line; a new trial folder installs the same empty value. The lint rule
+  that refuses empty copy strings now allows exactly this one optional key and
+  still refuses every other empty string.
+- The QR sheets build cards through one shared helper, draw SVG with
+  `shape-rendering="crispEdges"` and a quiet zone of at least four modules, and
+  use A4 print styles with two columns and three rows, six cards per page, with
+  the app chrome hidden.
 - `npm run backup` reads `DATA_DIR` and writes to `BACKUP_ROOT`; it copies
   `orders.db`, `config.json` and `menu.json`, not `.session-secret`. `menu.json`
   now falls back to the shipped menu when `DATA_DIR` has none.
@@ -937,6 +1033,10 @@ does not come back, keep using paper and call the person who supports the PC.
 - A restore rehearsal with real café data on the café PC. The refusal rules and
   the matching-copy comparison are tested here, but no café data has been
   restored on the café PC.
+- A real A4 print of the 20 cards and a phone scan of every card on the café's
+  published address. The layout, vector margin, exact `BASE/?t=ID` payloads and
+  the old `/t/:id` redirects are tested here, but no physical printer, public
+  DNS or HTTPS endpoint was used.
 - The café's internet exposure. The trial must not be exposed; if unsure, keep
   `HOST` unset and keep the router's port forwarding closed.
 
@@ -952,8 +1052,15 @@ the server on the customer Wi-Fi, or forward a port to make the trial work.
 - [ ] The people file is outside the repository and has one line per person.
 - [ ] `trial-setup.js` created `C:\ClassicCafeTrial` and printed one card per
       new person.
-- [ ] The new folder has the intended tables and no rooms (`--tables` or
+- [ ] The new folder has the intended tables and no rooms (`--tables 20` or
       `--tables-file`), or the pack's 10 tables by default.
+- [ ] `--qr-base` wrote the published site address, with no trailing slash, path
+      or query.
+- [ ] The QR cards show the same address and each card opens
+      `https://<site>/?t=T1` through `.../?t=T20`; T1 and T6 were scanned.
+- [ ] The printout fits six cards on A4 (four pages for 20 cards) and shows no
+      staff header, tabs or print button.
+- [ ] The guest footer shows the hours **7:00 AM - 10:00 PM** and no DEMO line.
 - [ ] Each person has signed in once and chosen their own password.
 - [ ] The server runs with `HOST=0.0.0.0` on port 3125.
 - [ ] A staff phone on the private staff Wi-Fi opens `/healthz` and `/staff`.
