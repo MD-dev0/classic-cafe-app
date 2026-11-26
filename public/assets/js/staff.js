@@ -11,6 +11,7 @@
    ========================================================================== */
 
 import { applyTheme, renderLogo, escapeHtml } from './theme.js';
+import { cardTarget } from './qr-links.js';
 /*
  * sinceSent / fulfilment / deliveredClock / deliveredDate / elapsed all live in
  * i18n.js rather than here, because the history panel reads the same stored
@@ -1394,9 +1395,11 @@ async function renderCodesPanel() {
     ...rooms.map((r) => ({ ...r, kind: 'room' }))
   ];
   $('codesGrid').innerHTML = locations.map((loc) => {
-    const target = `${base}/${loc.kind === 'room' ? 'room' : 't'}/${loc.id}`;
+    /* The public site's query form, not this server's /t/T6 route: a printed
+       card has to work with no staff server in front of it. */
+    const target = cardTarget(base, { id: loc.id, kind: loc.kind });
     return `<figure class="codes__card">
-      <img class="codes__qr" src="/qr.svg?target=${escapeHtml(target)}&label=${escapeHtml(loc.label ?? loc.id)}" alt="" loading="lazy" decoding="async">
+      <img class="codes__qr" src="/qr.svg?target=${encodeURIComponent(target)}&label=${encodeURIComponent(loc.label ?? loc.id)}" alt="" loading="eager" decoding="sync">
       <figcaption class="codes__caption">
         <span class="codes__name">${escapeHtml(loc.label)}</span>
         <span class="codes__word">${escapeHtml(i18n.t(loc.kind === 'room' ? 'guest.roomLabel' : 'guest.tableLabel'))} ${escapeHtml(loc.number)}</span>
@@ -2256,8 +2259,18 @@ function wire() {
   });
   $('hFindBtn').addEventListener('click', loadHistory);
 
-  /* Codes panel prints the sheet the member of staff is looking at. */
-  $('codesPrintBtn').addEventListener('click', () => {
+  /*
+   * Codes panel prints the sheet the member of staff is looking at. Wait for
+   * every code image to settle first, or the browser can send a sheet with the
+   * last cards still blank.
+   */
+  $('codesPrintBtn').addEventListener('click', async () => {
+    const images = [...document.querySelectorAll('#codesGrid img')];
+    await Promise.all(images.map((img) => new Promise((resolve) => {
+      if (img.complete) return resolve();
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+    })));
     window.print();
   });
 

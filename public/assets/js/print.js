@@ -12,6 +12,7 @@
 
 import { applyTheme, renderLogo, escapeHtml } from './theme.js';
 import { makeI18n } from './i18n.js';
+import { cardTarget } from './qr-links.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -153,20 +154,20 @@ function showSheet() {
     : usable
       .map(
         (g) => `
-      <div style="grid-column:1/-1;margin-top:6px;font-family:var(--font-display);font-weight:700;font-size:.8125rem;color:var(--ink-soft);border-bottom:1px solid var(--line);padding-bottom:5px">${escapeHtml(g.title)}</div>
+      <div class="pv__group" style="grid-column:1/-1;margin-top:6px;font-family:var(--font-display);font-weight:700;font-size:.8125rem;color:var(--ink-soft);border-bottom:1px solid var(--line);padding-bottom:5px">${escapeHtml(g.title)}</div>
       ${g.list.map((l) => cardHtml(l, g.kind, i18n, base)).join('')}`
       )
       .join('');
 }
 
 function cardHtml(loc, kind, i18n, base) {
-  // The link the code carries. This is the whole "no manual entry" trick: the
-  // number is in the URL, so the phone knows where it is sitting. The origin is
-  // the venue's own address, read from config by qrBase() above - never the host
-  // that happens to be serving this page, which is the one mistake that makes a
-  // printed card a dead card.
-  const path = kind === 'room' ? `/room/${loc.id}` : `/t/${loc.id}`;
-  const target = new URL(path, base).toString();
+  /*
+   * The link the code carries. It is the public site's own query form -
+   * BASE/?t=T6 - not the staff server's /t/T6 redirect, because the card must
+   * work with no staff server involved. qr-links.js is the one place that
+   * builds it, and scripts/verify-qr.js decodes the same form.
+   */
+  const target = cardTarget(base, { id: loc.id, kind });
   const qr = `/qr.svg?target=${encodeURIComponent(target)}&label=${encodeURIComponent(loc.label ?? loc.id)}`;
 
   const meta = loc.seats
@@ -188,17 +189,31 @@ function cardHtml(loc, kind, i18n, base) {
     <p class="qcard__name">${escapeHtml(loc.label ?? loc.id)}</p>
     ${alt ? `<span class="qcard__alt" lang="${altLang}">${escapeHtml(alt)}</span>` : ''}
     <p class="qcard__meta">${escapeHtml([meta, loc.zone ?? ''].filter(Boolean).join(', '))}</p>
-    <!-- No loading="lazy" here on purpose. This page exists to be printed, and a
-         lazily-loaded code that never scrolled into view comes out of the printer
-         as an empty square. -->
-    <img class="qcard__qr" src="${qr}" alt="" width="148" height="148">
+    <!-- Lazy loading is deliberately not used here. This page exists to be
+         printed, and a code that never scrolled into view comes out of the
+         printer as an empty square. -->
+    <img class="qcard__qr" src="${qr}" alt="" width="148" height="148" decoding="sync">
     <p class="qcard__url">${escapeHtml(target.replace(/^https?:\/\//, ''))}</p>
     <p class="qcard__venue">${escapeHtml(state.config.brand.name.en)}</p>
   </article>`;
 }
 
+/* Printing is the one action on this page. Wait for every code image to settle
+   first, or the browser can send a sheet with the last cards still blank. */
+const whenImageSettles = (img) => new Promise((resolve) => {
+  if (img.complete) return resolve();
+  img.addEventListener('load', resolve, { once: true });
+  img.addEventListener('error', resolve, { once: true });
+});
+
+async function printWhenReady() {
+  const images = [...document.querySelectorAll('#grid img')];
+  await Promise.all(images.map(whenImageSettles));
+  window.print();
+}
+
 function wire() {
-  $('printBtn').addEventListener('click', () => window.print());
+  $('printBtn').addEventListener('click', printWhenReady);
 
   /*
    * Whichever account the venue has on file. The sheet used to post one

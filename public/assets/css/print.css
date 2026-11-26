@@ -189,41 +189,48 @@
  */
 
 @media print {
-  @page { margin: 14mm; }
+  @page { size: A4 portrait; margin: 10mm; }
 
-  .pv__bar { display: none !important; }
+  /* The sheet is the page. Every app control is screen-only. */
+  .pv__bar, .signin, #denied, .pv__group { display: none !important; }
 
   .sheetview { background: var(--print-paper); }
 
   .pv__sheet { padding: 0; max-width: none; }
 
-  .pv__head { break-after: avoid; }
+  .pv__head { break-after: avoid; padding-bottom: 3mm; margin-bottom: 4mm; }
+  .pv__head h1 { font-size: 1.25rem; }
+  .pv__head p { margin-top: 1mm; font-size: 0.75rem; }
+  .pv__base { margin-top: 2mm; padding-top: 2mm; font-size: 0.75rem; }
 
-  .pv__grid { grid-template-columns: repeat(3, 1fr); gap: 10mm; }
+  /*
+   * Two columns, three rows. The card is sized so six fit on the first A4 page
+   * once the compact header is counted, and six on every page after it. A four
+   * column layout made the table name and the code fight for width.
+   */
+  .pv__grid { grid-template-columns: repeat(2, 1fr); gap: 4mm; }
 
   .qcard {
     background: var(--print-paper);
     border: 1px dashed var(--print-rule);
-    padding: 12mm 8mm;
+    padding: 4mm 5mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
-  /* The table name is set larger again on paper than on screen: the screen card
-     is checked at a desk, the printed one is read across a dining room. It still
-     fits - a three-column A4 card is about 38mm of text once the padding is off,
-     which is room for any table name this product generates. */
-  .qcard__name { font-size: 1.375rem; }
+  /* The table name is the one thing read across a dining room, so it stays the
+     largest element on the card. */
+  .qcard__name { font-size: 1.5rem; }
 
   .qcard__alt { font-size: 0.875rem; }
   .qcard__meta { font-size: 0.8125rem; }
 
   /* The two checked lines stay checked, not read - but still in ink, because a
-     line that is there to be checked has to be readable to be checked. Only the
-     rule above the venue line drops to the hairline grey. */
-  .qcard__venue { color: var(--ink-soft); border-top-color: var(--print-rule); }
+     line that is there to be checked has to be readable to be checked. */
+  .qcard__url { font-size: 0.5625rem; }
+  .qcard__venue { color: var(--ink-soft); border-top-color: var(--print-rule); margin-top: 2mm; padding-top: 2mm; }
 
-  .qcard__qr { width: 40mm; height: 40mm; }
-
-  .signin { display: none; }
+  .qcard__qr { width: 38mm; height: 38mm; margin: 3mm 0 2mm; }
 }
 
 @media (prefers-color-scheme: dark) {

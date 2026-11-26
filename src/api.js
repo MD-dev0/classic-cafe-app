@@ -1356,6 +1356,7 @@ const routes = [
       const svg = qrToSVG(target, {
         level: 'Q',
         scale: 8,
+        margin: 4,
         dark: config().colours?.ink ?? '#000',
         light: '#FFFFFF',
         title: ctx.url.searchParams.get('label') ?? ''

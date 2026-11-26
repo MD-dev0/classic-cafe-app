@@ -2152,5 +2152,37 @@ dialog::backdrop {
 }
 
 @media print {
-  .apptabs, .pausebar, .offlinebar, .soundbanner { display: none !important; }
+  @page { size: A4 portrait; margin: 10mm; }
+
+  /*
+   * The sheet is the page. Hide the header, tabs, pause bar, login and every
+   * other panel, so a manager who prints from Codes gets cards and nothing else.
+   */
+  .shead, .apptabs, .pausebar, .offlinebar, .soundbanner,
+  .login, .sheet, .composer, .toast, .signout,
+  .panel:not(#panel-codes), #codesPrintBtn { display: none !important; }
+
+  #panel-codes { max-width: none; margin: 0; padding: 0; }
+
+  .panel__head { display: block; padding: 0 0 4mm; text-align: center; }
+  .panel__title { font-size: 1.25rem; }
+  .panel__note, .panel__count { padding: 1mm 0 0; font-size: 0.75rem; }
+
+  /* Two columns, three rows: six cards on the first A4 page once the compact
+     header is counted, and six on every page after it. */
+  .codes__grid { grid-template-columns: repeat(2, 1fr); gap: 4mm; padding: 0; }
+
+  .codes__card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    padding: 4mm 5mm;
+    border: 1px dashed var(--print-rule);
+  }
+
+  .codes__qr { width: 38mm; height: 38mm; }
+
+  /* The table name is the one thing read across a dining room, so it stays the
+     largest element on the card. */
+  .codes__name { font-size: 1.5rem; }
+  .codes__word { font-size: 0.875rem; }
 }

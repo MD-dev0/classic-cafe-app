@@ -473,16 +473,18 @@ export function codewordsOf(text, { level = 'M' } = {}) {
 
 /**
  * Render a QR code as an SVG string. `scale` is pixels per module, and the
- * quiet zone is always four modules, as the spec requires.
+ * quiet zone is always at least four modules, as the spec requires: a caller
+ * cannot shrink it to zero and produce a card that some phones refuse.
  */
 export function qrToSVG(text, { level = 'M', scale = 8, margin = 4, dark = '#0B0B0B', light = '#FFFFFF', title = '' } = {}) {
   const { size, modules } = encodeQR(text, { level });
-  const dim = (size + margin * 2) * scale;
+  const quiet = Math.max(4, Math.trunc(margin) || 4);
+  const dim = (size + quiet * 2) * scale;
   const parts = [];
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
       if (modules[r][c]) {
-        parts.push(`M${(c + margin) * scale} ${(r + margin) * scale}h${scale}v${scale}h-${scale}z`);
+        parts.push(`M${(c + quiet) * scale} ${(r + quiet) * scale}h${scale}v${scale}h-${scale}z`);
       }
     }
   }

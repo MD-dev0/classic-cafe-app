@@ -28,6 +28,8 @@ import { dataDirEditProblem, PRICE_MAX, PRICE_MIN, snapshotMenu, writeMenuAtomic
 import {
   MENU_PHOTO_DIR, PHOTO_CARD, PHOTO_LARGE, PHOTO_MAX_BYTES
 } from '../src/menu-photos.js';
+import { encodeQR, qrToSVG } from '../src/qr.js';
+import { cardTarget } from '../public/assets/js/qr-links.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'classic-cafe-v1-'));
@@ -501,6 +503,89 @@ after(async () => {
     rmSync(TEMP_ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   } catch {
     /* Windows can hold a file briefly; the OS temp folder is the right place. */
+  }
+});
+
+/* --------------------------------------------------------------- QR cards */
+
+test('a printed card encodes the public query form, not the staff /t/ route', () => {
+  const base = 'https://classic-cafe-menu.synctect.com';
+  assert.equal(cardTarget(base, { id: 'T6', kind: 'table' }), `${base}/?t=T6`);
+  assert.equal(
+    cardTarget(`${base}/`, { id: 'T6', kind: 'table' }),
+    `${base}/?t=T6`,
+    'a trailing slash is removed rather than doubled'
+  );
+  assert.equal(cardTarget(base, { id: '201', kind: 'room' }), `${base}/?room=201`);
+  assert.equal(cardTarget('', { id: 'T6', kind: 'table' }), '');
+  assert.equal(cardTarget(base, { id: '', kind: 'table' }), '');
+
+  const target = cardTarget(base, { id: 'T6', kind: 'table' });
+  const { size } = encodeQR(target);
+  const svg = qrToSVG(target, { margin: 0 });
+  assert.match(svg, /shape-rendering="crispEdges"/, 'the SVG keeps crisp module edges');
+  assert.ok(
+    svg.includes(`width="${(size + 8) * 8}"`),
+    'the default scale includes a quiet zone of four modules on each side'
+  );
+  assert.ok(
+    svg.includes(`viewBox="0 0 ${(size + 8) * 8} ${(size + 8) * 8}"`),
+    'the viewBox includes the same quiet zone'
+  );
+  assert.ok(!svg.includes('<image'), 'the code is vector, not a bitmap');
+});
+
+test('both QR sheets build the same public URL and print six cards on A4', () => {
+  const printJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'print.js'), 'utf8');
+  const staffJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+
+  for (const [label, js] of [['print.js', printJs], ['staff.js', staffJs]]) {
+    assert.match(js, /from '\.\/qr-links\.js'/, `${label} imports the shared card builder`);
+    assert.match(js, /cardTarget\(/, `${label} builds its card through cardTarget`);
+    assert.ok(!js.includes('/t/${loc.id}'), `${label} does not build the staff /t/ route`);
+  }
+
+  assert.ok(
+    !/class="qcard__qr"[^>]*loading="lazy"/.test(printJs),
+    'print.js loads every code before printing'
+  );
+  assert.ok(
+    !/class="codes__qr"[^>]*loading="lazy"/.test(staffJs),
+    'staff.js loads every code before printing'
+  );
+
+  assert.match(printJs, /config\.qr\?\.baseUrl/, 'the public base still comes from config');
+  assert.ok(!printJs.includes('location.origin'), 'a card is never built from the serving host');
+
+  const printCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'print.css'), 'utf8');
+  const printBlock = printCss.slice(printCss.indexOf('@media print'));
+  assert.match(printBlock, /@page\s*\{\s*size:\s*A4 portrait;\s*margin:\s*10mm;/);
+  assert.ok(printBlock.includes('grid-template-columns: repeat(2, 1fr)'), 'two columns');
+  assert.ok(printBlock.includes('break-inside: avoid'), 'cards are not split across pages');
+  assert.ok(printBlock.includes('.pv__bar'), 'the toolbar is hidden on paper');
+  assert.ok(printBlock.includes('.signin'), 'the sign-in screen is hidden on paper');
+  assert.ok(printBlock.includes('font-size: 1.5rem'), 'the table name is large on paper');
+  assert.ok(printBlock.includes('width: 38mm'), 'the code has a printable size');
+
+  const staffCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'staff.css'), 'utf8');
+  const staffPrint = staffCss.slice(staffCss.lastIndexOf('@media print'));
+  assert.match(staffPrint, /@page\s*\{\s*size:\s*A4 portrait;\s*margin:\s*10mm;/);
+  assert.ok(staffPrint.includes('.shead'), 'the staff header is hidden on paper');
+  assert.ok(staffPrint.includes('.apptabs'), 'the tab bar is hidden on paper');
+  assert.ok(staffPrint.includes('grid-template-columns: repeat(2, 1fr)'), 'two columns');
+  assert.ok(staffPrint.includes('break-inside: avoid'), 'cards are not split across pages');
+  assert.ok(staffPrint.includes('font-size: 1.5rem'), 'the table name is large on paper');
+});
+
+test('old /t/:id and /room/:id cards still redirect to the guest query form', async () => {
+  const table = await fetch(`${base()}/t/${tableId}`, { redirect: 'manual' });
+  assert.equal(table.status, 302);
+  assert.equal(table.headers.get('location'), `/?t=${tableId}`);
+
+  if (roomId) {
+    const room = await fetch(`${base()}/room/${roomId}`, { redirect: 'manual' });
+    assert.equal(room.status, 302);
+    assert.equal(room.headers.get('location'), `/?room=${roomId}`);
   }
 });
 
