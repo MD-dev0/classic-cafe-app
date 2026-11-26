@@ -624,6 +624,30 @@ test('verify-qr decodes every table card to the exact public URL', () => {
   assert.match(output, /20 card\(s\) decoded back to the exact printed URL/);
 });
 
+test('trial-setup keeps the cafe hours at 7:00 AM to 10:00 PM', () => {
+  const people = join(TEMP_ROOT, 'trial-people-hours.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+  const dir = join(TEMP_ROOT, 'trial-hours');
+  const site = 'https://classic-cafe-menu.synctect.com';
+
+  const run = runTrial(people, dir, ['--tables', '20', '--qr-base', site]);
+  assert.equal(run.status, 0, run.stderr);
+
+  const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+  for (const lang of ['en', 'am', 'af', 'so']) {
+    assert.equal(
+      config.brand.hours[lang],
+      '7:00 AM - 10:00 PM',
+      `brand.hours.${lang} keeps the cafe's opening hours`
+    );
+  }
+  assert.ok(!JSON.stringify(config.brand).includes('8:00 AM'), 'no old hours survive in the generated config');
+
+  const menuText = readFileSync(join(dir, 'menu.json'), 'utf8');
+  assert.ok(!menuText.includes('8:00 AM'), 'the generated menu carries no old hours line');
+  assert.ok(!menuText.includes('10:00 PM'), 'the generated menu carries no hours line at all');
+});
+
 /* ------------------------------------------------------------------ roles */
 
 test('anonymous requests are refused everywhere a staff account is required', async () => {
