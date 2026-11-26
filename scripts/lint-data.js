@@ -52,7 +52,15 @@ const check = (text, where) => {
   if (text.includes(' · ')) {
     problems.push(`middle dot      ${where}: ${JSON.stringify(text)}`);
   }
-  if (!text.trim() && !where.includes('description')) problems.push(`empty string    ${where}`);
+  /*
+   * Descriptions may be unwritten. copy.guest.demoNote is also optional by
+   * design: an empty string is the supported way to hide the footer DEMO line,
+   * and the café trial pack uses it so the trial does not label itself a demo.
+   * Every other copy string must still be non-empty.
+   */
+  if (!text.trim() && !where.includes('description') && where !== 'copy.guest.demoNote') {
+    problems.push(`empty string    ${where}`);
+  }
 };
 
 const walk = (node, path) => {

@@ -366,8 +366,8 @@
         "af": "Waaqeffamaa gaafadhu",
         "so": "Adeegii weydii"
       },
-      "demoNote": "Demo",
-      "_demoNote": "Shown small and quiet in the footer so nobody mistakes this for a real venue. A plain string, not a language map: it is one word and there is nothing to translate. Delete the line from lastSectionHtml() in guest.js to remove it from the page.",
+      "demoNote": "",
+      "_demoNote": "Empty for the Classic Café trial: the footer DEMO line belongs to a laptop pitch, not the café. Set it to \"Demo\" again for a throwaway preview. A plain string, not a language map; an empty string hides the line.",
       "search": {
         "en": "Search the menu",
         "am": "ማውናውን ይፈልጉ",

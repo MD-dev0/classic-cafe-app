@@ -648,6 +648,27 @@ test('trial-setup keeps the cafe hours at 7:00 AM to 10:00 PM', () => {
   assert.ok(!menuText.includes('10:00 PM'), 'the generated menu carries no hours line at all');
 });
 
+test('the Classic Cafe trial pack hides the guest footer DEMO line', () => {
+  const pack = JSON.parse(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'config.json'), 'utf8'));
+  assert.equal(
+    pack.copy.guest.demoNote,
+    '',
+    'the trial pack leaves copy.guest.demoNote empty, so the footer omits it'
+  );
+
+  const guestJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'guest.js'), 'utf8');
+  assert.match(guestJs, /const demo = i18n\.t\('guest\.demoNote'\);/);
+  assert.match(guestJs, /\$\{demo \?/);
+
+  const preview = join(TEMP_ROOT, 'trial-demo-note');
+  const people = join(TEMP_ROOT, 'trial-people-demo-note.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+  const run = runTrial(people, preview);
+  assert.equal(run.status, 0, run.stderr);
+  const installed = JSON.parse(readFileSync(join(preview, 'config.json'), 'utf8'));
+  assert.equal(installed.copy.guest.demoNote, '', 'a new trial folder installs the empty footer line');
+});
+
 /* ------------------------------------------------------------------ roles */
 
 test('anonymous requests are refused everywhere a staff account is required', async () => {
