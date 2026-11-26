@@ -589,6 +589,41 @@ test('old /t/:id and /room/:id cards still redirect to the guest query form', as
   }
 });
 
+test('verify-qr decodes every table card to the exact public URL', () => {
+  const people = join(TEMP_ROOT, 'trial-people-verify-qr.txt');
+  writeFileSync(people, 'abdi,Abdi Bekele,waiter\n');
+  const dir = join(TEMP_ROOT, 'trial-verify-qr');
+  const site = 'https://classic-cafe-menu.synctect.com';
+
+  const setup = runTrial(people, dir, ['--tables', '20', '--qr-base', site]);
+  assert.equal(setup.status, 0, setup.stderr);
+
+  for (let n = 1; n <= 20; n++) {
+    assert.equal(
+      cardTarget(site, { id: `T${n}`, kind: 'table' }),
+      `${site}/?t=T${n}`,
+      `T${n} is built as the exact public query URL`
+    );
+  }
+
+  const run = spawnSync(process.execPath, ['scripts/verify-qr.js'], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dir }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+
+  const output = `${run.stdout}${run.stderr}`;
+  assert.match(
+    output,
+    /Verifying 20 printed code\(s\) from config\.json \(20 tables, 0 rooms\) against https:\/\/classic-cafe-menu\.synctect\.com/
+  );
+  for (let n = 1; n <= 20; n++) {
+    assert.ok(output.includes(`card  T${n}  ok`), `T${n} decoded back to BASE/?t=T${n}`);
+  }
+  assert.match(output, /20 card\(s\) decoded back to the exact printed URL/);
+});
+
 /* ------------------------------------------------------------------ roles */
 
 test('anonymous requests are refused everywhere a staff account is required', async () => {

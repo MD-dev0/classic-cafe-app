@@ -25,6 +25,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeQR, layout, codewordsOf } from '../src/qr.js';
+import { cardTarget } from '../public/assets/js/qr-links.js';
 import { DATA_DIR } from '../src/config.js';
 
 let QRCode = null;
@@ -151,17 +152,49 @@ function parsePayload(dataBlocks, version) {
   return new TextDecoder().decode(bytes);
 }
 
+/**
+ * Read a finished symbol back to its text, without knowing which of the eight
+ * masks the encoder chose. A wrong mask leaves non-zero Reed-Solomon syndromes,
+ * so only the real one gets as far as the payload parser.
+ *
+ * This is the check that proves a printed card carries the exact URL expected,
+ * not merely that encoding the same text twice agrees with itself.
+ */
+function decodeSymbol(sym) {
+  const { ecLen } = layout(sym.version, sym.level);
+  for (let m = 0; m < 8; m++) {
+    let block;
+    try {
+      block = readBlocks(sym, m);
+    } catch {
+      continue;
+    }
+    if (checkSyndromes(block.data, block.ec, ecLen)) continue;
+    try {
+      return parsePayload(block.data, sym.version);
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 /* ------------------------------------------------------------- fixtures */
 
 /*
- * Every code the venue will actually print, read out of data/config.json.
+ * Every card the venue will actually print, read out of data/config.json.
  *
- * This is the fixture set that matters, and it is generated rather than typed:
- * the 20 URLs below are built from qr.baseUrl and every id in
- * locations.tables and locations.rooms, so a venue that renames T7 or adds a
- * table gets it verified on the next `npm test` instead of silently shipping a
- * card that scans to nothing. A hand-written list here would drift from the data
- * the day the venue changed its floor plan, and would keep passing.
+ * The expected string is built here, independently of the sheet, as exactly
+ * BASE/?t=ID (or BASE/?room=ID). That is the published public site's own form,
+ * so the card works with no staff server involved. The shared builder is
+ * checked against this string before the symbol is decoded: a bug in one must
+ * not be able to agree with a bug in the other.
+ *
+ * The fixture set is generated rather than typed: a venue that renames T7 or
+ * adds a table gets it verified on the next `npm test` instead of silently
+ * shipping a card that scans to nothing. A hand-written list here would drift
+ * from the data the day the venue changed its floor plan, and would keep
+ * passing.
  */
 const config = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
 /*
@@ -172,16 +205,40 @@ const config = JSON.parse(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'));
  * overrides what the *server* prints; it does not get a vote on the data.
  */
 const baseUrl = String(config.qr?.baseUrl ?? '').trim();
+const cardOrigin = baseUrl.replace(/\/+$/, '');
+const tables = config.locations?.tables ?? [];
+const rooms = config.locations?.rooms ?? [];
 
-const locationCases = [
-  ...(config.locations?.tables ?? []).map((t) => `${baseUrl}/t/${t.id}`),
-  ...(config.locations?.rooms ?? []).map((r) => `${baseUrl}/room/${r.id}`)
+const cardCases = [
+  ...tables.map((t) => ({
+    id: t.id,
+    label: t.label ?? t.id,
+    kind: 'table',
+    expected: `${cardOrigin}/?t=${encodeURIComponent(t.id)}`
+  })),
+  ...rooms.map((r) => ({
+    id: r.id,
+    label: r.label ?? r.id,
+    kind: 'room',
+    expected: `${cardOrigin}/?room=${encodeURIComponent(r.id)}`
+  }))
+];
+
+/*
+ * The forms the old sheet printed. They are kept in the round-trip set so the
+ * server's /t/ and /room/ redirects stay covered as well, even though no new
+ * card carries them.
+ */
+const legacyLocationCases = [
+  ...tables.map((t) => `${baseUrl}/t/${t.id}`),
+  ...rooms.map((r) => `${baseUrl}/room/${r.id}`)
 ];
 
 /* Shapes and payloads the encoder has to survive, not tied to this venue. */
 const CASES = [
-  ...locationCases,
-  `${baseUrl}/t/${config.locations?.tables?.[0]?.id ?? 'T1'}?lang=am`,
+  ...cardCases.map((card) => card.expected),
+  ...legacyLocationCases,
+  `${baseUrl}/t/${tables[0]?.id ?? 'T1'}?lang=am`,
   'http://192.168.1.44:3000/t/T3',
   'http://localhost:3000/t/T2',
   'https://gara.hotel/t/T5?from=qr',
@@ -227,14 +284,46 @@ if (baseProblem) {
 }
 
 console.log(
-  `\n  Verifying ${locationCases.length} printed code(s) from data/config.json ` +
-    `(${config.locations?.tables?.length ?? 0} tables, ${config.locations?.rooms?.length ?? 0} rooms) against ${baseUrl}`
+  `\n  Verifying ${cardCases.length} printed code(s) from config.json ` +
+    `(${tables.length} tables, ${rooms.length} rooms) against ${baseUrl}`
 );
 
 let failed = 0;
 let crossChecked = 0;
 let roundTripped = 0;
 let skipped = 0;
+
+/*
+ * Decode the finished symbol each card actually prints and compare it to the
+ * exact public URL. The shared builder must agree with the independently built
+ * expected string before the symbol is trusted.
+ */
+let cardOk = 0;
+const cardFailures = [];
+for (const card of cardCases) {
+  const built = cardTarget(baseUrl, { id: card.id, kind: card.kind });
+  if (built !== card.expected) {
+    cardFailures.push(`${card.id}: builder made ${built}, expected ${card.expected}`);
+    continue;
+  }
+
+  const symbol = encodeQR(card.expected, { level: 'Q' });
+  const decoded = decodeSymbol(symbol);
+  if (decoded !== card.expected) {
+    cardFailures.push(`${card.id}: decoded ${JSON.stringify(decoded)}, expected ${card.expected}`);
+    continue;
+  }
+
+  cardOk++;
+  console.log(`  card  ${card.id}  ok`);
+}
+
+if (cardFailures.length) {
+  failed += cardFailures.length;
+  for (const problem of cardFailures) console.log(`  FAIL  ${problem}`);
+} else {
+  console.log(`\n  ${cardOk} card(s) decoded back to the exact printed URL.`);
+}
 
 for (const level of ['L', 'M', 'Q', 'H']) {
   for (const text of CASES) {
