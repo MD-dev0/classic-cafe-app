@@ -67,6 +67,14 @@
       <span class="welcome__wherename" id="whereName"></span>
     </p>
     <!--
+      The open-now badge, as the deployed site draws it. Written by
+      openBadgeHtml() from brand.openHours in data/config.json - the same hours
+      the footer prints, in the form a clock can be compared to. Hidden when the
+      venue has not given hours a machine can read, because a badge that guesses
+      is worse than no badge.
+    -->
+    <p class="welcome__open" id="openBadge" hidden></p>
+    <!--
       The demonstration warning. Filled from copy.guest.demoOrderNote by
       paintChrome() and shown only when /api/config reports demoMode, which is
       DEMO_MODE=1 on the server. It says the same thing on the confirmation.

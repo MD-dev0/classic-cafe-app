@@ -33,6 +33,42 @@ const ORDERING_OFF_COPY = {
 };
 
 /*
+ * Phase A skin copy: the three new things on the guest page that need words.
+ *
+ * The page now wears the deployed Classic Café site's header, an open-now badge
+ * and a footer with the venue's social links. The badge and the credit are new
+ * English wording, so they join the same recorded exception as the line above
+ * (AGENTS.md rule 27): English only, all of it in this one block, so translating
+ * them later is one edit and no partial language keys are invented in
+ * data/config.example.json.
+ */
+const GUEST_SKIN_COPY = {
+  open: 'Open now',
+  closed: 'Closed',
+  /*
+   * The two pieces of punctuation the badge needs to put the venue's own hours
+   * beside the word. They live here with the rest of the badge's wording so that
+   * translating the badge later is still one edit (AGENTS.md rule 27).
+   */
+  badgeSeparator: ' \u00b7 ',
+  hoursDash: '\u2013',
+  socialLabel: 'Find us',
+  poweredBy: 'Powered by',
+  creditName: 'Synctect'
+};
+
+/*
+ * Slice 3C guest stock copy. "Finished today" already lives in the venue's own
+ * language tree; the new third state needs one word, and it is English only
+ * under the same recorded V1 exception as the blocks above (AGENTS.md rule 27).
+ * No partial language key is added to data/config.example.json and no
+ * translation is invented here.
+ */
+const GUEST_STOCK_COPY = {
+  runningLow: 'Running low'
+};
+
+/*
  * How long the back-to-top control stays after the last upward scroll. Long
  * enough to reach for after the thumb stops, short enough that it is gone before
  * it can cover a dish the guest has stopped to read.
@@ -409,6 +445,16 @@ function paintChrome() {
   $('whereLabel').textContent = showWhere ? i18n.t('guest.whereLabel') : '';
   $('whereName').textContent = showWhere ? locationLabel(loc) : '';
 
+  /*
+   * The open-now badge. It is painted here with the rest of the chrome, so a
+   * language change re-renders it and a venue with no readable hours simply has
+   * no badge. It is recomputed rather than cached: the guest may keep this page
+   * open across the closing time.
+   */
+  const badge = openBadgeHtml(config);
+  $('openBadge').innerHTML = badge;
+  $('openBadge').hidden = !badge;
+
   if (!showWhere) {
     const demo = showDemoPicker();
     if (demo) $('welcome').append(demo);
@@ -605,6 +651,24 @@ function heroFigure(item) {
 }
 
 /**
+ * The one availability badge a dish carries on the guest menu.
+ *
+ * Finished is a refusal and keeps the existing "Finished today" wording from the
+ * venue's language tree. Low is a warning: the dish is still orderable, so the
+ * badge sits beside the normal action (or alone while ordering is off) and never
+ * takes the card's control away. An available dish has no badge.
+ */
+function stockBadge(item, i18n = state.i18n) {
+  if (!item.available) {
+    return `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
+  }
+  if (item.stockState === 'low') {
+    return `<span class="tag tag--low">${escapeHtml(GUEST_STOCK_COPY.runningLow)}</span>`;
+  }
+  return '';
+}
+
+/**
  * The hero's control.
  *
  * The same control the card grid draws for the same dish, so a guest who taps
@@ -612,9 +676,8 @@ function heroFigure(item) {
  * stepper it just became rather than a second, disagreeing number.
  */
 function heroActionHtml(item, i18n = state.i18n) {
-  return item.available
-    ? actionHtml(item, i18n)
-    : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
+  const badge = stockBadge(item, i18n);
+  return item.available ? `${badge}${actionHtml(item, i18n)}` : badge;
 }
 
 /**
@@ -645,6 +708,116 @@ function printablePhone(phone) {
   return !value || PHONE_PLACEHOLDERS.has(value) || /\[fill in\]/.test(value) ? '' : value;
 }
 
+/* ================================ open now ================================ */
+
+/*
+ * Whether the café is open, from the venue's own clock.
+ *
+ * brand.hours in data/config.json is a sentence written for a guest ("7:00 AM -
+ * 10:00 PM") and a sentence cannot be compared to a clock. brand.openHours is
+ * the same hours as a 24-hour pair, so the badge is computed from data rather
+ * than from a string this file would have to parse and would get wrong the
+ * first time a venue wrote "7am".
+ *
+ * If the pair is missing or malformed there is no badge at all. A menu that
+ * says "Open now" at three in the morning is worse than a menu that says
+ * nothing, so absence is the safe answer and it is the one that fails closed.
+ */
+const CLOCK_PATTERN = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+
+function clockMinutes(value) {
+  const match = CLOCK_PATTERN.exec(String(value ?? ''));
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+function openHours(config) {
+  const open = clockMinutes(config?.brand?.openHours?.open);
+  const close = clockMinutes(config?.brand?.openHours?.close);
+  if (open === null || close === null || open === close) return null;
+  return { open, close };
+}
+
+function isOpenAt(hours, minutes) {
+  if (!hours) return null;
+  /* A close earlier than the open is a shift running past midnight, which is
+     ordinary for a café, so it is handled instead of being refused. */
+  return hours.close < hours.open
+    ? minutes >= hours.open || minutes < hours.close
+    : minutes >= hours.open && minutes < hours.close;
+}
+
+/* "07:00" from the minutes-since-midnight the badge compares with, so the range
+   it prints is the same pair of numbers it just tested. */
+function clockText(minutes) {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+/**
+ * The badge in the header: "Open now" or "Closed" beside the venue's own hours
+ * as a 24-hour range ("Open now · 07:00–22:00"), or '' when the venue has not
+ * given hours a machine can read.
+ *
+ * The words answer the question the guest actually has; the range is there so
+ * the answer is useful when it is "Closed" - it says when to come back. Both come
+ * from brand.openHours, so the badge can never disagree with the menu it is on.
+ *
+ * `now` is a parameter so a test can stand at 07:00, at 21:59 and at 22:00
+ * without waiting for a real evening.
+ */
+function openBadgeHtml(config = state.config, now = new Date()) {
+  const hours = openHours(config);
+  const open = isOpenAt(hours, now.getHours() * 60 + now.getMinutes());
+  if (open === null) return '';
+  const state_ = open ? 'open' : 'closed';
+  const word = open ? GUEST_SKIN_COPY.open : GUEST_SKIN_COPY.closed;
+  const range = `${clockText(hours.open)}${GUEST_SKIN_COPY.hoursDash}${clockText(hours.close)}`;
+  /* One text node inside the pill, not a nested span: the badge is set in one
+     weight on the site, and a second flex item would have its leading space
+     collapsed away in flex layout. */
+  return `<span class="openbadge openbadge--${state_}">`
+    + `${escapeHtml(`${word}${GUEST_SKIN_COPY.badgeSeparator}${range}`)}</span>`;
+}
+
+/* ============================== social links ============================== */
+
+/*
+ * A handle becomes a link, or it becomes nothing.
+ *
+ * These handles live in data/config.json, the file that travels between venues,
+ * so each one is checked against the characters a handle can actually contain
+ * before it is pasted into an href. A handle containing a quote is a typo, not
+ * a URL, and the safe answer to a typo is to draw no button rather than to
+ * publish a broken one. Handles may be written with or without a leading @.
+ */
+const HANDLE_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+
+const SOCIAL_NETWORKS = [
+  { key: 'instagram', label: 'Instagram', base: 'https://instagram.com/' },
+  { key: 'facebook', label: 'Facebook', base: 'https://facebook.com/' },
+  { key: 'tiktok', label: 'TikTok', base: 'https://tiktok.com/@' },
+  { key: 'telegram', label: 'Telegram', base: 'https://t.me/' }
+];
+
+function socialLinksHtml(social) {
+  if (!social || typeof social !== 'object') return '';
+  return SOCIAL_NETWORKS.map(({ key, label, base }) => {
+    const handle = String(social[key] ?? '').trim().replace(/^@/, '');
+    if (!HANDLE_PATTERN.test(handle)) return '';
+    return `<a class="menufoot__sociallink" href="${escapeHtml(base + handle)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+  }).join('');
+}
+
+/*
+ * The credit link, and the same rule the deployed site follows: only an
+ * https:// address is followed, so a config typo cannot turn the footer into a
+ * javascript: or plain-http link. With no address the words stay plain text.
+ */
+function creditLinkHtml(url) {
+  const value = String(url ?? '').trim();
+  if (!/^https:\/\/[^\s"'<>]+$/i.test(value)) return escapeHtml(GUEST_SKIN_COPY.creditName);
+  return `<a class="menufoot__creditlink" href="${escapeHtml(value)}" target="_blank" rel="noopener noreferrer">${escapeHtml(GUEST_SKIN_COPY.creditName)}</a>`;
+}
+
 function menuFootHtml() {
   const { i18n, config } = state;
   /* A line still holding the [fill in] marker is blank: hidden, never printed. */
@@ -653,13 +826,15 @@ function menuFootHtml() {
   const hours = unfilled(i18n.pick(config.brand.hours));
   const phone = printablePhone(config.brand.phone);
   const demo = i18n.t('guest.demoNote');
+  const social = socialLinksHtml(config.brand.social);
   return `<footer class="menufoot">
     <hr class="rule--marked">
     <p class="menufoot__name">${escapeHtml(config.brand.name.en)}</p>
     ${address ? `<p class="menufoot__line">${escapeHtml(address)}</p>` : ''}
     ${hours ? `<p class="menufoot__line">${escapeHtml(hours)}</p>` : ''}
     ${phone ? `<p class="menufoot__line">${escapeHtml(phone)}</p>` : ''}
-    <p class="menufoot__credit">Powered by Synctect</p>
+    ${social ? `<nav class="menufoot__social" aria-label="${escapeHtml(GUEST_SKIN_COPY.socialLabel)}">${social}</nav>` : ''}
+    <p class="menufoot__credit">${GUEST_SKIN_COPY.poweredBy} ${creditLinkHtml(config.brand.creditUrl)}</p>
     ${demo ? `<p class="menufoot__demo">${escapeHtml(demo)}</p>` : ''}
   </footer>`;
 }
@@ -830,9 +1005,7 @@ function dishRow(item, wide = false) {
   // read as a bug rather than as an absence.
   const descHtml = desc ? `<p class="dish__desc">${escapeHtml(desc)}</p>` : '';
 
-  const action = item.available
-    ? actionHtml(item, i18n)
-    : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
+  const action = `${stockBadge(item, i18n)}${item.available ? actionHtml(item, i18n) : ''}`;
 
   return `<li class="dish ${item.available ? '' : 'dish--out'} ${photo ? 'dish--photo' : ''} ${wide ? 'dish--wide' : ''}"
       data-item="${item.id}" data-hay="${escapeHtml(haystack(item))}">
@@ -1664,19 +1837,19 @@ function renderReview() {
           ? `<figure class="line__figure"><img src="${escapeHtml(item.image_url)}" alt="" loading="lazy"></figure>`
           : '';
         /*
-         * A dish that went sold out after it was added. The server refuses the
-         * whole order rather than quietly dropping the line, so the guest is told
-         * which line is the problem and can take it out. It is never removed for
-         * them: an order that silently loses a dish is not an order they placed.
+         * A dish that went finished or low after it was added. Finished makes the
+         * server refuse the whole order rather than quietly dropping the line, so
+         * the guest is told which line is the problem and can take it out. Low is
+         * only a warning and the line stays orderable. Nothing is ever removed
+         * for the guest: an order that silently loses a dish is not an order they
+         * placed.
          */
-        const out = item.available
-          ? ''
-          : `<span class="tag tag--out">${escapeHtml(i18n.t('guest.soldOut'))}</span>`;
+        const badge = stockBadge(item, i18n);
         return `<div class="line ${photo ? 'line--photo' : ''} ${item.available ? '' : 'line--out'}">
         ${photo}
         <div>
           <span class="line__name">${escapeHtml(i18n.pick(item.name))}</span>
-          ${out}
+          ${badge}
           ${i18n.secondaryOf(item.name) ? `<span class="line__alt" lang="${altLang}">${escapeHtml(i18n.secondaryOf(item.name))}</span>` : ''}
           <span class="line__unit">${priceLabel(item.price)}</span>
         </div>

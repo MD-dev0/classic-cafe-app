@@ -53,6 +53,7 @@ const COMPOSER_TEXT = Object.freeze({
   loading: 'Loading the menu…',
   emptyMenu: 'No dish matches that.',
   finished: 'Finished',
+  runningLow: 'Running low',
   cartTitle: 'Order',
   cartEmpty: 'Nothing added yet.',
   noteLabel: 'A note for the kitchen',
@@ -77,6 +78,43 @@ const COMPOSER_TEXT = Object.freeze({
 });
 
 const RECEIPT_ROLES = ['waiter', 'manager'];
+
+/*
+ * Slice 3C Menu-tab labels. English only for the same recorded V1 exception, in
+ * one block so translating the three-state control later is one edit.
+ */
+const MENU_STATE_TEXT = Object.freeze({
+  available: 'Available',
+  low: 'Running low',
+  finished: 'Finished',
+  label: 'Availability: {name}'
+});
+
+/*
+ * Slice 6 manager price-editor labels. English only for the same recorded V1
+ * exception, in one block so translating the screen later is one edit.
+ */
+const PRICE_TEXT = Object.freeze({
+  change: 'Change price',
+  changeFor: 'Change price for {name}, now {price}',
+  title: 'Change price',
+  oldPrice: 'Old price',
+  inputLabel: 'New price (whole birr)',
+  newPrice: 'New price',
+  hint: 'Enter a whole number of birr from 1 to 100000.',
+  preview: 'New price: {price}',
+  cancel: 'Cancel',
+  next: 'Continue',
+  confirm: 'Change the price of {name} from {old} to {new}?',
+  back: 'Back',
+  confirmSave: 'Save price',
+  saving: 'Saving…',
+  saved: 'Price saved: {name} is now {price}.',
+  errorRange: 'Enter a whole number of birr from 1 to 100000.',
+  errorSave: 'The server refused the price. Check the amount and try again.'
+});
+const PRICE_MIN = 1;
+const PRICE_MAX = 100000;
 
 /* Slice 2B history labels, English only for V1, kept in one block as above. */
 const HISTORY_TEXT = Object.freeze({
@@ -149,6 +187,14 @@ const state = {
   menu: null,
   stockQuery: '',
   stockOpen: false,
+  price: {
+    open: false,
+    itemId: null,
+    oldPrice: 0,
+    newPrice: null,
+    step: 'edit',
+    saving: false
+  },
   /*
    * The order composer. Kept separate from the Menu panel's state because the
    * two read the same stock endpoint for different jobs: one marks a dish
@@ -519,6 +565,7 @@ function renderLangbar() {
         paintStock();
         if (state.menu) renderMenuList();
       }
+      if (state.price.open) paintPriceDialog();
     }
   });
 }
@@ -1054,6 +1101,26 @@ async function setSetting(flag, on) {
 
 /* ------------------------------------------------------------ menu panel */
 
+/** Whole birr with the venue's currency symbol and no thousands comma: Br 2495. */
+function formatWholeBirr(amount, symbol = state.config?.currency?.symbol ?? '') {
+  const whole = String(Math.round(Number(amount) || 0));
+  return symbol ? `${symbol} ${whole}` : whole;
+}
+
+/** Parse a typed price as whole birr; null means the form must show an error. */
+function parseWholeBirr(raw) {
+  const text = String(raw ?? '').trim();
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < PRICE_MIN || value > PRICE_MAX) return null;
+  return value;
+}
+
+/** Only a signed-in manager may see or use the price editor. */
+function canEditPrices() {
+  return !state.forcedPassword && state.staff?.role === 'manager';
+}
+
 /**
  * The dish list, built from data and grouped by section. Every row carries a
  * small photograph where the venue has one, the name, and a sold-out switch
@@ -1091,23 +1158,33 @@ function stockHaystack(item) {
 function menuRow(item) {
   const { i18n } = state;
   const alt = i18n.secondaryOf(item.name);
-  const sold = !!item.soldOut;
-  const label = i18n.t('staff.soldOutItem').replace('{name}', i18n.pick(item.name));
+  const name = i18n.pick(item.name);
+  const stock = MENU_STATE_TEXT[item.stockState] ? item.stockState : 'available';
+  const label = MENU_STATE_TEXT.label.replace('{name}', name);
+  const options = ['available', 'low', 'finished']
+    .map((state) => `<option value="${state}"${state === stock ? ' selected' : ''}>${escapeHtml(MENU_STATE_TEXT[state])}</option>`)
+    .join('');
   const photo = item.image_url
     ? `<figure class="menu__photo"><img src="${escapeHtml(item.image_url)}" alt="" loading="lazy" decoding="async"
        onerror="this.closest('.menu__photo').remove()"></figure>`
     : '';
-  return `<li class="menu__row ${sold ? 'menu__row--sold' : ''}" data-item="${item.id}" data-sold="${sold}">
+  const manager = canEditPrices();
+  const price = formatWholeBirr(item.price);
+  const priceEdit = manager
+    ? `<span class="menu__priceedit">
+        <span class="menu__price">${escapeHtml(price)}</span>
+        <button class="menu__pricebtn" type="button" data-price="${escapeHtml(item.id)}"
+          aria-label="${escapeHtml(PRICE_TEXT.changeFor.replace('{name}', name).replace('{price}', price))}">${escapeHtml(PRICE_TEXT.change)}</button>
+      </span>`
+    : '';
+  return `<li class="menu__row menu__row--${stock}${manager ? ' menu__row--manager' : ''}" data-item="${item.id}" data-state="${stock}">
     ${photo}
     <span class="menu__rowname">
-      ${escapeHtml(i18n.pick(item.name))}
+      ${escapeHtml(name)}
       ${alt ? `<span class="menu__rowalt" lang="${escapeHtml(i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''}
     </span>
-    <button class="sw menu__sw" type="button" data-soldout="${item.id}"
-      aria-pressed="${sold}" aria-label="${escapeHtml(label)}">
-      <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
-    </button>
-    ${sold ? `<span class="menu__sold">${escapeHtml(i18n.t('staff.soldOut'))}</span>` : ''}
+    <select class="menu__state" data-stock="${item.id}" aria-label="${escapeHtml(label)}">${options}</select>
+    ${priceEdit}
   </li>`;
 }
 
@@ -1127,39 +1204,35 @@ async function openMenu() {
   loadSettings();
 }
 
-async function markSoldOut(id, on) {
+async function markAvailability(id, next) {
   const row = document.querySelector(`.menu__row[data-item="${CSS.escape(String(id))}"]`);
-  const btn = row?.querySelector('[data-soldout]');
-  if (btn) btn.disabled = true;
+  const select = row?.querySelector('[data-stock]');
+  const before = row?.dataset.state || 'available';
+  if (select) select.disabled = true;
   try {
-    const result = await apiJson(`/api/menu/items/${encodeURIComponent(id)}/sold-out`, {
+    const result = await apiJson(`/api/menu/items/${encodeURIComponent(id)}/availability`, {
       method: 'POST',
-      body: JSON.stringify({ soldOut: on })
+      body: JSON.stringify({ state: next })
     });
     const item = state.menu?.items.find((i) => i.id === result.menu_item_id);
     if (item) {
+      item.stockState = result.stockState;
       item.soldOut = result.sold_out;
       item.available = result.available;
     }
     if (row) {
-      row.dataset.sold = String(result.sold_out);
-      row.classList.toggle('menu__row--sold', result.sold_out);
-      const pill = row.querySelector('.menu__sold');
-      if (result.sold_out && !pill) {
-        row.insertAdjacentHTML('beforeend', `<span class="menu__sold">${escapeHtml(state.i18n.t('staff.soldOut'))}</span>`);
-      } else if (!result.sold_out && pill) {
-        pill.remove();
+      row.dataset.state = result.stockState;
+      for (const state of ['available', 'low', 'finished']) {
+        row.classList.toggle(`menu__row--${state}`, state === result.stockState);
       }
-      btn?.setAttribute('aria-pressed', String(result.sold_out));
     }
-    if (btn) btn.disabled = false;
+    if (select) select.value = result.stockState;
     refreshMenuCount();
   } catch (err) {
-    if (btn) {
-      btn.disabled = false;
-      btn.setAttribute('aria-pressed', String(!on));
-    }
+    if (select) select.value = before;
     toast(err.message, 'bad');
+  } finally {
+    if (select) select.disabled = false;
   }
 }
 
@@ -1169,12 +1242,155 @@ function refreshMenuCount() {
   if (!menu) return;
   const query = state.stockQuery.trim().toLowerCase();
   const shown = menu.items.filter((i) => !query || stockHaystack(i).includes(query)).length;
-  const sold = menu.items.filter((i) => i.soldOut).length;
+  const sold = menu.items.filter((i) => i.stockState === 'finished' || i.soldOut).length;
   $('menuCount').textContent = i18n
     .t('staff.stockCount')
     .replace('{shown}', String(shown))
     .replace('{total}', String(menu.items.length))
     .concat(sold ? `, ${i18n.t('staff.stockSold').replace('{count}', String(sold))}` : '');
+}
+
+/* ---------------------------------------------------- manager price editor */
+
+function priceItem() {
+  return state.menu?.items.find((item) => String(item.id) === String(state.price.itemId)) ?? null;
+}
+
+function showPriceError(message) {
+  const el = $('priceError');
+  el.textContent = message || '';
+  el.hidden = !message;
+}
+
+function paintPriceDialog() {
+  const p = state.price;
+  const item = priceItem();
+  if (!item) return;
+  const name = state.i18n.pick(item.name);
+  const oldPrice = formatWholeBirr(p.oldPrice);
+  const newPrice = formatWholeBirr(p.newPrice ?? p.oldPrice);
+  $('priceTitle').textContent = PRICE_TEXT.title;
+  $('priceDish').textContent = name;
+  $('priceOldLabel').textContent = PRICE_TEXT.oldPrice;
+  $('priceOld').textContent = oldPrice;
+  $('priceInputLabel').textContent = PRICE_TEXT.inputLabel;
+  $('priceHint').textContent = PRICE_TEXT.hint;
+  $('priceCancel').textContent = PRICE_TEXT.cancel;
+  $('priceSubmit').textContent = PRICE_TEXT.next;
+  $('priceConfirmText').textContent = PRICE_TEXT.confirm
+    .replace('{name}', name)
+    .replace('{old}', oldPrice)
+    .replace('{new}', newPrice);
+  $('priceNewLabel').textContent = PRICE_TEXT.newPrice;
+  $('priceNew').textContent = newPrice;
+  $('priceBack').textContent = PRICE_TEXT.back;
+  $('priceConfirmSave').textContent = PRICE_TEXT.confirmSave;
+  $('priceConfirmSave').disabled = p.saving;
+  $('priceForm').hidden = p.step !== 'edit';
+  $('priceConfirm').hidden = p.step !== 'confirm';
+}
+
+function updatePricePreview() {
+  const next = parseWholeBirr($('priceInput').value);
+  $('pricePreview').textContent = next === null
+    ? ''
+    : PRICE_TEXT.preview.replace('{price}', formatWholeBirr(next));
+}
+
+function openPriceEditor(id) {
+  if (!canEditPrices()) return;
+  const item = state.menu?.items.find((entry) => String(entry.id) === String(id));
+  if (!item) return;
+  state.price = {
+    open: true,
+    itemId: item.id,
+    oldPrice: Number(item.price),
+    newPrice: null,
+    step: 'edit',
+    saving: false
+  };
+  $('priceInput').value = '';
+  $('pricePreview').textContent = '';
+  showPriceError('');
+  paintPriceDialog();
+  const dialog = $('priceDialog');
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.hidden = false;
+  }
+  $('priceInput').focus({ preventScroll: true });
+}
+
+function closePriceEditor(force = false) {
+  if (state.price.saving && !force) return;
+  const dialog = $('priceDialog');
+  if (dialog.open && typeof dialog.close === 'function') dialog.close();
+  else dialog.hidden = true;
+  state.price.open = false;
+  state.price.saving = false;
+}
+
+function submitPriceEntry(event) {
+  if (event) event.preventDefault();
+  if (state.price.step !== 'edit') return;
+  const next = parseWholeBirr($('priceInput').value);
+  if (next === null) {
+    showPriceError(PRICE_TEXT.errorRange);
+    $('priceInput').focus({ preventScroll: true });
+    return;
+  }
+  state.price.newPrice = next;
+  state.price.step = 'confirm';
+  showPriceError('');
+  paintPriceDialog();
+  $('priceConfirmSave').focus({ preventScroll: true });
+}
+
+function editPriceAgain() {
+  if (state.price.saving) return;
+  state.price.step = 'edit';
+  showPriceError('');
+  paintPriceDialog();
+  updatePricePreview();
+  $('priceInput').focus({ preventScroll: true });
+}
+
+async function savePrice() {
+  const p = state.price;
+  if (p.step !== 'confirm' || p.saving || p.newPrice === null) return;
+  const item = priceItem();
+  if (!item) return;
+  p.saving = true;
+  showPriceError('');
+  const save = $('priceConfirmSave');
+  save.disabled = true;
+  save.textContent = PRICE_TEXT.saving;
+  try {
+    const result = await apiJson(`/api/menu/items/${encodeURIComponent(p.itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ price: p.newPrice })
+    });
+    const saved = Number(result?.item?.price);
+    item.price = Number.isFinite(saved) ? saved : p.newPrice;
+    const name = state.i18n.pick(item.name);
+    p.saving = false;
+    closePriceEditor(true);
+    renderMenuList();
+    toast(PRICE_TEXT.saved.replace('{name}', name).replace('{price}', formatWholeBirr(item.price)));
+  } catch (err) {
+    p.saving = false;
+    save.disabled = false;
+    save.textContent = PRICE_TEXT.confirmSave;
+    if (err.status === 401) {
+      closePriceEditor(true);
+      showLogin();
+      return;
+    }
+    const message = err.message || PRICE_TEXT.errorSave;
+    showPriceError(message);
+    toast(message, 'bad');
+  }
 }
 
 /* ------------------------------------------------------------------ history */
@@ -1807,7 +2023,12 @@ function composerItem(id) {
 }
 
 function composerFinished(item) {
-  return !!item.soldOut || item.available === false;
+  /*
+   * Finished is the only floor state that blocks an order. Low is a warning the
+   * dish is running out, so the waiter can still add it and the kitchen decides.
+   * soldOut and available are kept as fallbacks for an older stock payload.
+   */
+  return item.stockState === 'finished' || !!item.soldOut || item.available === false;
 }
 
 function composerTotal() {
@@ -1922,12 +2143,14 @@ function composerDishHtml(item) {
   const name = composerItemName(item);
   const alt = state.i18n.secondaryOf(item.name);
   const finished = composerFinished(item);
+  const low = !finished && item.stockState === 'low';
   const quantity = state.composer.cart.get(String(item.id)) ?? 0;
   return `<li class="composer__dish ${finished ? 'composer__dish--finished' : ''}" data-dish="${item.id}">
     <span class="composer__dishname">${escapeHtml(name)}${
       alt ? `<span class="composer__dishalt" lang="${escapeHtml(state.i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''
     }</span>
     <span class="composer__dishprice">${escapeHtml(state.money(item.price))}</span>
+    ${low ? `<span class="composer__low">${escapeHtml(COMPOSER_TEXT.runningLow)}</span>` : ''}
     ${finished
       ? `<span class="composer__finished">${escapeHtml(COMPOSER_TEXT.finished)}</span>`
       : `<span class="composer__dishstep">
@@ -2137,19 +2360,38 @@ function wire() {
   });
 
   document.addEventListener('click', (e) => {
+    const price = e.target.closest('[data-price]');
+    if (price) return openPriceEditor(price.dataset.price);
     const fwd = e.target.closest('[data-next]');
     if (fwd) return move(fwd.dataset.id, fwd.dataset.next);
     const back = e.target.closest('[data-back]');
     if (back) return move(back.dataset.id, back.dataset.back);
   });
 
-  document.addEventListener('click', (e) => {
-    const sw = e.target.closest('[data-soldout]');
-    if (sw) {
-      const on = sw.getAttribute('aria-pressed') !== 'true';
-      sw.setAttribute('aria-pressed', String(on));
-      return markSoldOut(sw.dataset.soldout, on);
-    }
+  $('priceForm').addEventListener('submit', submitPriceEntry);
+  $('priceInput').addEventListener('input', updatePricePreview);
+  $('priceCancel').addEventListener('click', () => closePriceEditor());
+  $('priceBack').addEventListener('click', editPriceAgain);
+  $('priceConfirmSave').addEventListener('click', savePrice);
+  $('priceDialog').addEventListener('close', () => {
+    state.price.open = false;
+    state.price.saving = false;
+  });
+  $('priceDialog').addEventListener('cancel', (e) => {
+    if (state.price.saving) e.preventDefault();
+  });
+  $('priceDialog').addEventListener('click', (e) => {
+    if (e.target === $('priceDialog')) closePriceEditor();
+  });
+
+  /*
+   * Availability is a change on the three-state select, not a click on a binary
+   * switch. The handler reads the value the browser already moved, and
+   * markAvailability() puts it back if the server refuses.
+   */
+  document.addEventListener('change', (e) => {
+    const select = e.target.closest('[data-stock]');
+    if (select) return markAvailability(select.dataset.stock, select.value);
   });
 
   /*

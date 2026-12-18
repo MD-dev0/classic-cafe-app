@@ -1097,6 +1097,16 @@ body {
   color: var(--oxblood);
 }
 
+/*
+ * Running low is a warning, not a refusal. Brass is the venue's own palette for
+ * "worth noticing" and leaves oxblood reserved for the finished badge.
+ */
+.tag--low {
+  border-color: var(--brass);
+  background: var(--brass-tint);
+  color: var(--ink);
+}
+
 /* ---------------------------- the one control --------------------------- */
 
 /*
@@ -2280,4 +2290,304 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ====================== Phase A: the Classic Café skin ======================
+
+   The guest page now wears the deployed Classic Café site's palette, header,
+   open-now badge and footer. Everything in this section is additive: no rule
+   above it is redefined, and nothing outside this file is edited.
+
+   ---------------------------------------------------------------------------
+   Why the tokens are re-declared on <body>
+   ---------------------------------------------------------------------------
+
+   theme.js writes the venue palette as INLINE custom properties on <html>. An
+   inline style beats any stylesheet rule on the same element, so a `:root`
+   override here would lose and the page would keep the old palette.
+
+   tokens declared on <body> solve that without touching theme.js, theme.css or
+   base.css: everything the guest can see is inside <body>, so it inherits these
+   values, and an inherited value always loses to a declaration on the element
+   itself.
+
+   The aliases (--bg, --text, --primary, --accent, --font-display) have to be
+   re-declared here as well, and that is not redundancy. A var() reference is
+   substituted where it is declared, so --bg was already resolved against the
+   old --chalk up on :root; re-declaring it on body is what makes it resolve
+   against the palette below instead.
+
+   guest.css is loaded by public/index.html and by no other page - staff.html,
+   history.html, print.html and receipt.html all load their own stylesheets - so
+   nothing here can reach a staff screen. The staff board keeps the venue's
+   palette from config.json, unchanged.
+
+   ---------------------------------------------------------------------------
+   The values are the deployed site's own tokens, light and dark
+   (classic-cafe/site/styles.css). The site defaults to dark and takes light
+   from prefers-color-scheme; this file does the same, so a guest on a phone in
+   light mode gets the cream theme and everyone else gets the charcoal one.
+   --------------------------------------------------------------------------- */
+
+body {
+  --chalk: #faf6f0;
+  --chalk-deep: #f2ece3;
+  --paper: #ffffff;
+  --ink: #2e221c;
+  --ink-soft: #6e5e54;
+  --ink-mute: #6e5e54;
+  --ink-faint: #6e5e54;
+  --line: rgba(46, 34, 28, 0.09);
+  --line-strong: rgba(46, 34, 28, 0.2);
+  --petrol: #a03328;
+  --petrol-deep: #8a2b22;
+  --petrol-tint: #f6e7e4;
+  --brass: #b9831d;
+  --brass-light: #d0a04a;
+  --brass-tint: #f7edd8;
+  --jade: #1f6b3a;
+  --jade-tint: #e3f3e8;
+  --on-petrol: #ffffff;
+  --on-brass: #ffffff;
+
+  /* The aliases, re-declared so they resolve against the palette above. */
+  --bg: var(--chalk);
+  --text: var(--ink);
+  --primary: var(--petrol);
+  --accent: var(--brass);
+
+  /* The site's own surfaces, which have no equivalent in the old palette. */
+  --skin-surface: #ffffff;
+  --skin-glass: rgba(250, 246, 240, 0.96);
+  --skin-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  /* The badge colours are the site's own, from SITE_INVENTORY.md 2.3. */
+  --skin-open-bg: rgba(16, 150, 60, 0.15);
+  --skin-open-fg: #2e7d46;
+  --skin-open-line: rgba(16, 150, 60, 0.35);
+  --skin-closed-bg: rgba(179, 58, 46, 0.15);
+  --skin-closed-fg: #a03328;
+  --skin-closed-line: rgba(179, 58, 46, 0.35);
+  /* The "Synctect" wordmark in the footer: the site's dark gold on cream, which
+     keeps AA contrast where --brass would not (SITE_INVENTORY.md 3.3). */
+  --skin-credit-fg: #8a5a0f;
+
+  /* The site sets its brand and headings in a serif; the body stays sans. */
+  --font-display: Georgia, 'Times New Roman', Times, serif;
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; }
+
+  body {
+    --chalk: #120b0a;
+    --chalk-deep: #1b1413;
+    --paper: #1b1413;
+    --ink: #f5efe8;
+    --ink-soft: #b9a694;
+    --ink-mute: #b9a694;
+    --ink-faint: #b9a694;
+    --line: rgba(245, 239, 232, 0.08);
+    --line-strong: rgba(245, 239, 232, 0.24);
+    --petrol: #b33a2e;
+    --petrol-deep: #8f2e25;
+    --petrol-tint: #241715;
+    --brass: #d4a33c;
+    --brass-light: #e2bb6b;
+    --brass-tint: #241d12;
+    --jade: #7fc79a;
+    --jade-tint: #16241b;
+    --on-petrol: #f5efe8;
+    --on-brass: #120b0a;
+
+    --bg: var(--chalk);
+    --text: var(--ink);
+    --primary: var(--petrol);
+    --accent: var(--brass);
+
+    --skin-surface: #1b1413;
+    --skin-glass: rgba(18, 11, 10, 0.9);
+    --skin-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+    /*
+     * The badge's tint and border do NOT change between themes on the site
+     * (SITE_INVENTORY.md 3.3), so --skin-open-bg, --skin-closed-bg and the two
+     * line colours are deliberately left inherited from body. Only the text
+     * colour is re-declared, because it is the one part that has to lift off the
+     * dark ground to stay readable.
+     */
+    --skin-open-fg: #2e8540;
+    --skin-closed-fg: #b33a2e;
+
+    /* The site's --gold on charcoal, which is readable where the light theme's
+       dark gold would disappear. */
+    --skin-credit-fg: #d4a33c;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   The header.
+
+   The site's header is the logo in a rounded frame, the name in the serif, a
+   hairline under the row and the glass ground behind it.
+
+   It is NOT made sticky. The search field and the category rail below it are
+   this page's sticky block, and a second pinned row on a 390px phone would cost
+   a third of the screen before the first dish - so the look is taken and the
+   position is left where it was.
+   --------------------------------------------------------------------------- */
+
+.welcome {
+  background: var(--skin-glass);
+  border-bottom: 1px solid var(--line);
+  box-shadow: var(--skin-shadow);
+}
+
+.welcome__mark .logo {
+  height: 40px;
+  width: auto;
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.welcome__name {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+/* ---------------------------------------------------------------------------
+   The open-now badge.
+
+   One small pill beside the table, green while the café is open and red-tinted
+   when it is not, in the site's own words and the site's own measurements
+   (SITE_INVENTORY.md 2.3): "Open now" / "Closed", a 999px pill, 6px 12px of
+   padding, 13px / 800 / 0.05em, and a 1px tinted border.
+
+   Text only - the site draws no dot in it, and the dot that was here on the
+   first pass has been taken out so the badge reads as the deployed site's does.
+
+   It sits after the language buttons (order: 3, before the demo note at 4) and
+   takes a row of its own when the row above is full, because the pill carries
+   the venue's hours as well as the word. Placement is layout only: the badge is
+   never dropped to make room, because it is the one thing in the header that
+   changes during the day.
+   --------------------------------------------------------------------------- */
+
+.welcome__open {
+  order: 3;
+  margin: 0;
+  display: flex;
+}
+
+/*
+ * [hidden] must win here. The UA rule for it is `display: none`, but an author
+ * rule on the class beats the UA sheet, so without this line a venue with no
+ * readable hours would still keep an empty badge slot in the header and pay a
+ * flex gap for it.
+ */
+.welcome__open[hidden] { display: none; }
+
+.openbadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-display);
+  /* The site's 13px, in the rem the rest of this sheet is written in. */
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.openbadge--open {
+  background: var(--skin-open-bg);
+  border-color: var(--skin-open-line);
+  color: var(--skin-open-fg);
+}
+
+.openbadge--closed {
+  background: var(--skin-closed-bg);
+  border-color: var(--skin-closed-line);
+  color: var(--skin-closed-fg);
+}
+
+/* ---------------------------------------------------------------------------
+   The footer.
+
+   The site's footer ends with the venue's social accounts and a quiet credit.
+   The additions here are those two things, and nothing about the address,
+   hours and phone lines above them changes.
+
+   The site draws its social accounts as 44px icon circles; these are 44px
+   labelled pills instead, because the icons live in the deployed site's own
+   script and this copy adds no assets. The tap target, the border, the surface
+   and the focus ring are the site's.
+
+   The credit is a real link now rather than the plain text it used to be, so it
+   takes the 44px tap target every other control on this page takes. It points
+   at brand.creditUrl and only when that is an https:// address; with nothing
+   configured the words stay plain text, which is exactly what the deployed site
+   does with an empty creditUrl.
+   --------------------------------------------------------------------------- */
+
+.menufoot__social {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.menufoot__sociallink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--skin-surface);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.menufoot__sociallink:hover { background: var(--brass-tint); }
+
+.menufoot__sociallink:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.menufoot__creditlink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 var(--space-1);
+  color: var(--skin-credit-fg);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-decoration: none;
+}
+
+/* The site draws no underline; hover puts one back, so the word still reads as a
+   link to a guest who is looking for the place to press. */
+.menufoot__creditlink:hover {
+  color: var(--skin-credit-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.menufoot__creditlink:focus-visible {
+  outline: 3px solid var(--skin-credit-fg);
+  outline-offset: 2px;
 }

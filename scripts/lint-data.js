@@ -56,9 +56,22 @@ const check = (text, where) => {
    * Descriptions may be unwritten. copy.guest.demoNote is also optional by
    * design: an empty string is the supported way to hide the footer DEMO line,
    * and the café trial pack uses it so the trial does not label itself a demo.
+   * brand.social.* is optional the same way: the guest page draws a button only
+   * for an account the venue has published, so an empty handle is a decision
+   * ("we are not on Facebook") rather than a half-finished edit. brand.creditUrl
+   * is optional too: empty is the supported way to leave the footer credit as
+   * plain text, which is what the deployed site does. brand.openHours.* ships
+   * empty for the same reason brand.hours ships "[fill in]": the badge must be
+   * absent until a venue states its own hours, never show the template's.
    * Every other copy string must still be non-empty.
    */
-  if (!text.trim() && !where.includes('description') && where !== 'copy.guest.demoNote') {
+  const optional = where.includes('description')
+    || where === 'copy.guest.demoNote'
+    || where === 'brand.creditUrl'
+    || where === 'brand.openHours.open'
+    || where === 'brand.openHours.close'
+    || where.startsWith('brand.social.');
+  if (!text.trim() && !optional) {
     problems.push(`empty string    ${where}`);
   }
 };

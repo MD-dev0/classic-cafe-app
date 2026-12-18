@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS MENU_ITEMS (
   photo_note  TEXT    NOT NULL DEFAULT '',
   retired     INTEGER NOT NULL DEFAULT 0,
   sold_out    INTEGER NOT NULL DEFAULT 0,
+  stock_state TEXT    NOT NULL DEFAULT 'available'
+                      CHECK (stock_state IN ('available', 'low', 'finished')),
   featured    INTEGER NOT NULL DEFAULT 0
 );
 
@@ -288,19 +290,46 @@ if (!columnsOf('MENU_ITEMS').has('retired')) {
  * sold_out is deliberately NOT the same column as available.
  *
  * `available` belongs to the venue's data: it is seeded from menu.json on every
- * boot, so it always reflects what the file says. `sold_out` belongs to the floor:
- * a member of staff marks a dish finished at 21:40 and that has to still be
- * finished after the server is restarted for a demo the next morning. Sharing one
- * column would mean the first `npm run reseed` - and the server reseeds at boot -
- * quietly put a sold-out dish back on the menu.
+ * boot, so it always reflects what the file says. `sold_out` was the floor's own
+ * column before Slice 3C: a member of staff marks a dish finished at 21:40 and
+ * that has to still be finished after the server is restarted for a demo the next
+ * morning. Sharing one column would mean the first `npm run reseed` - and the
+ * server reseeds at boot - quietly put a sold-out dish back on the menu.
  *
- * So a dish is orderable only when the file says it exists AND nobody has marked
- * it sold out. readMenu() and the order guard both read the pair, so the button
- * and the server can never disagree.
+ * From Slice 3C on, `stock_state` below is the authoritative floor column and
+ * this one is a compatibility mirror. It is kept so an existing database gains
+ * the new column without losing what the floor had already recorded.
  */
 if (!columnsOf('MENU_ITEMS').has('sold_out')) {
   db.exec('ALTER TABLE MENU_ITEMS ADD COLUMN sold_out INTEGER NOT NULL DEFAULT 0');
   console.log('  migrated MENU_ITEMS: added sold_out');
+}
+
+/*
+ * stock_state is the floor's answer in three parts: available, low, finished.
+ *
+ * This is the one authoritative floor column from Slice 3C on. It exists for the
+ * same reason sold_out did: `available` belongs to the venue's menu file and is
+ * reseeded on every boot, while a cook marking a dish low or finished must
+ * survive that reseed. A single state column also means "low" and "finished"
+ * cannot both be true at once, which two booleans could never guarantee.
+ *
+ * `sold_out` is kept and kept in sync (1 only for finished) so a database opened
+ * by an older build still sees a finished dish as sold out. It is no longer read
+ * to decide orderability. The migration is additive: an existing database gains
+ * the column with every row available, then every row the old floor had marked
+ * sold out is carried over as finished. Nothing is deleted and no other state is
+ * invented.
+ */
+if (!columnsOf('MENU_ITEMS').has('stock_state')) {
+  db.exec(`
+    ALTER TABLE MENU_ITEMS ADD COLUMN stock_state TEXT NOT NULL DEFAULT 'available'
+      CHECK (stock_state IN ('available', 'low', 'finished'))
+  `);
+  const finished = db
+    .prepare("UPDATE MENU_ITEMS SET stock_state = 'finished' WHERE sold_out = 1")
+    .run().changes;
+  console.log(`  migrated MENU_ITEMS: added stock_state, ${finished} sold-out item(s) marked finished`);
 }
 
 /*
@@ -571,6 +600,14 @@ export function seed({ quiet = false } = {}) {
   return { items: data.items.length, categories: data.categories.length ?? 0, removed, removedCats };
 }
 
+/** The three floor states, in the order the staff control offers them. */
+export const STOCK_STATES = Object.freeze(['available', 'low', 'finished']);
+
+/** Anything unrecognised is treated as available, never as a refusal. */
+function normalizeStockState(value) {
+  return STOCK_STATES.includes(value) ? value : 'available';
+}
+
 /** Menu rows joined with translations, ordered the way config says. */
 export function readMenu() {
   /*
@@ -611,12 +648,14 @@ export function readMenu() {
       description: { [defaultLang()]: r.description, ...(descs.get(r.id) ?? {}) },
       price: r.price,
       /*
-       * Orderable means both things at once: the file still lists it, and nobody
-       * on the floor has marked it sold out. The two live in separate columns so
-       * a reseed cannot undo the floor, and they are folded together here so no
-       * screen has to know that.
+       * Orderable means both things at once: the file still lists it, and the
+       * floor has not marked it finished. "low" is a warning, not a refusal, so
+       * only `finished` clears `available`. The two facts live in separate
+       * columns so a reseed cannot undo the floor, and they are folded together
+       * here so no screen has to know that.
        */
-      available: !!r.available && !r.sold_out,
+      available: !!r.available && normalizeStockState(r.stock_state) !== 'finished',
+      stockState: normalizeStockState(r.stock_state),
       image_url: r.image_url ?? null,
       /*
        * Whether the kitchen has marked this dish to be promoted. Sent as a
@@ -776,17 +815,22 @@ const SETTING_DEFAULTS = { ordering_paused: '0', chime: '0' };
 /**
  * The staff-side view of availability.
  *
- * Both flags, kept apart, and that is the whole reason this exists rather than
- * the guest menu being reused. The guest endpoint folds them together and is
- * public, which is right for a guest; a member of staff marking a dish sold out
- * needs to know which of the two said so, because "the file has no such dish" and
- * "somebody marked it finished" are different problems with different fixes.
+ * The floor state and the venue flag, kept apart, and that is the whole reason
+ * this exists rather than the guest menu being reused. The guest endpoint folds
+ * them together and is public, which is right for a guest; a member of staff
+ * marking a dish finished needs to know which of the two said so, because "the
+ * file has no such dish" and "somebody marked it finished" are different
+ * problems with different fixes. The state is one of `available`, `low`,
+ * `finished`; low is a warning, not a refusal.
  */
 export function readStock() {
   const rows = db
-    .prepare('SELECT id, sold_out, available FROM MENU_ITEMS WHERE retired = 0')
+    .prepare('SELECT id, stock_state, available FROM MENU_ITEMS WHERE retired = 0')
     .all();
-  return new Map(rows.map((r) => [r.id, { soldOut: !!r.sold_out, available: !!r.available }]));
+  return new Map(rows.map((r) => [
+    r.id,
+    { stockState: normalizeStockState(r.stock_state), available: !!r.available }
+  ]));
 }
 
 /**
@@ -808,7 +852,7 @@ export function readSettings() {
    * header that nobody can act on.
    */
   const soldOut = db
-    .prepare('SELECT COUNT(*) AS n FROM MENU_ITEMS WHERE sold_out = 1 AND retired = 0')
+    .prepare("SELECT COUNT(*) AS n FROM MENU_ITEMS WHERE stock_state = 'finished' AND retired = 0")
     .get().n;
   return { orderingPaused: on('ordering_paused'), chime: on('chime'), soldOutCount: soldOut };
 }
@@ -838,19 +882,53 @@ export function writeSettings(patch = {}) {
 }
 
 /**
- * Mark a dish sold out, or back in.
+ * Set one dish's floor state and return what it became.
  *
- * Returns the item's orderability, or null when the id is not on the menu. The
- * board has to be able to tell that its tap landed, rather than that a request
- * for a dish nobody serves was quietly accepted: a silent success is how a dish
- * stays marked sold out for the rest of service.
+ * `previous` is returned so the caller can write an audit row with the exact old
+ * and new state; it is read inside the same transaction the caller opens, so two
+ * staff changing the same dish cannot interleave into a false before/after.
+ *
+ * Returns null when the id is not on the menu. The board has to be able to tell
+ * that its tap landed, rather than that a request for a dish nobody serves was
+ * quietly accepted: a silent success is how a dish stays marked finished for the
+ * rest of service.
+ *
+ * `sold_out` is written too, only as a compatibility mirror for an older build
+ * reading the same database: 1 for finished, 0 for available and low. The
+ * authoritative value is `stock_state`.
+ */
+export function setStockState(id, state) {
+  const next = normalizeStockState(state);
+  if (next !== state) throw new Error(`unknown stock state: ${state}`);
+  const item = db
+    .prepare('SELECT id, name, stock_state FROM MENU_ITEMS WHERE id = ? AND retired = 0')
+    .get(id);
+  if (!item) return null;
+  const previous = normalizeStockState(item.stock_state);
+  db.prepare('UPDATE MENU_ITEMS SET stock_state = ?, sold_out = ? WHERE id = ?')
+    .run(next, next === 'finished' ? 1 : 0, id);
+  const row = db
+    .prepare('SELECT available, stock_state, sold_out FROM MENU_ITEMS WHERE id = ?')
+    .get(id);
+  return {
+    menu_item_id: id,
+    name: item.name,
+    previous,
+    stock_state: normalizeStockState(row.stock_state),
+    sold_out: !!row.sold_out,
+    available: !!row.available && normalizeStockState(row.stock_state) !== 'finished'
+  };
+}
+
+/**
+ * The old two-state write, kept as a compatibility wrapper.
+ *
+ * true means finished and false means available, which is exactly what the
+ * binary switch meant before the third state existed. A caller that can only say
+ * "sold out or not" must never be able to leave a dish low by accident.
  */
 export function setSoldOut(id, soldOut) {
-  const item = db.prepare('SELECT id FROM MENU_ITEMS WHERE id = ? AND retired = 0').get(id);
-  if (!item) return null;
-  db.prepare('UPDATE MENU_ITEMS SET sold_out = ? WHERE id = ?').run(soldOut ? 1 : 0, id);
-  const row = db.prepare('SELECT available, sold_out FROM MENU_ITEMS WHERE id = ?').get(id);
-  return { menu_item_id: id, sold_out: !!row.sold_out, available: !!row.available && !row.sold_out };
+  return setStockState(id, soldOut ? 'finished' : 'available');
 }
 
 /**

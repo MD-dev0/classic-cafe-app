@@ -41,6 +41,20 @@
       "af": "HOURS: [fill in]",
       "so": "HOURS: [fill in]"
     },
+    "openHours": {
+      "_note": "The same hours as brand.hours, in the form a clock can be compared to: 24-hour HH:MM, for example 07:00 and 22:00. brand.hours is the sentence a guest reads; this pair is what the guest page's Open now badge is computed from. Left empty - as it ships - no badge is drawn, because a badge that guesses is worse than none.",
+      "open": "",
+      "close": ""
+    },
+    "social": {
+      "_note": "Handles only, never a full URL. Instagram and Facebook take the name after the slash, TikTok takes the @name without the @, Telegram takes the t.me name. An empty or malformed handle is not drawn, so a venue with no social account gets no buttons rather than broken links.",
+      "instagram": "",
+      "facebook": "",
+      "tiktok": "",
+      "telegram": ""
+    },
+    "creditUrl": "",
+    "_creditUrlNote": "The https:// address behind the footer's Powered by Synctect link. Only https:// is followed. Empty leaves the words as plain text, which is what the deployed site does with an empty creditUrl.",
     "logo": {
       "_note": "The café's own artwork: a square PNG. Never recolour, crop or stretch it.",
       "type": "image",

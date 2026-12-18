@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   readMenu, db, nextOrderId, nowIso, readOrders, readOrder, readHistory, STATUSES, readSettings, writeSettings,
-  setSoldOut, readStock, audit
+  setStockState, STOCK_STATES, readStock, audit
 } from './db.js';
 import { config, qrBaseUrl, demoMode, customerOrdering, DATA_DIR, ROOT, dataFile, reload } from './config.js';
 import { qrToSVG } from './qr.js';
@@ -152,6 +152,55 @@ function receiptView(order) {
   };
 }
 
+/**
+ * Apply one availability change and audit it in the same transaction.
+ *
+ * Both availability routes end here, so the old binary route cannot skip the
+ * audit row and the two routes cannot disagree about what "finished" means. A
+ * request for an id that is not on the menu rolls back and returns 404: a silent
+ * success would leave the board showing a state the database never accepted.
+ */
+function applyAvailability(res, ctx, id, state) {
+  if (!STOCK_STATES.includes(state)) {
+    return json(res, 400, {
+      error: 'state must be available, low or finished',
+      code: 'BAD_STOCK_STATE'
+    });
+  }
+
+  let result;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    result = setStockState(id, state);
+    if (!result) {
+      db.exec('ROLLBACK');
+      return json(res, 404, { error: 'no such menu item', code: 'NO_SUCH_ITEM' });
+    }
+    if (result.previous !== state) {
+      audit({
+        actor: ctx.staff.username,
+        actorName: ctx.staff.name,
+        role: ctx.staff.role,
+        action: 'menu.availability_changed',
+        subject: String(id),
+        before: { state: result.previous },
+        after: { state, name: result.name }
+      });
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+    throw err;
+  }
+
+  return json(res, 200, {
+    menu_item_id: result.menu_item_id,
+    stockState: result.stock_state,
+    sold_out: result.sold_out,
+    available: result.available
+  });
+}
+
 /* ------------------------------------------------------------- handlers */
 
 const routes = [
@@ -235,16 +284,18 @@ const routes = [
         const qty = Math.max(0, Math.min(50, Math.floor(Number(line.quantity) || 0)));
         if (!Number.isInteger(id) || qty < 1) continue;
         /*
-         * Both columns, because "available" is what the file says and "sold_out"
-         * is what the floor said: a dish is orderable only when neither says no.
-         * The check is per line and returns on the first refusal, so an order
-         * containing a sold-out dish is never half-written.
+         * The venue flag and the floor state, because "available" is what the
+         * file says and `stock_state` is what the floor said: a dish is
+         * orderable only when the file lists it and the floor has not marked it
+         * finished. Low is a warning, not a refusal. The check is per line and
+         * returns on the first refusal, so an order containing a finished dish
+         * is never half-written.
          */
         const item = db
-          .prepare('SELECT id, name, price, available, sold_out FROM MENU_ITEMS WHERE id = ?')
+          .prepare('SELECT id, name, price, available, stock_state FROM MENU_ITEMS WHERE id = ?')
           .get(id);
         if (!item) continue;
-        if (!item.available || item.sold_out) {
+        if (!item.available || item.stock_state === 'finished') {
           return json(res, 409, { error: `${item.name} is finished today`, code: 'SOLD_OUT', menu_item_id: id });
         }
         /*
@@ -356,7 +407,7 @@ const routes = [
       }
 
       const getItem = db.prepare(
-        'SELECT id, name, price, available, retired, sold_out FROM MENU_ITEMS WHERE id = ?'
+        'SELECT id, name, price, available, retired, stock_state FROM MENU_ITEMS WHERE id = ?'
       );
       const lines = [];
       for (const line of rawLines) {
@@ -379,7 +430,7 @@ const routes = [
             menu_item_id: itemId
           });
         }
-        if (item.sold_out) {
+        if (item.stock_state === 'finished') {
           return json(res, 409, {
             error: `${item.name} is finished today`,
             code: 'SOLD_OUT',
@@ -664,8 +715,13 @@ const routes = [
       json(res, 200, {
         categories: menu.categories,
         items: menu.items.map((item) => {
-          const f = flags.get(item.id) ?? { soldOut: false, available: false };
-          return { ...item, soldOut: f.soldOut, available: f.available && !f.soldOut };
+          const f = flags.get(item.id) ?? { stockState: 'available', available: false };
+          return {
+            ...item,
+            stockState: f.stockState,
+            soldOut: f.stockState === 'finished',
+            available: f.available && f.stockState !== 'finished'
+          };
         })
       });
     }
@@ -967,6 +1023,37 @@ const routes = [
   },
 
   {
+    /*
+     * Slice 3C availability: kitchen and manager choose one of three states.
+     *
+     * The server validates the state before touching the database, so a typo or
+     * a hand-made request cannot write a fourth value. Finished blocks a staff
+     * order; low warns but allows it. applyAvailability() writes the change and
+     * its audit row in one transaction.
+     */
+    method: 'POST',
+    path: /^\/api\/menu\/items\/([^/]+)\/availability$/,
+    staffOnly: true,
+    roles: ['kitchen', 'manager'],
+    handle: async (req, res, ctx) => {
+      const id = Number(decodeURIComponent(ctx.match[1]));
+      const body = await readBody(req);
+      if (!Number.isInteger(id)) {
+        return json(res, 400, { error: 'menu item id must be a number' });
+      }
+      return applyAvailability(res, ctx, id, body?.state);
+    }
+  },
+
+  {
+    /*
+     * The pre-3C binary route, kept as a compatibility wrapper.
+     *
+     * true still means finished and false still means available, so an older
+     * board (or an e2e run written before the third state) keeps working. It
+     * cannot express low, deliberately: a caller that can only say "sold out or
+     * not" must not be able to leave a dish low by accident.
+     */
     method: 'POST',
     path: /^\/api\/menu\/items\/([^/]+)\/sold-out$/,
     staffOnly: true,
@@ -980,11 +1067,7 @@ const routes = [
       if (typeof body.soldOut !== 'boolean') {
         return json(res, 400, { error: 'soldOut must be true or false' });
       }
-      const result = setSoldOut(id, body.soldOut);
-      // An id that is not on the menu is a 404, not a quiet success: the board
-      // has to be able to tell that its tap did not land.
-      if (!result) return json(res, 404, { error: 'no such menu item' });
-      json(res, 200, result);
+      return applyAvailability(res, ctx, id, body.soldOut ? 'finished' : 'available');
     }
   },
 

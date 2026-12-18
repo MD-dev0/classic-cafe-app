@@ -383,6 +383,47 @@
   </div>
 </div>
 
+<!-- ============================== price editor (manager only) ============================== -->
+<!--
+  Manager-only price editor, opened from the Menu panel. The list draws the
+  Change price button only for managers and the server refuses the PATCH route
+  for every other role. The old price stays visible on both steps and a server
+  refusal is shown in the alert inside the dialog.
+-->
+<dialog id="priceDialog" aria-labelledby="priceTitle">
+  <h2 class="price__title" id="priceTitle"></h2>
+  <p class="price__dish" id="priceDish"></p>
+  <p class="price__row">
+    <span id="priceOldLabel"></span>
+    <strong class="price__value" id="priceOld"></strong>
+  </p>
+  <form class="price__form" id="priceForm" novalidate>
+    <label class="price__field" for="priceInput">
+      <span id="priceInputLabel"></span>
+      <input class="price__input" type="number" id="priceInput" inputmode="numeric"
+             min="1" max="100000" step="1" autocomplete="off" required>
+    </label>
+    <p class="price__hint" id="priceHint"></p>
+    <p class="price__preview" id="pricePreview" aria-live="polite"></p>
+    <div class="price__foot">
+      <button class="plate plate--quiet" type="button" id="priceCancel"></button>
+      <button class="plate plate--brass" type="submit" id="priceSubmit"></button>
+    </div>
+  </form>
+  <div id="priceConfirm" hidden>
+    <p class="price__confirmtext" id="priceConfirmText"></p>
+    <p class="price__row">
+      <span id="priceNewLabel"></span>
+      <strong class="price__value" id="priceNew"></strong>
+    </p>
+    <div class="price__foot">
+      <button class="plate plate--quiet" type="button" id="priceBack"></button>
+      <button class="plate plate--brass" type="button" id="priceConfirmSave"></button>
+    </div>
+  </div>
+  <p class="price__error" id="priceError" role="alert" hidden></p>
+</dialog>
+
 <!-- ============================== sign out confirm ============================== -->
 <dialog id="signoutDialog" aria-labelledby="signoutTitle" aria-describedby="signoutText">
   <h2 class="signout__title" id="signoutTitle"></h2>

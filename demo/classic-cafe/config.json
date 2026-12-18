@@ -41,6 +41,20 @@
       "af": "7:00 AM - 10:00 PM",
       "so": "7:00 AM - 10:00 PM"
     },
+    "openHours": {
+      "_note": "The café's published hours, open daily 07:00 to 22:00, in the 24-hour form the Open now badge compares a clock to. brand.hours above is the line the guest reads.",
+      "open": "07:00",
+      "close": "22:00"
+    },
+    "social": {
+      "_note": "The café's public accounts only. Instagram and Facebook are not published, so they stay empty and no button is drawn for them.",
+      "instagram": "",
+      "facebook": "",
+      "tiktok": "classiccafeandburgerzone",
+      "telegram": "Classiccafe444"
+    },
+    "creditUrl": "https://classic-cafe-menu.synctect.com",
+    "_creditUrlNote": "The same credit address the deployed site uses for its Powered by Synctect line, now followed as a link instead of standing as plain text.",
     "logo": {
       "_note": "The café's own artwork: a square PNG. Never recolour, crop or stretch it.",
       "type": "image",

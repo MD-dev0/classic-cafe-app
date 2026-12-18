@@ -441,6 +441,12 @@ function menuEdit(cookie, body, id = itemId) {
   return api(`/api/menu/items/${id}`, { method: 'PATCH', cookie, body });
 }
 
+function setAvailability(cookie, state, id = itemId) {
+  return api(`/api/menu/items/${id}/availability`, {
+    method: 'POST', body: { state }, cookie
+  });
+}
+
 async function menuItem(id = itemId) {
   const menu = await api('/api/menu');
   assert.equal(menu.status, 200);
@@ -667,6 +673,235 @@ test('the Classic Cafe trial pack hides the guest footer DEMO line', () => {
   assert.equal(run.status, 0, run.stderr);
   const installed = JSON.parse(readFileSync(join(preview, 'config.json'), 'utf8'));
   assert.equal(installed.copy.guest.demoNote, '', 'a new trial folder installs the empty footer line');
+});
+
+/* --------------------------------------------------------------------- skin */
+
+/*
+ * Phase A: the guest page wears the deployed site's header, open-now badge and
+ * footer. These three tests cover the three things that were added.
+ *
+ * Every function is lifted out of public/assets/js/guest.js verbatim, the way
+ * scripts/e2e.js lifts the DOM helpers, so a test cannot pass against a copy of
+ * the logic that the browser no longer runs.
+ */
+const GUEST_JS = readFileSync(join(ROOT, 'public', 'assets', 'js', 'guest.js'), 'utf8');
+const GUEST_HTML = readFileSync(join(ROOT, 'public', 'index.html'), 'utf8');
+
+function liftGuest(name, closure = {}) {
+  const body = GUEST_JS.match(
+    new RegExp(`function ${name}\\([\\s\\S]*?\\)\\s*\\{[\\s\\S]*?\\n\\}`)
+  )?.[0];
+  assert.ok(body, `${name}() is still in public/assets/js/guest.js`);
+  const names = Object.keys(closure);
+  return new Function(...names, `return (${body})`)(...names.map((key) => closure[key]));
+}
+
+const guestEscapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/* The English copy block, read from the file rather than retyped here. */
+function guestSkinCopy() {
+  const literal = GUEST_JS.match(/const GUEST_SKIN_COPY = (\{[\s\S]*?\});/)?.[1];
+  assert.ok(literal, 'GUEST_SKIN_COPY is still one block in guest.js');
+  return new Function(`return (${literal})`)();
+}
+
+test('the guest header carries the logo and name from the venue config', () => {
+  assert.match(GUEST_HTML, /id="brandMark"/, 'the header has the mark slot');
+  assert.match(GUEST_HTML, /id="brandName"/, 'the header has the name slot');
+  assert.match(
+    GUEST_HTML,
+    /<p class="welcome__open" id="openBadge" hidden><\/p>/,
+    'the header has the badge slot, hidden until the venue gives readable hours'
+  );
+
+  /*
+   * Both are filled from config rather than written into the page: the name
+   * from brand.name, the mark from renderLogo(), which reads brand.logo.
+   */
+  assert.match(GUEST_JS, /\$\('brandMark'\)\.innerHTML = renderLogo\(config/);
+  assert.match(GUEST_JS, /\$\('brandName'\)\.textContent = config\.brand\.name\.en/);
+
+  const pack = JSON.parse(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'config.json'), 'utf8'));
+  assert.equal(pack.brand.logo.type, 'image', 'the café pack points the mark at its own artwork');
+
+  /*
+   * The restyle belongs to the guest page alone. guest.css is loaded by
+   * index.html and by no other page, and no staff screen carries the badge -
+   * which is what keeps this a look change rather than a staff-screen change.
+   */
+  for (const page of ['staff.html', 'history.html', 'print.html', 'receipt.html']) {
+    const html = readFileSync(join(ROOT, 'public', page), 'utf8');
+    assert.ok(!html.includes('guest.css'), `${page} does not load the guest stylesheet`);
+    assert.ok(!html.includes('openBadge'), `${page} has no open-now badge`);
+  }
+});
+
+test('the open-now badge reads the venue hours and fails closed', () => {
+  const patternLiteral = GUEST_JS.match(/const CLOCK_PATTERN = (\/.*\/);/)?.[1];
+  assert.ok(patternLiteral, 'CLOCK_PATTERN is still one literal in guest.js');
+  const CLOCK_PATTERN = new Function(`return (${patternLiteral})`)();
+  const copy = guestSkinCopy();
+
+  const clockMinutes = liftGuest('clockMinutes', { CLOCK_PATTERN });
+  const openHours = liftGuest('openHours', { clockMinutes });
+  const isOpenAt = liftGuest('isOpenAt');
+  const clockText = liftGuest('clockText');
+  const openBadgeHtml = liftGuest('openBadgeHtml', {
+    state: { config: null },
+    escapeHtml: guestEscapeHtml,
+    GUEST_SKIN_COPY: copy,
+    openHours,
+    isOpenAt,
+    clockText
+  });
+  const badgeAt = (config, hhmm) => {
+    const [h, m] = hhmm.split(':').map(Number);
+    return openBadgeHtml(config, new Date(2026, 11, 14, h, m, 0, 0));
+  };
+
+  const hours = { brand: { openHours: { open: '07:00', close: '22:00' } } };
+  assert.match(badgeAt(hours, '07:00'), /openbadge--open/, 'open at 07:00 exactly');
+  assert.match(badgeAt(hours, '21:59'), /openbadge--open/, 'still open a minute before closing');
+  assert.match(badgeAt(hours, '22:00'), /openbadge--closed/, 'closed at 22:00 exactly');
+  assert.match(badgeAt(hours, '06:59'), /openbadge--closed/, 'closed a minute before opening');
+  assert.match(badgeAt(hours, '00:00'), /openbadge--closed/, 'closed at midnight');
+  assert.ok(badgeAt(hours, '12:00').includes(copy.open), 'the open badge says Open now');
+  assert.ok(badgeAt(hours, '03:00').includes(copy.closed), 'the closed badge says Closed');
+
+  /*
+   * The hours are printed from the same pair that was just compared, in the
+   * venue's own order, so a guest who arrives at 23:00 is told when to come back.
+   */
+  assert.ok(
+    badgeAt(hours, '12:00').includes(`07:00${copy.hoursDash}22:00`),
+    'the badge prints the venue hours beside the word'
+  );
+  assert.ok(
+    badgeAt(hours, '23:00').includes(`07:00${copy.hoursDash}22:00`),
+    'and prints the same range while closed'
+  );
+
+  /* No readable hours means no badge at all: the page never guesses at a clock. */
+  assert.equal(badgeAt({ brand: {} }, '12:00'), '', 'no hours, no badge');
+  assert.equal(
+    badgeAt({ brand: { openHours: { open: '7:00', close: '22:00' } } }, '12:00'),
+    '',
+    'a 12-hour "7:00" is not silently read as 07:00'
+  );
+  assert.equal(
+    badgeAt({ brand: { openHours: { open: '07:00', close: '07:00' } } }, '08:00'),
+    '',
+    'an empty span is not a venue that is always open'
+  );
+
+  /* A shift running past midnight is ordinary for a café, so it is handled. */
+  const overnight = { brand: { openHours: { open: '22:00', close: '02:00' } } };
+  assert.match(badgeAt(overnight, '23:30'), /openbadge--open/, 'open after midnight opening time');
+  assert.match(badgeAt(overnight, '01:00'), /openbadge--open/, 'open before the early close');
+  assert.match(badgeAt(overnight, '03:00'), /openbadge--closed/, 'closed after the early close');
+
+  /*
+   * The café's own pack: the pair and the sentence a guest reads have to agree,
+   * or the header would say Open now beside "7:00 AM - 10:00 PM" at the wrong
+   * hour.
+   */
+  const pack = JSON.parse(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'config.json'), 'utf8'));
+  assert.deepEqual(
+    [pack.brand.openHours.open, pack.brand.openHours.close],
+    ['07:00', '22:00'],
+    'the pack keeps the café open 07:00 to 22:00'
+  );
+  assert.equal(pack.brand.hours.en, '7:00 AM - 10:00 PM', 'and the printed line says the same hours');
+
+  /*
+   * The template every new venue copies must not claim hours it has not been
+   * given: it ships with the pair empty, so the badge is absent rather than
+   * saying "Open now" on the strength of the example's own numbers.
+   */
+  const example = JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8'));
+  assert.equal(badgeAt(example, '12:00'), '', 'the example config draws no badge');
+});
+
+test('the guest footer links its social accounts and the credit address', () => {
+  const copy = guestSkinCopy();
+  const networksLiteral = GUEST_JS.match(/const SOCIAL_NETWORKS = (\[[\s\S]*?\n\]);/)?.[1];
+  assert.ok(networksLiteral, 'SOCIAL_NETWORKS is still one list in guest.js');
+  const SOCIAL_NETWORKS = new Function(`return (${networksLiteral})`)();
+  const handleLiteral = GUEST_JS.match(/const HANDLE_PATTERN = (\/.*\/);/)?.[1];
+  assert.ok(handleLiteral, 'HANDLE_PATTERN is still one literal in guest.js');
+  const HANDLE_PATTERN = new Function(`return (${handleLiteral})`)();
+  const socialLinksHtml = liftGuest('socialLinksHtml', {
+    escapeHtml: guestEscapeHtml,
+    SOCIAL_NETWORKS,
+    HANDLE_PATTERN
+  });
+  const creditLinkHtml = liftGuest('creditLinkHtml', {
+    escapeHtml: guestEscapeHtml,
+    GUEST_SKIN_COPY: copy
+  });
+
+  const credit = creditLinkHtml('https://classic-cafe-menu.synctect.com');
+  assert.match(credit, /^<a /, 'an https credit address becomes a link');
+  assert.match(credit, /href="https:\/\/classic-cafe-menu\.synctect\.com"/);
+  assert.match(credit, /target="_blank"/);
+  assert.match(credit, /rel="noopener noreferrer"/);
+  assert.ok(credit.includes(copy.creditName), 'the link still reads Synctect');
+
+  /* Only https is followed, so a config typo cannot publish a bad href. */
+  for (const unsafe of ['', 'http://synctect.com', 'javascript:alert(1)', 'https://a.test/"><script>']) {
+    assert.ok(
+      !creditLinkHtml(unsafe).includes('<a '),
+      `"${unsafe}" stays plain text rather than becoming a link`
+    );
+  }
+
+  const links = socialLinksHtml({
+    instagram: '',
+    facebook: '',
+    tiktok: 'classiccafeandburgerzone',
+    telegram: '@Classiccafe444'
+  });
+  assert.equal((links.match(/<a /g) ?? []).length, 2, 'only the published accounts are drawn');
+  assert.ok(links.includes('href="https://tiktok.com/@classiccafeandburgerzone"'));
+  assert.ok(links.includes('href="https://t.me/Classiccafe444"'), 'a leading @ is stripped');
+  assert.ok(links.includes('>TikTok</a>'), 'the brand is spelled TikTok, not Tiktok');
+  assert.ok(
+    !socialLinksHtml({ tiktok: 'bad"handle' }).includes('<a '),
+    'a handle with a quote in it is a typo, not a link'
+  );
+
+  /* And the footer the browser builds actually carries both. */
+  const menuFoot = liftGuest('menuFootHtml', {
+    PHONE_PLACEHOLDERS: new Set(['+251 000 000 000']),
+    printablePhone: () => '',
+    socialLinksHtml,
+    creditLinkHtml,
+    escapeHtml: guestEscapeHtml,
+    GUEST_SKIN_COPY: copy,
+    state: {
+      i18n: { pick: (value) => value?.en ?? '', t: () => '' },
+      config: {
+        brand: {
+          name: { en: 'Classic Café & Burger Zone' },
+          address: { en: 'Meskellegna' },
+          hours: { en: '7:00 AM - 10:00 PM' },
+          phone: '',
+          social: { tiktok: 'classiccafeandburgerzone', telegram: 'Classiccafe444' },
+          creditUrl: 'https://classic-cafe-menu.synctect.com'
+        }
+      }
+    }
+  });
+  const foot = menuFoot();
+  assert.ok(foot.includes('menufoot__sociallink'), 'the footer draws the social links');
+  assert.match(foot, /href="https:\/\/classic-cafe-menu\.synctect\.com"/, 'and the credit link');
+
+  /* The pack carries the same values, so the live page is not a test-only shape. */
+  const pack = JSON.parse(readFileSync(join(ROOT, 'demo', 'classic-cafe', 'config.json'), 'utf8'));
+  assert.equal(pack.brand.creditUrl, 'https://classic-cafe-menu.synctect.com');
+  assert.equal(pack.brand.social.instagram, '', 'an unpublished account stays empty');
 });
 
 /* ------------------------------------------------------------------ roles */
@@ -2755,12 +2990,12 @@ test('an unknown, retired or unavailable dish is refused, and a finished dish is
   }
 
   try {
-    database((db) => db.prepare('UPDATE MENU_ITEMS SET sold_out = 1 WHERE id = ?').run(itemId));
+    database((db) => db.prepare("UPDATE MENU_ITEMS SET stock_state = 'finished', sold_out = 1 WHERE id = ?").run(itemId));
     const finished = await createStaffOrder(cookies.winta, { items: [{ id: itemId, quantity: 1 }] });
     assert.equal(finished.status, 409);
     assert.equal(finished.body.code, 'SOLD_OUT');
   } finally {
-    database((db) => db.prepare('UPDATE MENU_ITEMS SET sold_out = 0 WHERE id = ?').run(itemId));
+    database((db) => db.prepare("UPDATE MENU_ITEMS SET stock_state = 'available', sold_out = 0 WHERE id = ?").run(itemId));
   }
 
   assert.equal(count(), before, 'no refused order was half-written');
@@ -3054,6 +3289,156 @@ test('a waiter may read stock but only kitchen and manager may change it', async
   );
 });
 
+test('a dish is available, low or finished; low is orderable and finished is refused', async () => {
+  const baseline = await setAvailability(cookies.kebede, 'available');
+  assert.equal(baseline.status, 200, JSON.stringify(baseline.body));
+
+  try {
+    const low = await setAvailability(cookies.kebede, 'low');
+    assert.equal(low.status, 200, JSON.stringify(low.body));
+    assert.equal(low.body.stockState, 'low');
+    assert.equal(low.body.available, true, 'low is not a refusal');
+    assert.equal(low.body.sold_out, false, 'low is not finished');
+
+    const guestLow = await menuItem(itemId);
+    assert.equal(guestLow.stockState, 'low');
+    assert.equal(guestLow.available, true, 'the guest menu still offers a low dish');
+    assert.ok(!('soldOut' in guestLow), 'the guest payload carries no staff-side flag');
+
+    const accepted = await createStaffOrder(cookies.winta, {
+      items: [{ id: itemId, quantity: 1 }]
+    });
+    assert.equal(accepted.status, 201, `a low dish is accepted: ${JSON.stringify(accepted.body)}`);
+
+    const finished = await setAvailability(cookies.makeda, 'finished');
+    assert.equal(finished.status, 200);
+    assert.equal(finished.body.stockState, 'finished');
+    assert.equal(finished.body.available, false);
+    assert.equal(finished.body.sold_out, true);
+
+    const refused = await createStaffOrder(cookies.winta, {
+      items: [{ id: itemId, quantity: 1 }]
+    });
+    assert.equal(refused.status, 409, 'a finished dish is still refused by the server');
+    assert.equal(refused.body.code, 'SOLD_OUT');
+
+    const guestFinished = await menuItem(itemId);
+    assert.equal(guestFinished.stockState, 'finished');
+    assert.equal(guestFinished.available, false);
+
+    const bad = await setAvailability(cookies.kebede, 'nearly');
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.code, 'BAD_STOCK_STATE');
+
+    const missing = await setAvailability(cookies.kebede, 'low', 999999);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.code, 'NO_SUCH_ITEM');
+
+    for (const state of ['available', 'low', 'finished']) {
+      assertDenied(await setAvailability(cookies.winta, state), `waiter setting ${state}`);
+      assertDenied(await setAvailability(cookies.omar, state), `owner setting ${state}`);
+    }
+  } finally {
+    await setAvailability(cookies.makeda, 'available');
+  }
+});
+
+test('every availability change is audited with who, when, old and new state', async () => {
+  await setAvailability(cookies.makeda, 'available');
+  const before = auditRows().length;
+
+  const low = await setAvailability(cookies.kebede, 'low');
+  assert.equal(low.status, 200);
+
+  const rows = auditRows();
+  assert.equal(rows.length, before + 1, 'one change writes exactly one audit row');
+  const entry = rows.at(-1);
+  assert.equal(entry.action, 'menu.availability_changed');
+  assert.equal(entry.actor, 'kebede');
+  assert.equal(entry.actor_name, 'Kebede Kitchen');
+  assert.equal(entry.role, 'kitchen');
+  assert.equal(entry.subject, String(itemId));
+  assert.ok(Number.isFinite(Date.parse(entry.at)), 'the change carries a readable time');
+  assert.deepEqual(JSON.parse(entry.before_json), { state: 'available' });
+  const after = JSON.parse(entry.after_json);
+  assert.equal(after.state, 'low');
+  assert.equal(typeof after.name, 'string', 'the audit row names the dish');
+
+  const again = await setAvailability(cookies.kebede, 'low');
+  assert.equal(again.status, 200);
+  assert.equal(auditRows().length, before + 1, 'setting the same state writes no row');
+
+  const old = await api(`/api/menu/items/${itemId}/sold-out`, {
+    method: 'POST', body: { soldOut: true }, cookie: cookies.kebede
+  });
+  assert.equal(old.status, 200, 'the old binary route still works');
+  assert.equal(old.body.stockState, 'finished');
+  assert.equal(old.body.sold_out, true);
+  assert.equal(old.body.available, false);
+  const wrapperEntry = auditRows().at(-1);
+  assert.equal(wrapperEntry.action, 'menu.availability_changed');
+  assert.deepEqual(JSON.parse(wrapperEntry.before_json), { state: 'low' });
+  assert.equal(JSON.parse(wrapperEntry.after_json).state, 'finished');
+
+  const back = await api(`/api/menu/items/${itemId}/sold-out`, {
+    method: 'POST', body: { soldOut: false }, cookie: cookies.kebede
+  });
+  assert.equal(back.status, 200);
+  assert.equal(back.body.stockState, 'available');
+});
+
+test('the staff and guest screens carry the three states and the running-low label', () => {
+  const staffJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+  const guestJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'guest.js'), 'utf8');
+  const staffCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'staff.css'), 'utf8');
+  const guestCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'guest.css'), 'utf8');
+
+  assert.match(
+    staffJs,
+    /const options = \['available', 'low', 'finished'\]/,
+    'the Menu tab offers available, low and finished'
+  );
+  for (const [state, label] of [['available', 'Available'], ['low', 'Running low'], ['finished', 'Finished']]) {
+    assert.ok(
+      new RegExp(`\\b${state}: '${label}'`).test(staffJs),
+      `the Menu tab labels ${state} as ${label}`
+    );
+  }
+  assert.ok(staffJs.includes("runningLow: 'Running low'"), 'the composer has the low label');
+  assert.ok(staffJs.includes('composer__low'), 'the composer draws a low badge');
+  assert.match(
+    staffJs,
+    /function composerFinished\(item\) \{[\s\S]*?stockState === 'finished'/,
+    'low is not treated as finished in the composer'
+  );
+  assert.ok(staffCss.includes('.menu__state'), 'the three-state control is styled');
+  assert.ok(staffCss.includes('.composer__low'), 'the low badge is styled');
+
+  /*
+   * Run the guest badge itself, not only its source. The function is lifted the
+   * same way e2e.js lifts makeI18n: no browser and no dependency, but the real
+   * branch that decides the label is executed.
+   */
+  const source = guestJs.match(/function stockBadge\([\s\S]*?\n}/)?.[0] ?? '';
+  assert.ok(source, 'stockBadge() is present in guest.js');
+  const stockBadge = new Function(
+    'GUEST_STOCK_COPY', 'escapeHtml', 'state',
+    `${source}\nreturn stockBadge;`
+  )({ runningLow: 'Running low' }, (text) => String(text), { i18n: { t: () => 'Finished today' } });
+
+  const low = stockBadge({ available: true, stockState: 'low' });
+  assert.match(low, /tag--low/, 'a low dish gets the low badge');
+  assert.match(low, /Running low/, 'the low badge says Running low');
+
+  const finished = stockBadge({ available: false, stockState: 'finished' });
+  assert.match(finished, /tag--out/, 'a finished dish keeps the finished badge');
+  assert.match(finished, /Finished today/, 'the finished badge uses the venue copy');
+
+  assert.equal(stockBadge({ available: true, stockState: 'available' }), '',
+    'an available dish gets no badge');
+  assert.ok(guestCss.includes('.tag--low'), 'the low badge is styled on the guest menu');
+});
+
 test('the new audit rows carry no secret-shaped keys and the table is still append-only', () => {
   const rows = auditRows().filter((row) =>
     ['order.created', 'receipt.printed', 'receipt.reprinted'].includes(row.action)
@@ -3119,6 +3504,79 @@ test('an older ORDERS table gains order_type and the staff stamp, and rooms are 
   assert.equal(result.room.order_type, 'room', 'a configured room is backfilled as room');
   assert.equal(result.table.created_by, null);
   assert.equal(result.room.created_by_name, null);
+});
+
+test('an older MENU_ITEMS table gains stock_state and keeps sold-out and low rows', () => {
+  const dir = join(TEMP_ROOT, 'stock-state-migration');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'config.json'), configText);
+
+  const db = new DatabaseSync(join(dir, 'orders.db'));
+  db.exec(`
+    CREATE TABLE MENU_ITEMS (
+      id          INTEGER PRIMARY KEY,
+      category    TEXT    NOT NULL,
+      name        TEXT    NOT NULL,
+      description TEXT    NOT NULL DEFAULT '',
+      price       INTEGER NOT NULL,
+      image_url   TEXT,
+      available   INTEGER NOT NULL DEFAULT 1,
+      photo_note  TEXT    NOT NULL DEFAULT '',
+      retired     INTEGER NOT NULL DEFAULT 0,
+      sold_out    INTEGER NOT NULL DEFAULT 0,
+      featured    INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  db.prepare(`
+    INSERT INTO MENU_ITEMS (id, category, name, price, available, sold_out)
+    VALUES (1, 'Cakes', 'Sold out cake', 500, 1, 1),
+           (2, 'Drinks', 'Available coffee', 300, 1, 0),
+           (3, 'Drinks', 'Venue-hidden tea', 200, 0, 0)
+  `).run();
+  db.close();
+
+  const script = `
+    import { db, STOCK_STATES } from './src/db.js';
+    const rows = db.prepare('SELECT id, stock_state, sold_out, available FROM MENU_ITEMS ORDER BY id').all();
+    const columns = db.prepare('PRAGMA table_info(MENU_ITEMS)').all().map((c) => c.name);
+    console.log('MIG:' + JSON.stringify({ rows, columns, states: [...STOCK_STATES] }));
+    db.close();
+  `;
+  function migrateOnce() {
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: ROOT,
+      env: cleanEnv({ DATA_DIR: dir }),
+      encoding: 'utf8'
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const marked = run.stdout.split(/\r?\n/).find((line) => line.startsWith('MIG:'));
+    assert.ok(marked, 'the child reported the migrated rows');
+    return JSON.parse(marked.slice('MIG:'.length));
+  }
+
+  const first = migrateOnce();
+  assert.deepEqual(first.states, ['available', 'low', 'finished']);
+  assert.ok(first.columns.includes('stock_state'), 'the additive column was added');
+  assert.ok(first.columns.includes('sold_out'), 'the old column is kept');
+  assert.deepEqual(first.rows, [
+    { id: 1, stock_state: 'finished', sold_out: 1, available: 1 },
+    { id: 2, stock_state: 'available', sold_out: 0, available: 1 },
+    { id: 3, stock_state: 'available', sold_out: 0, available: 0 }
+  ], 'sold-out rows become finished and venue availability is untouched');
+
+  const edit = new DatabaseSync(join(dir, 'orders.db'));
+  try {
+    edit.prepare("UPDATE MENU_ITEMS SET stock_state = 'low', sold_out = 0 WHERE id = 2").run();
+  } finally {
+    edit.close();
+  }
+
+  const second = migrateOnce();
+  assert.deepEqual(second.rows, [
+    { id: 1, stock_state: 'finished', sold_out: 1, available: 1 },
+    { id: 2, stock_state: 'low', sold_out: 0, available: 1 },
+    { id: 3, stock_state: 'available', sold_out: 0, available: 0 }
+  ], 'a second boot does not reset low or repeat the backfill');
 });
 
 test('restore-check looks under BACKUP_ROOT and accepts an absolute path', () => {
@@ -3693,6 +4151,109 @@ test('menu editing refuses a DATA_DIR that is unset or inside the repository', (
     'the repository root is refused'
   );
   assert.equal(dataDirEditProblem(DATA_DIR, ROOT), null, 'the throwaway folder outside the repo is writable');
+});
+
+test('the manager price screen is manager-only, grouped by category and shows whole birr without commas', () => {
+  const staffHtml = readFileSync(join(ROOT, 'public', 'staff.html'), 'utf8');
+  const staffJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+  const staffCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'staff.css'), 'utf8');
+
+  for (const id of ['priceDialog', 'priceOld', 'priceInput', 'priceConfirm', 'priceConfirmSave', 'priceError']) {
+    assert.ok(staffHtml.includes(`id="${id}"`), `staff.html has #${id}`);
+  }
+  const priceInputTag = staffHtml.match(/<input[^>]*id="priceInput"[^>]*>/)?.[0] ?? '';
+  assert.match(priceInputTag, /type="number"/, 'the price field is numeric');
+  assert.match(priceInputTag, /inputmode="numeric"/, 'a phone opens the number pad');
+  assert.match(priceInputTag, /min="1"/);
+  assert.match(priceInputTag, /max="100000"/);
+  assert.match(priceInputTag, /step="1"/, 'only whole birr are allowed');
+  assert.match(staffHtml, /id="priceError"[^>]*role="alert"/, 'the refusal is an alert');
+
+  const formatSource = staffJs.match(/function formatWholeBirr\([\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(formatSource, 'formatWholeBirr() is present');
+  const formatWholeBirr = new Function(
+    'state',
+    `${formatSource}\nreturn formatWholeBirr;`
+  )({ config: { currency: { symbol: 'Br' } } });
+  assert.equal(formatWholeBirr(2495), 'Br 2495', 'whole birr use the symbol with no thousands comma');
+  assert.equal(formatWholeBirr(100000), 'Br 100000', 'large prices also have no comma');
+  assert.ok(!formatWholeBirr(2495).includes(','), 'no thousands separator is drawn');
+
+  const parseSource = staffJs.match(/function parseWholeBirr\([\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(parseSource, 'parseWholeBirr() is present');
+  const parseWholeBirr = new Function(
+    'PRICE_MIN', 'PRICE_MAX',
+    `${parseSource}\nreturn parseWholeBirr;`
+  )(1, 100000);
+  assert.equal(parseWholeBirr('2495'), 2495);
+  assert.equal(parseWholeBirr(' 7 '), 7);
+  for (const bad of ['', '0', '-1', '1.5', '2,495', '100001', 'abc']) {
+    assert.equal(parseWholeBirr(bad), null, `${JSON.stringify(bad)} is refused before saving`);
+  }
+
+  const canSource = staffJs.match(/function canEditPrices\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(canSource, 'canEditPrices() is present');
+  const canEditFor = (staff, forcedPassword = false) =>
+    new Function('state', `${canSource}\nreturn canEditPrices();`)({ staff, forcedPassword });
+  assert.equal(canEditFor({ role: 'manager' }), true, 'manager sees price editing');
+  for (const role of ['waiter', 'kitchen', 'owner', 'Barista', null]) {
+    assert.equal(canEditFor(role ? { role } : null), false, `${role ?? 'no role'} does not see price editing`);
+  }
+  assert.equal(canEditFor({ role: 'manager' }, true), false, 'a forced-password session hides price editing');
+
+  const renderSource = staffJs.match(/function renderMenuList\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(renderSource.includes('menu.categories'), 'menu items are grouped by category');
+  assert.ok(renderSource.includes('menu.items.filter'), 'category groups come from the menu items');
+
+  const menuRowSource = staffJs.match(/function menuRow\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(menuRowSource, 'menuRow() is present');
+  const priceTextSource = staffJs.match(/const PRICE_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
+  assert.ok(priceTextSource, 'PRICE_TEXT labels are in one block');
+  const PRICE_TEXT = new Function(`${priceTextSource}\nreturn PRICE_TEXT;`)();
+  const MENU_STATE_TEXT = { available: 'Available', low: 'Running low', finished: 'Finished', label: 'Availability: {name}' };
+  const rowFor = (staff) => new Function(
+    'state', 'escapeHtml', 'MENU_STATE_TEXT', 'PRICE_TEXT',
+    `${formatSource}\n${canSource}\n${menuRowSource}\nreturn menuRow;`
+  )(
+    {
+      staff,
+      forcedPassword: false,
+      config: { currency: { symbol: 'Br' } },
+      i18n: { pick: (name) => name.en, secondaryOf: () => '', secondaryLanguage: 'am' }
+    },
+    (text) => String(text),
+    MENU_STATE_TEXT,
+    PRICE_TEXT
+  )({ id: 7, price: 2495, stockState: 'available', name: { en: 'Test dish' } });
+  const managerRow = rowFor({ role: 'manager' });
+  assert.ok(managerRow.includes('Br 2495'), 'the manager sees the current price as Br 2495');
+  assert.ok(managerRow.includes('data-price="7"'), 'the manager gets a price button for the dish');
+  assert.ok(managerRow.includes('Change price'), 'the button names the action');
+  assert.ok(!managerRow.includes('2,495'), 'the menu row has no thousands comma');
+  const kitchenRow = rowFor({ role: 'kitchen' });
+  assert.ok(!kitchenRow.includes('data-price='), 'kitchen gets no price button');
+  assert.ok(!kitchenRow.includes('Br 2495'), 'kitchen sees no price editor control');
+
+  assert.ok(staffJs.includes("method: 'PATCH'"), 'the editor uses the existing PATCH route');
+  assert.ok(
+    staffJs.includes('`/api/menu/items/${encodeURIComponent(p.itemId)}`'),
+    'the editor targets the existing menu item route'
+  );
+  assert.match(
+    staffJs,
+    /function savePrice\(\) \{[\s\S]*?p\.step !== 'confirm'/,
+    'saving waits for the confirmation step'
+  );
+  assert.ok(staffJs.includes('PRICE_TEXT.confirm'), 'the editor asks for confirmation before saving');
+  assert.match(staffJs, /showPriceError\(message\)/, 'a server refusal is shown in the dialog');
+
+  assert.ok(staffCss.includes('.menu__row--manager'), 'the manager row layout is styled');
+  assert.match(staffCss, /\.menu__row--manager \{ flex-wrap: wrap/, 'price controls wrap on a phone');
+  assert.match(staffCss, /\.menu__pricebtn \{[\s\S]*?min-height: 44px/, 'the price button is a phone-size target');
+  assert.ok(staffCss.includes('#priceDialog'), 'the price dialog is styled');
+  assert.match(staffCss, /#priceDialog \{[\s\S]*?width: min\(92vw, 420px\)/, 'the dialog fits a phone screen');
+  assert.match(staffCss, /\.price__input \{[\s\S]*?min-height: 44px/, 'the price input is a phone-size target');
+  assert.match(staffCss, /@media \(max-width: 380px\) \{[\s\S]*?\.price__foot/, 'the dialog footer adjusts for narrow phones');
 });
 
 test('a failed menu rename leaves the old menu intact', () => {
