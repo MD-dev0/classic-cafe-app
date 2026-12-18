@@ -244,9 +244,9 @@ value into chat, a file, or a commit.
   `service.customerOrdering`); never printed.
 - `scripts/add-staff.js`, `scripts/set-password.js` — create an account with a
   one-time temporary password; reset a password and clear a lock on the café PC.
-- `scripts/backup.js`, `scripts/restore-check.js`, `scripts/nightly.js`,
-  `scripts/install-nightly-backup.js` — backup, restore proof, scheduled wrapper,
-  and the Task Scheduler installer.
+- `scripts/backup.js`, `scripts/restore-check.js`, `scripts/nightly.js` — backup,
+  restore proof, and scheduled wrapper. Scheduling is set at the hosting step,
+  not on Windows.
 - `scripts/e2e.js`, `scripts/test-hosting.js`, `scripts/lint-data.js`,
   `scripts/test-v1.js` — tests and data lint.
 

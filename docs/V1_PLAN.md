@@ -135,10 +135,9 @@ and then copies the backup to the configured USB folder. It exits non-zero if an
 step fails. The local backup is still valid if the USB copy fails, but the failure
 must be visible.
 
-Schedule with Windows Task Scheduler. The run time, local backup folder, USB copy
-folder, and missed-run behaviour come from config, not hard-coded values. Document
-the Task Scheduler **“Run task as soon as possible after a scheduled start is
-missed”** option. No timer inside the web server.
+Scheduling is set at the hosting step, not on Windows. The run time, local
+backup folder, and USB copy folder come from config, not hard-coded values. No
+timer inside the web server.
 
 ### D7. Expense corrections (confirmed)
 
@@ -755,11 +754,8 @@ and a backup is taken and proved every night.
    then copy the verified backup to the configured USB folder. Exit non-zero if
    any step fails; the local backup remains valid if only the USB copy fails.
 2. Read the run time, local backup folder, and USB folder from config, not
-   hard-coded values. Add `scripts/install-nightly-backup.js` to register a
-   Windows Task Scheduler entry at the configured time; support `--dry-run` so the
-   command can be inspected without changing Windows. Document the Task
-   Scheduler **“Run task as soon as possible after a scheduled start is missed”**
-   option in `README.md`. No in-server timer.
+   hard-coded values. Scheduling is set at the hosting step, not on Windows. No
+   in-server timer.
 3. Add `npm run nightly`. Test against a temporary `DATA_DIR`, `BACKUP_ROOT`, and
    USB folder; confirm the restore check passes and the USB copy exists.
 
@@ -767,8 +763,7 @@ and a backup is taken and proved every night.
 
 `src/db.js`, `src/api.js`, `public/staff.html`,
 `public/assets/js/staff.js`, `public/assets/css/staff.css`,
-`public/assets/js/i18n.js`, `scripts/nightly.js`,
-`scripts/install-nightly-backup.js`, `scripts/backup.js`,
+`public/assets/js/i18n.js`, `scripts/nightly.js`, `scripts/backup.js`,
 `scripts/restore-check.js`, `package.json`, `README.md`,
 `scripts/test-v1.js`.
 
@@ -792,8 +787,6 @@ and a backup is taken and proved every night.
   boundary;
 - `npm run nightly` writes a configurable `data-backup-*` folder, passes the
   restore check, and copies the verified backup to the configured USB folder;
-- the nightly installer's dry run builds the scheduled command from the
-  configured time and folders without changing Windows;
 - a deliberately corrupt backup makes the restore check fail non-zero;
 - a missing USB folder produces a visible non-zero failure while the local backup
   remains readable.
@@ -804,8 +797,8 @@ As owner, open the Summary tab on a phone: orders today, sales today, **N orders
 still open**, top dishes today and this week, and sales minus recorded expenses
 must be visible with no edit controls. As manager, add today's expense and confirm
 the line updates and the row shows your name and the time. On the PC, run
-`npm run nightly` once and confirm the backup, restore check, and USB copy. Next
-morning, confirm the Task Scheduler run happened at the configured time.
+`npm run nightly` once and confirm the backup, restore check, and USB copy.
+Scheduling is confirmed at the hosting step, not on Windows.
 
 ### Commit
 

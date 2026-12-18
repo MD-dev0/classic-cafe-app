@@ -351,6 +351,28 @@ tests** (23 hosting, 73 V1). No existing check was removed or weakened. No slice
 is ticked: Slice 5 still needs the owner summary, expenses and the owner's phone
 check.
 
+## Slice 6 progress
+
+- [ ] 6a — menu price and photo editing: API only; the screens remain
+
+2026-11-25, commit `9d3dd65` adds manager-only menu price and photo editing on
+the server. `PATCH /api/menu/items/:id` accepts a price, a photo, or both, and
+refuses every role except manager. A price is whole birr from 1 to 100000. A
+photo is a card image (480×360 WebP) and a large image (1024×768 WebP), each at
+most 120 KB, validated from the WebP header with no new dependency; `photo: null`
+removes the photo. Saved photos are written under `DATA_DIR/menu-photos` with
+server-generated names and served from `/menu-photo/<name>`; client filenames
+are ignored. An edit updates `DATA_DIR/menu.json` and `MENU_ITEMS` in one save,
+snapshots the old menu under `DATA_DIR/menu-versions`, and restores the old file
+if the database save fails. Audit rows `menu.price_changed` and
+`menu.photo_changed` store before and after values. Historical orders keep
+their saved `ORDER_ITEMS.unit_price`, and price and photo survive a restart.
+Editing refuses a `DATA_DIR` that is unset or inside the repository.
+
+What is still missing: the manager screens. The staff Menu tab still has search
+and sold-out switches only, with no price field, save button, or photo upload,
+replace, preview or remove control, and no screen test. No slice is ticked.
+
 ## Before go-live
 
 The owner checklist before the café uses this app. Every line must be true.
