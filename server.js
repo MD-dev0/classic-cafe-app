@@ -55,6 +55,22 @@ const TYPES = {
 const QR_PATH = /^\/(t|room)\/([A-Za-z0-9_-]{1,12})\/?$/;
 
 /*
+ * The built guest site lives under public/guest-site/ but is served at the
+ * root, where its relative script, stylesheet, logo, service-worker and image
+ * URLs resolve. Only these root files and /images/... come from that folder;
+ * the staff pages and the old guest rollback page keep their own routes.
+ */
+const GUEST_SITE_ROOT_FILES = new Set([
+  'styles.css',
+  'app.js',
+  'menu-data.js',
+  'sw.js',
+  'logo.png',
+  'logo-192.png',
+  'logo-512.png'
+]);
+
+/*
  * A filename is versioned when a version token like "-v2" sits immediately
  * before the extension, e.g. "whole-chicken-roasted-v2.webp". Only versioned
  * files may be served immutable, because a guest's browser can then keep them
@@ -214,6 +230,41 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
     return;
+  }
+
+  // The old guest page stays reachable for rollback; the built site takes /.
+  if (url.pathname === '/classic-guest' || url.pathname === '/classic-guest/') {
+    await serveStatic(res, req, 'index.html');
+    return;
+  }
+  if (url.pathname === '/' || url.pathname === '/index.html') {
+    await serveStatic(res, req, 'guest-site/index.html');
+    return;
+  }
+  {
+    const rootFile = url.pathname.startsWith('/') ? url.pathname.slice(1) : '';
+    if (GUEST_SITE_ROOT_FILES.has(rootFile)) {
+      await serveStatic(res, req, `guest-site/${rootFile}`);
+      return;
+    }
+    if (rootFile.startsWith('images/')) {
+      let rel;
+      try {
+        rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+      } catch {
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('Bad path');
+        return;
+      }
+      const segments = rel.split(/[/\\]/);
+      if (segments.includes('..') || !/^images[/\\]/.test(rel)) {
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('Bad path');
+        return;
+      }
+      await serveStatic(res, req, `guest-site/${rel}`);
+      return;
+    }
   }
 
   if (url.pathname.startsWith('/menu-photo/')) {

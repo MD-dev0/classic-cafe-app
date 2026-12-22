@@ -17,13 +17,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync
+  copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync
 } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { runInNewContext } from 'node:vm';
 import { OrderLimiter, ORDER_LIMIT, ORDER_WINDOW_MS } from '../src/limits.js';
+import { syncGuestSite } from './sync-guest-site.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'qr-hosting-'));
@@ -44,7 +46,8 @@ function cleanEnv(extra = {}) {
   const env = { ...process.env };
   for (const key of [
     'DATA_DIR', 'DEMO_MODE', 'PUBLIC_BASE_URL', 'QR_BASE_URL',
-    'BACKUP_ROOT', 'TRUST_PROXY', 'HOST'
+    'BACKUP_ROOT', 'TRUST_PROXY', 'HOST',
+    'PUBLIC_MENU_LIMIT_MAX', 'PUBLIC_MENU_LIMIT_WINDOW_MIN'
   ]) {
     delete env[key];
   }
@@ -351,14 +354,20 @@ test('a fresh clone starts with one command and opens the menu', async () => {
   try {
     assert.equal(server.port, server.requestedPort, 'PORT was honoured');
 
-    const home = await fetch(`http://127.0.0.1:${server.port}/`);
+    const home = await fetch(`http://127.0.0.1:${server.port}/?t=T7`);
     assert.equal(home.status, 200);
     assert.match(home.headers.get('content-type') ?? '', /text\/html/);
     const html = await home.text();
-    assert.match(html, /id="app"/);
-    assert.match(html, /id="menu"/);
-    assert.match(html, /id="demoNote"/);
-    assert.match(html, /id="doneDemo"/);
+    assert.match(html, /<meta name="menu-source" content="api">/);
+    assert.match(html, /<div class="menu-grid" id="menuGrid"><\/div>/);
+
+    const oldGuest = await fetch(`http://127.0.0.1:${server.port}/classic-guest`);
+    assert.equal(oldGuest.status, 200, 'the old guest page is still served for rollback');
+    const oldHtml = await oldGuest.text();
+    assert.match(oldHtml, /id="app"/);
+    assert.match(oldHtml, /id="menu"/);
+    assert.match(oldHtml, /id="demoNote"/);
+    assert.match(oldHtml, /id="doneDemo"/);
 
     const menu = await getJson(server.port, '/api/menu');
     assert.equal(menu.status, 200);
@@ -813,6 +822,223 @@ test('the config endpoint returns the brand the staff login paints', async () =>
     assert.equal(config.status, 200, '/api/config is reachable');
     assert.equal(typeof config.body.brand?.name?.en, 'string', 'brand.name.en is a string');
     assert.ok(config.body.brand.name.en.trim(), 'brand.name.en is non-empty');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+/* -------------------------------------------- public menu and guest site */
+
+test('the public menu matches all 116 built guest site items by slug', async () => {
+  const dataDir = mkdtempSync(join(TEMP_ROOT, 'public-menu-pack-'));
+  copyFileSync(join(ROOT, 'demo', 'classic-cafe', 'config.json'), join(dataDir, 'config.json'));
+  copyFileSync(join(ROOT, 'demo', 'classic-cafe', 'menu.json'), join(dataDir, 'menu.json'));
+  const server = await startServer({ dataDir });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/api/public/menu`, {
+      headers: { connection: 'close' }
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.items.length, 116, 'the Classic Cafe menu returns 116 dishes');
+    assert.deepEqual(body.brand.hours, { open: '07:00', close: '22:00' });
+    assert.equal(body.brand.timezone, 'Africa/Addis_Ababa');
+
+    const builtSource = readFileSync(join(ROOT, 'public', 'guest-site', 'menu-data.js'), 'utf8');
+    const built = new Function(`${builtSource}\nreturn menuData;`)();
+    assert.equal(built.items.length, 116, 'the built guest site has 116 items');
+    const builtBySlug = new Map(built.items.map((item) => [item.slug, item]));
+    assert.equal(new Set(body.items.map((item) => item.slug)).size, 116, 'API slugs are unique');
+    for (const item of body.items) {
+      const hit = builtBySlug.get(item.slug);
+      assert.ok(hit, `API slug ${item.slug} (${item.name}) matches the built guest menu`);
+      assert.equal(hit.name, item.name, `${item.slug} has the same name`);
+      assert.equal(hit.price, item.price, `${item.slug} has the same price`);
+    }
+    for (const slug of builtBySlug.keys()) {
+      assert.ok(body.items.some((item) => item.slug === slug), `built slug ${slug} is in the API menu`);
+    }
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('the public menu rate limit is per address', async () => {
+  const server = await startServer({
+    env: { TRUST_PROXY: '1', PUBLIC_MENU_LIMIT_MAX: '2' }
+  });
+  try {
+    const origin = `http://127.0.0.1:${server.port}`;
+    const call = (ip) => fetch(`${origin}/api/public/menu`, {
+      headers: { 'x-forwarded-for': ip, connection: 'close' }
+    });
+    assert.equal((await call('203.0.113.10')).status, 200);
+    assert.equal((await call('203.0.113.10')).status, 200);
+    const refused = await call('203.0.113.10');
+    assert.equal(refused.status, 429, 'the third request from one address is refused');
+    assert.equal((await refused.json()).code, 'RATE_LIMITED');
+    assert.equal((await call('203.0.113.11')).status, 200, 'another address has its own window');
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('sync-guest-site refuses a missing source without touching the target', () => {
+  const target = mkdtempSync(join(TEMP_ROOT, 'sync-missing-target-'));
+  const keep = join(target, 'keep.txt');
+  writeFileSync(keep, 'keep me');
+  assert.throws(
+    () => syncGuestSite({
+      sourceDir: join(TEMP_ROOT, 'no-such-guest-site-source'),
+      targetDir: target
+    }),
+    /source folder is missing/
+  );
+  assert.equal(readFileSync(keep, 'utf8'), 'keep me', 'the target is untouched');
+  assert.deepEqual(readdirSync(target), ['keep.txt']);
+});
+
+test('sync-guest-site copies the built site, adds menu-source=api and leaves the source alone', () => {
+  const source = join(ROOT, '..', 'classic-cafe', 'site', 'dist', 'classic-cafe');
+  const sourceIndex = readFileSync(join(source, 'index.html'), 'utf8');
+  const sourceSw = readFileSync(join(source, 'sw.js'), 'utf8');
+  const target = mkdtempSync(join(TEMP_ROOT, 'sync-copy-target-'));
+  syncGuestSite({ sourceDir: source, targetDir: target });
+  assert.equal(readFileSync(join(source, 'index.html'), 'utf8'), sourceIndex, 'source index is unchanged');
+  assert.equal(readFileSync(join(source, 'sw.js'), 'utf8'), sourceSw, 'source service worker is unchanged');
+  const html = readFileSync(join(target, 'index.html'), 'utf8');
+  assert.match(html, /<meta name="menu-source" content="api">/);
+  const sw = readFileSync(join(target, 'sw.js'), 'utf8');
+  assert.match(sw, /path === '\/index\.html'/, 'the copied worker restricts itself to the menu files');
+  assert.ok(existsSync(join(target, 'app.js')));
+  assert.ok(existsSync(join(target, 'images', 'photos', 'combo.jpg')));
+});
+
+test('the guest service worker never intercepts or caches staff pages, API, health or photos', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    const origin = `http://127.0.0.1:${server.port}`;
+    const swRes = await fetch(`${origin}/sw.js`, { headers: { connection: 'close' } });
+    assert.equal(swRes.status, 200);
+    const swSource = await swRes.text();
+
+    const listeners = {};
+    const stores = new Map();
+    const storeFor = (name) => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      return stores.get(name);
+    };
+    const keyOf = (request) => (typeof request === 'string' ? request : request.url);
+    const makeCache = (name) => ({
+      add(url) {
+        storeFor(name).set(new URL(url, `${origin}/`).href, { ok: true });
+        return Promise.resolve();
+      },
+      put(request, response) {
+        storeFor(name).set(keyOf(request), response);
+        return Promise.resolve();
+      }
+    });
+    const caches = {
+      open(name) { return Promise.resolve(makeCache(name)); },
+      keys() { return Promise.resolve([...stores.keys()]); },
+      delete(name) { stores.delete(name); return Promise.resolve(true); },
+      match(request) {
+        const key = keyOf(request);
+        for (const store of stores.values()) {
+          if (store.has(key)) return Promise.resolve(store.get(key));
+        }
+        return Promise.resolve(undefined);
+      }
+    };
+    const fetchMock = () => Promise.resolve({ ok: true, status: 200, clone() { return { ok: true, status: 200 }; } });
+    const self = {
+      location: new URL(`${origin}/sw.js`),
+      addEventListener(type, fn) { listeners[type] = fn; },
+      skipWaiting() {},
+      clients: { claim() {}, matchAll() { return Promise.resolve([]); } },
+      registration: {}
+    };
+    runInNewContext(swSource, {
+      self,
+      caches,
+      fetch: fetchMock,
+      URL,
+      setTimeout,
+      clearTimeout,
+      sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+      console
+    });
+    assert.equal(typeof listeners.fetch, 'function', 'the served service worker registers a fetch handler');
+
+    const excluded = [
+      '/staff', '/staff/', '/staff/history', '/staff/receipt?id=CC-1', '/print', '/print/',
+      '/api', '/api/', '/api/public/menu', '/api/menu', '/api/orders', '/api/config', '/api/session',
+      '/healthz', '/menu-photo/menu-1-v1-abcdef12.webp',
+      '/assets/js/staff.js', '/assets/css/staff.css', '/assets/js/guest.js',
+      '/classic-guest', '/staff.html', '/history.html', '/receipt.html'
+    ];
+    for (const path of excluded) {
+      let responded = null;
+      listeners.fetch({
+        request: { method: 'GET', url: `${origin}${path}`, mode: 'navigate', destination: 'document' },
+        respondWith(promise) { responded = promise; }
+      });
+      assert.equal(responded, null, `${path} bypasses the guest service worker`);
+    }
+    assert.equal(stores.size, 0, 'no excluded request was cached');
+
+    // The menu itself is still handled and cached under its path only.
+    let docResponded = null;
+    listeners.fetch({
+      request: { method: 'GET', url: `${origin}/?t=T7`, mode: 'navigate', destination: 'document' },
+      respondWith(promise) { docResponded = promise; }
+    });
+    assert.ok(docResponded, 'the guest menu document is handled');
+    await docResponded;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const cachedKeys = [...stores.values()].flatMap((store) => [...store.keys()]);
+    assert.ok(cachedKeys.includes(`${origin}/`), 'the guest document is cached at its path');
+    assert.ok(!cachedKeys.some((key) => excluded.some((path) => key.endsWith(path))),
+      'no excluded request is in the cache');
+
+    // Even with a populated cache, an excluded path is never served by the worker.
+    for (const path of ['/staff', '/api/public/menu', '/healthz']) {
+      let responded = null;
+      listeners.fetch({
+        request: { method: 'GET', url: `${origin}${path}`, mode: 'navigate', destination: 'document' },
+        respondWith(promise) { responded = promise; }
+      });
+      assert.equal(responded, null, `${path} is not served from the service worker cache`);
+    }
+  } finally {
+    await stopServer(server.child);
+  }
+});
+
+test('the guest site is served at / with ?t= and the old guest page stays at /classic-guest', async () => {
+  const server = await startServer({ env: { DEMO_MODE: '1' } });
+  try {
+    for (const path of ['/', '/?t=T7', '/index.html']) {
+      const res = await fetch(`http://127.0.0.1:${server.port}${path}`, { headers: { connection: 'close' } });
+      assert.equal(res.status, 200, `${path} is served`);
+      assert.match(res.headers.get('content-type') ?? '', /text\/html/);
+      const html = await res.text();
+      assert.match(html, /<meta name="menu-source" content="api">/, `${path} carries the API meta tag`);
+      assert.match(html, /id="menuGrid"/, `${path} is the built guest site`);
+    }
+    for (const asset of ['/styles.css', '/app.js', '/menu-data.js', '/sw.js', '/logo.png', '/images/photos/combo.jpg']) {
+      const res = await fetch(`http://127.0.0.1:${server.port}${asset}`, { headers: { connection: 'close' } });
+      assert.equal(res.status, 200, `${asset} is served from the guest site`);
+      await res.arrayBuffer();
+    }
+    const oldGuest = await fetch(`http://127.0.0.1:${server.port}/classic-guest?t=T7`, {
+      headers: { connection: 'close' }
+    });
+    assert.equal(oldGuest.status, 200);
+    const oldHtml = await oldGuest.text();
+    assert.match(oldHtml, /\/assets\/js\/guest\.js/, 'the old guest page remains for rollback');
+    assert.doesNotMatch(oldHtml, /menu-source/, 'the old page is not the new API-mode page');
   } finally {
     await stopServer(server.child);
   }

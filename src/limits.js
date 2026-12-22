@@ -19,6 +19,15 @@ export const ORDER_LIMIT = Number(process.env.ORDER_LIMIT_MAX ?? 5);
 export const ORDER_WINDOW_MS = Number(process.env.ORDER_LIMIT_WINDOW_MIN ?? 10) * 60 * 1000;
 export const OPEN_ORDER_LIMIT = 40;
 
+/*
+ * The public guest menu is readable without a sign-in, so it gets its own
+ * per-address ceiling. Unlike the ordering limits this one is always on: it is
+ * the only public JSON endpoint the new guest page calls. The env names follow
+ * ORDER_LIMIT_MAX / ORDER_LIMIT_WINDOW_MIN so a host can tune both the same way.
+ */
+export const PUBLIC_MENU_LIMIT = Number(process.env.PUBLIC_MENU_LIMIT_MAX ?? 120);
+export const PUBLIC_MENU_WINDOW_MS = Number(process.env.PUBLIC_MENU_LIMIT_WINDOW_MIN ?? 1) * 60 * 1000;
+
 /** Whether the public ordering limits are enforced this boot: only a demo. */
 export function limitsEnabled() {
   return String(process.env.DEMO_MODE ?? '').trim() === '1';
@@ -70,3 +79,7 @@ export class OrderLimiter {
 }
 
 export const orderLimiter = new OrderLimiter({ limit: ORDER_LIMIT, windowMs: ORDER_WINDOW_MS });
+export const publicMenuLimiter = new OrderLimiter({
+  limit: PUBLIC_MENU_LIMIT,
+  windowMs: PUBLIC_MENU_WINDOW_MS
+});

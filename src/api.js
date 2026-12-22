@@ -8,7 +8,7 @@ import { qrToSVG } from './qr.js';
 import {
   dataDirEditProblem, saveMenuFile, restoreMenuFile, PRICE_MIN, PRICE_MAX
 } from './menu-store.js';
-import { savePhotoPair, validatePhotoPayload } from './menu-photos.js';
+import { isSafeMenuPhotoName, savePhotoPair, validatePhotoPayload } from './menu-photos.js';
 import {
   verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE,
   normalizeRole, hasRole, findStaff, listStaff, hashPassword, generateTemporaryPassword,
@@ -16,7 +16,9 @@ import {
   clearLoginFailures, recordLoginFailure, applyOwnPassword, applyTemporaryPassword,
   unlockStaffAccount, destroySessionsFor
 } from './auth.js';
-import { clientIp, orderLimiter, OPEN_ORDER_LIMIT } from './limits.js';
+import {
+  clientIp, orderLimiter, OPEN_ORDER_LIMIT, publicMenuLimiter, PUBLIC_MENU_WINDOW_MS
+} from './limits.js';
 
 const json = (res, status, body, headers = {}) => {
   const payload = JSON.stringify(body);
@@ -98,6 +100,91 @@ function publicConfig() {
     qr: { baseUrl: qrBaseUrl(c) },
     demo: { allowUnscannedDemo: !!c.demo?.allowUnscannedDemo },
     demoMode: demoMode()
+  };
+}
+
+/** Pick one display string from a language map, using the venue's default. */
+function publicMenuText(value, lang = defaultLang()) {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object') {
+    const picked = value[lang] ?? value.en ?? Object.values(value).find(
+      (entry) => typeof entry === 'string' && entry.trim()
+    );
+    return picked == null ? '' : String(picked);
+  }
+  return value == null ? '' : String(value);
+}
+
+/** The public menu slug rule, matching the built guest menu's slugs. */
+function publicMenuSlug(name) {
+  return String(name ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Only manager-uploaded photographs are exposed here.
+ *
+ * Shipped /assets/photos/ paths and any other value stay private to the app and
+ * come out as null. A server-generated /menu-photo/ card name yields its paired
+ * -lg.webp large name; the guest site uses them when present and falls back to
+ * its own built image otherwise.
+ */
+function publicMenuPhotos(imageUrl) {
+  if (typeof imageUrl !== 'string' || !imageUrl.startsWith('/menu-photo/')) {
+    return { cardPhotoUrl: null, largePhotoUrl: null };
+  }
+  const cardName = imageUrl.slice('/menu-photo/'.length);
+  if (!isSafeMenuPhotoName(cardName) || cardName.endsWith('-lg.webp')) {
+    return { cardPhotoUrl: null, largePhotoUrl: null };
+  }
+  return {
+    cardPhotoUrl: `/menu-photo/${cardName}`,
+    largePhotoUrl: `/menu-photo/${cardName.replace(/\.webp$/, '-lg.webp')}`
+  };
+}
+
+/** The exact public guest-menu payload: venue brand, categories and dishes only. */
+function publicMenuView() {
+  const c = config();
+  const brand = c.brand ?? {};
+  const openHours = brand.openHours && typeof brand.openHours === 'object' ? brand.openHours : {};
+  const socialSource = brand.social && typeof brand.social === 'object' ? brand.social : {};
+  const social = {};
+  for (const network of ['instagram', 'facebook', 'tiktok', 'telegram']) {
+    const handle = socialSource[network];
+    social[network] = typeof handle === 'string' ? handle.trim() : '';
+  }
+  const configuredZone = brand.timezone ?? c.timezone;
+  const menu = readMenu();
+  return {
+    brand: {
+      name: publicMenuText(brand.name),
+      hours: {
+        open: typeof openHours.open === 'string' ? openHours.open.trim() : '',
+        close: typeof openHours.close === 'string' ? openHours.close.trim() : ''
+      },
+      timezone: typeof configuredZone === 'string' && configuredZone.trim()
+        ? configuredZone.trim()
+        : 'Africa/Addis_Ababa',
+      social,
+      creditUrl: typeof brand.creditUrl === 'string' ? brand.creditUrl.trim() : ''
+    },
+    categories: menu.categories.map((cat) => ({
+      id: String(cat.id),
+      name: publicMenuText(cat.name)
+    })),
+    items: menu.items.map((item) => ({
+      id: item.id,
+      slug: publicMenuSlug(publicMenuText(item.name, 'en')),
+      categoryId: item.category,
+      name: publicMenuText(item.name),
+      price: item.price,
+      ...publicMenuPhotos(item.image_url),
+      stock: item.available ? item.stockState : 'finished'
+    })),
+    updatedAt: nowIso()
   };
 }
 
@@ -208,6 +295,31 @@ const routes = [
     method: 'GET',
     path: /^\/api\/config$/,
     handle: (req, res) => json(res, 200, publicConfig())
+  },
+
+  {
+    /*
+     * The guest site's menu feed. Read-only, no login and no private fields:
+     * the payload is built from the brand whitelist above and menu rows, never
+     * from STAFF, ORDERS or venue settings. It is cached by the browser for 30
+     * seconds, and each address has its own request window so a hand-made flood
+     * cannot hammer the database.
+     */
+    method: 'GET',
+    path: /^\/api\/public\/menu$/,
+    handle: (req, res) => {
+      const ip = clientIp(req);
+      if (publicMenuLimiter.isLimited(ip)) {
+        return json(
+          res,
+          429,
+          { error: 'too many menu requests from this address', code: 'RATE_LIMITED' },
+          { 'retry-after': String(Math.max(1, Math.ceil(PUBLIC_MENU_WINDOW_MS / 1000))) }
+        );
+      }
+      publicMenuLimiter.record(ip);
+      json(res, 200, publicMenuView(), { 'cache-control': 'public, max-age=30' });
+    }
   },
 
   {

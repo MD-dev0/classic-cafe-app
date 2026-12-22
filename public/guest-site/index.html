@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Classic Cafe &amp; Burger Zone - Menu, Dire Dawa</title>
+  <meta name="description" content="Classic Cafe &amp; Burger Zone menu in Dire Dawa, Ethiopia. Burgers, pizza, shawarma, juices, coffee and more. Prices in Ethiopian Birr (Br).">
+  <meta name="theme-color" content="#120b0a">
+  <link rel="icon" href="logo-192.png">
+  <link rel="apple-touch-icon" href="logo-192.png">
+  <meta property="og:title" content="Classic Cafe &amp; Burger Zone - Menu">
+  <meta property="og:description" content="Menu from Classic Cafe &amp; Burger Zone, Dire Dawa, Ethiopia.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://classic-cafe-menu.synctect.com/logo-512.png">
+  <link rel="stylesheet" href="styles.css?v=c4253b47761a">
+  <style id="client-theme">
+:root {
+  --bg: #120b0a;
+  --surface: #1b1413;
+  --text: #f5efe8;
+  --muted: #b9a694;
+  --red: #b33a2e;
+  --red-glow: rgba(179, 58, 46, 0.35);
+  --gold: #d4a33c;
+  --gold-weak: rgba(212, 163, 60, 0.35);
+  --glass: rgba(27, 20, 19, 0.96);
+  --border: rgba(245, 239, 232, 0.08);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --radius: 14px;
+  --transition: color 0.4s ease, background-color 0.4s ease, border-color 0.4s ease;
+  --hero-glow: rgba(212, 163, 60, 0.1);
+  --mesh-red: rgba(179, 58, 46, 0.35);
+  --mesh-gold: rgba(212, 163, 60, 0.35);
+  --mark-bg: rgba(212, 163, 60, 0.35);
+  --media-bg: #221a18;
+  --skeleton-a: #1f1614;
+  --skeleton-b: #2a1e1b;
+  --pressed-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --accent-strong: #d4a33c;
+  --open-bg: rgba(16, 150, 60, 0.15);
+  --open-border: rgba(16, 150, 60, 0.35);
+  --open-text: #2e8540;
+  --closed-bg: rgba(179, 58, 46, 0.15);
+  --closed-border: rgba(179, 58, 46, 0.35);
+  --closed-text: #b33a2e;
+}
+.light {
+  --bg: #faf6f0;
+  --surface: #ffffff;
+  --text: #2e221c;
+  --muted: #6e5e54;
+  --red: #a03328;
+  --red-glow: rgba(160, 51, 40, 0.18);
+  --gold: #b9831d;
+  --gold-weak: rgba(185, 131, 29, 0.25);
+  --glass: rgba(255, 255, 255, 0.96);
+  --border: rgba(46, 34, 28, 0.09);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --hero-glow: rgba(185, 131, 29, 0.08);
+  --mesh-red: rgba(160, 51, 40, 0.1);
+  --mesh-gold: rgba(185, 131, 29, 0.12);
+  --media-bg: #efe5d8;
+  --skeleton-a: #e8dcc9;
+  --skeleton-b: #f3ead9;
+  --pressed-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+  --accent-strong: #8a5a0f;
+  --open-text: #2e7d46;
+  --closed-text: #a03328;
+}
+  </style>
+  <!-- Inline critical theme script so theme is set before first paint (no flash). -->
+  <script id="theme-init">
+    (function(){
+      var root = document.documentElement;
+      var saved;
+      try { saved = localStorage.getItem('cc-theme'); } catch(e){ saved = null; }
+      var dark;
+      if (saved === 'dark' || saved === 'light') {
+        dark = (saved === 'dark');
+      } else {
+        dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      }
+      root.classList.toggle('dark', dark);
+      root.classList.toggle('light', !dark);
+      root.setAttribute('data-theme', dark ? 'dark' : 'light');
+      // Remove any no-js flash class.
+      root.classList.remove('js-ready');
+    })();
+  </script>
+  <meta name="menu-source" content="api">
+</head>
+<body>
+
+  <!-- Skip link for accessibility -->
+  <a class="skip-link" href="#menu">Skip to menu</a>
+
+  <header class="header" id="header">
+    <div class="header-inner">
+      <a class="brand" href="#" aria-label="Classic Cafe &amp; Burger Zone home">
+        <img class="logo-img" alt="" src="logo.png" style="display:none;" width="40" height="40">
+        <span class="brand-short">Classic Cafe</span>
+        <span class="logo-wordmark">Classic Cafe &amp; Burger Zone</span>
+      </a>
+      <button class="theme-toggle" id="themeToggle" aria-label="Switch theme" title="Switch theme">
+        <span class="theme-icon" id="themeIcon">🌙</span>
+        <span class="visually-hidden">Toggle dark mode</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Table / room banner. Shown only for ?t=T7 or ?t=R12; hidden otherwise. -->
+  <div class="table-banner" id="tableBanner" role="status" aria-live="polite" hidden></div>
+
+  <section class="hero">
+    <div class="hero-inner">
+      <div class="hero-brand" aria-label="Classic Cafe &amp; Burger Zone home">
+        <img class="logo-img" src="logo.png" alt="" width="112" height="112" style="display:none;">
+        <h1>Classic Cafe &amp; Burger Zone</h1>
+      </div>
+      <p class="tagline">Taste · Meet · Enjoy</p>
+      <p class="hero-city">Dire Dawa, Ethiopia</p>
+      <a href="#menu" class="hero-btn">View Menu</a>
+    </div>
+  </section>
+
+  <section class="search-bar" aria-label="Search menu">
+    <div class="search-inner">
+      <label class="visually-hidden" for="searchInput">Search menu items</label>
+      <div class="search-box">
+        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <input type="search" id="searchInput" placeholder="Search items&#8230;" aria-controls="menu-list" autocomplete="off">
+        <button type="button" class="search-clear" id="searchClear" hidden aria-label="Clear search">×</button>
+      </div>
+      <p id="searchCount" class="search-count"></p>
+    </div>
+  </section>
+
+  <section class="categories" aria-label="Categories">
+    <div class="chip-wrap" role="tablist" aria-label="Menu categories">
+      <button class="chip chip-active" role="tab" aria-selected="true" data-cat=""><span class="chip-placeholder">A</span><span class="chip-label">All</span></button>
+      <!-- Chips injected by app.js -->
+    </div>
+    <span class="chip-scroll-hint">&#9654; swipe sideways</span>
+  </section>
+
+  <section id="menu" class="menu" aria-labelledby="menu-heading">
+    <h2 id="menu-heading" class="visually-hidden">Menu</h2>
+    <div class="menu-grid" id="menuGrid"></div>
+  </section>
+
+  <!-- Bottom sheet (item detail) -->
+  <div class="bottom-sheet" id="bottomSheet" hidden aria-modal="true" role="dialog" aria-label="Item details">
+    <button class="bottom-sheet-close" id="bottomSheetClose" aria-label="Close details">×</button>
+    <div class="bottom-sheet-content" id="bottomSheetContent"></div>
+  </div>
+
+  <!-- Back to top -->
+  <button class="back-to-top" id="backToTop" aria-label="Back to top">↑</button>
+
+  <!-- Footer -->
+  <footer class="footer" id="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img class="footer-logo" src="logo.png" alt="" width="72" height="72" style="display:none;">
+        <div class="footer-text">
+          <div class="footer-name" id="footerName"></div>
+          <p class="footer-tagline" id="footerTagline"></p>
+        </div>
+      </div>
+      <div class="footer-actions" id="footerActions"></div>
+      <div class="footer-address" id="footerAddress"></div>
+      <div class="footer-hours" id="footerHours"></div>
+      <div class="footer-open-badge" id="footerOpenBadge"></div>
+      <p class="footer-delivery" id="footerDelivery"></p>
+      <div class="footer-social" id="footerSocial"></div>
+      <div class="footer-divider" aria-hidden="true"></div>
+      <div class="footer-bottom">
+        <span class="footer-credit" id="footerCredit"></span>
+      </div>
+      <div class="footer-powered">
+        <span class="footer-powered-label">Powered by</span>
+        <span class="footer-powered-name" id="footerPoweredName">Synctect</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="menu-data.js?v=51d716db5588"></script>
+  <script src="app.js?v=c8da0fca47fb"></script>
+  <!-- Service worker -->
+  <script id="sw-init">
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(function(){});
+    }
+  </script>
+</body>
+</html>

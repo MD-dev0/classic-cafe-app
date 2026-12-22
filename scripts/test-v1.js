@@ -218,7 +218,8 @@ function cleanEnv(extra = {}) {
   const env = { ...process.env };
   for (const key of [
     'DATA_DIR', 'DEMO_MODE', 'PUBLIC_BASE_URL', 'QR_BASE_URL', 'STAFF_PASSWORD_HASH',
-    'BACKUP_ROOT', 'BACKUP_COPY_DIR', 'TRUST_PROXY', 'ORDER_LIMIT_MAX', 'ORDER_LIMIT_WINDOW_MIN'
+    'BACKUP_ROOT', 'BACKUP_COPY_DIR', 'TRUST_PROXY', 'ORDER_LIMIT_MAX', 'ORDER_LIMIT_WINDOW_MIN',
+    'PUBLIC_MENU_LIMIT_MAX', 'PUBLIC_MENU_LIMIT_WINDOW_MIN'
   ]) {
     delete env[key];
   }
@@ -3305,6 +3306,13 @@ test('a dish is available, low or finished; low is orderable and finished is ref
     assert.equal(guestLow.available, true, 'the guest menu still offers a low dish');
     assert.ok(!('soldOut' in guestLow), 'the guest payload carries no staff-side flag');
 
+    const publicLow = await api('/api/public/menu');
+    assert.equal(
+      publicLow.body.items.find((entry) => entry.id === itemId)?.stock,
+      'low',
+      'the public menu reports a low dish'
+    );
+
     const accepted = await createStaffOrder(cookies.winta, {
       items: [{ id: itemId, quantity: 1 }]
     });
@@ -3325,6 +3333,13 @@ test('a dish is available, low or finished; low is orderable and finished is ref
     const guestFinished = await menuItem(itemId);
     assert.equal(guestFinished.stockState, 'finished');
     assert.equal(guestFinished.available, false);
+
+    const publicFinished = await api('/api/public/menu');
+    assert.equal(
+      publicFinished.body.items.find((entry) => entry.id === itemId)?.stock,
+      'finished',
+      'the public menu reports a finished dish'
+    );
 
     const bad = await setAvailability(cookies.kebede, 'nearly');
     assert.equal(bad.status, 400);
@@ -3951,6 +3966,12 @@ test('menu price editing is whole birr from 1 to 100000 and old orders keep thei
   const saved = await menuEdit(cookies.makeda, { price: menuTargetPrice });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.equal((await menuItem()).price, menuTargetPrice);
+  const publicAfterPrice = await api('/api/public/menu');
+  assert.equal(
+    publicAfterPrice.body.items.find((entry) => entry.id === itemId)?.price,
+    menuTargetPrice,
+    'a price edit is visible on the public menu immediately'
+  );
 
   const same = await menuEdit(cookies.makeda, { price: menuTargetPrice });
   assert.equal(same.status, 200);
@@ -4004,6 +4025,10 @@ test('menu photo editing validates both sizes, ignores client names and serves s
   assert.ok(existsSync(join(DATA_DIR, MENU_PHOTO_DIR, largeName)), 'the large file is under DATA_DIR');
   assert.equal((await menuItem()).image_url, menuPhotoUrl);
   assert.equal(menuFileItem(DATA_DIR).photo, menuPhotoUrl, 'the menu file points at the new photo');
+  const publicPhoto = await api('/api/public/menu');
+  const publicPhotoItem = publicPhoto.body.items.find((entry) => entry.id === itemId);
+  assert.equal(publicPhotoItem.cardPhotoUrl, menuPhotoUrl, 'the public menu exposes the uploaded card photo');
+  assert.equal(publicPhotoItem.largePhotoUrl, largeUrl, 'the public menu exposes the uploaded large photo');
 
   const served = await rawGet(menuPhotoUrl);
   assert.equal(served.status, 200);
@@ -4057,6 +4082,10 @@ test('menu photo editing validates both sizes, ignores client names and serves s
   assert.deepEqual(removed.body.changed, ['photo']);
   assert.equal(removed.body.item.image_url, null);
   assert.equal((await menuItem()).image_url, null, 'the guest menu shows no photo');
+  const publicNoPhoto = await api('/api/public/menu');
+  const publicNoPhotoItem = publicNoPhoto.body.items.find((entry) => entry.id === itemId);
+  assert.equal(publicNoPhotoItem.cardPhotoUrl, null, 'no photo URL when the manager removed it');
+  assert.equal(publicNoPhotoItem.largePhotoUrl, null, 'no large photo URL when the manager removed it');
   const removeRow = auditRows()
     .filter((row) => row.subject === String(itemId) && row.action === 'menu.photo_changed')
     .pop();
@@ -4289,5 +4318,67 @@ test('every menu version is kept, not only the newest 50', () => {
     .map((name) => JSON.parse(readFileSync(join(dir, 'menu-versions', name), 'utf8')).n)
     .sort((a, b) => a - b);
   assert.deepEqual(numbers, Array.from({ length: 55 }, (_, i) => i));
+});
+
+/* ------------------------------------------------------- public guest menu */
+
+test('the public menu endpoint has the exact shape, no private fields and a 30-second cache', async () => {
+  const res = await fetch(`${base()}/api/public/menu`, { headers: { connection: 'close' } });
+  assert.equal(res.status, 200, 'the public menu needs no sign-in');
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=30', 'cached for 30 seconds');
+  const body = await res.json();
+
+  assert.deepEqual(Object.keys(body).sort(), ['brand', 'categories', 'items', 'updatedAt']);
+  assert.deepEqual(
+    Object.keys(body.brand).sort(),
+    ['creditUrl', 'hours', 'name', 'social', 'timezone']
+  );
+  assert.deepEqual(Object.keys(body.brand.hours).sort(), ['close', 'open']);
+  assert.equal(typeof body.brand.name, 'string');
+  assert.ok(body.brand.name.trim(), 'the brand name is present');
+  assert.equal(typeof body.brand.hours.open, 'string');
+  assert.equal(typeof body.brand.hours.close, 'string');
+  assert.equal(typeof body.brand.timezone, 'string');
+  assert.ok(body.brand.timezone.trim(), 'the timezone is present');
+  assert.deepEqual(Object.keys(body.brand.social).sort(), ['facebook', 'instagram', 'telegram', 'tiktok']);
+  assert.equal(typeof body.brand.creditUrl, 'string');
+  assert.ok(Number.isFinite(Date.parse(body.updatedAt)), 'updatedAt is an ISO timestamp');
+
+  assert.ok(Array.isArray(body.categories) && body.categories.length > 0);
+  const categoryIds = new Set();
+  for (const cat of body.categories) {
+    assert.deepEqual(Object.keys(cat).sort(), ['id', 'name']);
+    assert.equal(typeof cat.id, 'string');
+    assert.equal(typeof cat.name, 'string');
+    categoryIds.add(cat.id);
+  }
+
+  assert.ok(Array.isArray(body.items) && body.items.length > 0);
+  for (const item of body.items) {
+    assert.deepEqual(
+      Object.keys(item).sort(),
+      ['cardPhotoUrl', 'categoryId', 'id', 'largePhotoUrl', 'name', 'price', 'slug', 'stock']
+    );
+    assert.ok(Number.isInteger(item.id));
+    assert.equal(typeof item.slug, 'string');
+    assert.ok(item.slug.length > 0);
+    assert.ok(categoryIds.has(item.categoryId), `${item.slug} names a real category`);
+    assert.equal(typeof item.name, 'string');
+    assert.ok(Number.isFinite(item.price));
+    assert.equal(item.cardPhotoUrl, null, 'shipped photos are not exposed as manager uploads');
+    assert.equal(item.largePhotoUrl, null, 'shipped photos are not exposed as manager uploads');
+    assert.ok(['available', 'low', 'finished'].includes(item.stock), `${item.slug} has a valid stock state`);
+  }
+  assert.equal(body.items.find((item) => item.id === itemId)?.stock, 'available');
+
+  const text = JSON.stringify(body);
+  for (const secret of [
+    '_note', '_readme', 'photoNote', 'password', 'scrypt$', 'password_hash',
+    'must_change', 'customerOrdering', 'ticketPrefix', 'locations', 'waitMinutes',
+    'orders', 'AUDIT_LOG', 'image_url', 'stockState', 'soldOut',
+    'makeda', 'winta', 'kebede', 'omar', 'bekele'
+  ]) {
+    assert.ok(!text.includes(secret), `the public menu carries no ${secret}`);
+  }
 });
 
