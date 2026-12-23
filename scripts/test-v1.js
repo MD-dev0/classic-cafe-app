@@ -26,10 +26,11 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDirEditProblem, PRICE_MAX, PRICE_MIN, snapshotMenu, writeMenuAtomic } from '../src/menu-store.js';
 import {
-  MENU_PHOTO_DIR, PHOTO_CARD, PHOTO_LARGE, PHOTO_MAX_BYTES
+  MENU_PHOTO_DIR, PHOTO_CARD, PHOTO_LARGE, PHOTO_MAX_BYTES, validatePhotoPayload
 } from '../src/menu-photos.js';
 import { encodeQR, qrToSVG } from '../src/qr.js';
 import { cardTarget } from '../public/assets/js/qr-links.js';
+import * as menuPhoto from '../public/assets/js/menu-photo.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'classic-cafe-v1-'));
@@ -4236,13 +4237,18 @@ test('the manager price screen is manager-only, grouped by category and shows wh
 
   const menuRowSource = staffJs.match(/function menuRow\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.ok(menuRowSource, 'menuRow() is present');
+  const photoCanSource = staffJs.match(/function canEditPhotos\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(photoCanSource, 'canEditPhotos() is present');
   const priceTextSource = staffJs.match(/const PRICE_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
   assert.ok(priceTextSource, 'PRICE_TEXT labels are in one block');
   const PRICE_TEXT = new Function(`${priceTextSource}\nreturn PRICE_TEXT;`)();
+  const photoTextSource = staffJs.match(/const PHOTO_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
+  assert.ok(photoTextSource, 'PHOTO_TEXT labels are in one block');
+  const PHOTO_TEXT = new Function(`${photoTextSource}\nreturn PHOTO_TEXT;`)();
   const MENU_STATE_TEXT = { available: 'Available', low: 'Running low', finished: 'Finished', label: 'Availability: {name}' };
   const rowFor = (staff) => new Function(
-    'state', 'escapeHtml', 'MENU_STATE_TEXT', 'PRICE_TEXT',
-    `${formatSource}\n${canSource}\n${menuRowSource}\nreturn menuRow;`
+    'state', 'escapeHtml', 'MENU_STATE_TEXT', 'PRICE_TEXT', 'PHOTO_TEXT',
+    `${formatSource}\n${canSource}\n${photoCanSource}\n${menuRowSource}\nreturn menuRow;`
   )(
     {
       staff,
@@ -4252,7 +4258,8 @@ test('the manager price screen is manager-only, grouped by category and shows wh
     },
     (text) => String(text),
     MENU_STATE_TEXT,
-    PRICE_TEXT
+    PRICE_TEXT,
+    PHOTO_TEXT
   )({ id: 7, price: 2495, stockState: 'available', name: { en: 'Test dish' } });
   const managerRow = rowFor({ role: 'manager' });
   assert.ok(managerRow.includes('Br 2495'), 'the manager sees the current price as Br 2495');
@@ -4283,6 +4290,271 @@ test('the manager price screen is manager-only, grouped by category and shows wh
   assert.match(staffCss, /#priceDialog \{[\s\S]*?width: min\(92vw, 420px\)/, 'the dialog fits a phone screen');
   assert.match(staffCss, /\.price__input \{[\s\S]*?min-height: 44px/, 'the price input is a phone-size target');
   assert.match(staffCss, /@media \(max-width: 380px\) \{[\s\S]*?\.price__foot/, 'the dialog footer adjusts for narrow phones');
+});
+
+test('the photo encoder center-crops 4:3, fits the 120 KB ceiling and matches the server contract', async () => {
+  assert.deepEqual(
+    { width: menuPhoto.PHOTO_CARD.width, height: menuPhoto.PHOTO_CARD.height },
+    { width: PHOTO_CARD.width, height: PHOTO_CARD.height },
+    'the browser card size matches the server'
+  );
+  assert.deepEqual(
+    { width: menuPhoto.PHOTO_LARGE.width, height: menuPhoto.PHOTO_LARGE.height },
+    { width: PHOTO_LARGE.width, height: PHOTO_LARGE.height },
+    'the browser large size matches the server'
+  );
+  assert.equal(menuPhoto.PHOTO_MAX_BYTES, PHOTO_MAX_BYTES, 'the browser ceiling matches the server');
+
+  assert.deepEqual(
+    menuPhoto.centerCrop43(4000, 3000),
+    { x: 0, y: 0, width: 4000, height: 3000 },
+    'a 4:3 photo is used whole'
+  );
+  const wide = menuPhoto.centerCrop43(4000, 2000);
+  assert.ok(Math.abs(wide.width / wide.height - 4 / 3) < 1e-9, 'a wide photo is cropped to 4:3');
+  assert.equal(wide.height, 2000);
+  assert.equal(wide.x, (4000 - wide.width) / 2, 'the wide crop is centered horizontally');
+  assert.equal(wide.y, 0);
+  const tall = menuPhoto.centerCrop43(3000, 4000);
+  assert.equal(tall.width, 3000);
+  assert.ok(Math.abs(tall.height - 2250) < 1e-9, 'a portrait photo is cropped to 4:3');
+  assert.equal(tall.x, 0);
+  assert.equal(tall.y, 875, 'the portrait crop is centered vertically');
+  assert.equal(menuPhoto.centerCrop43(0, 100), null);
+  assert.equal(menuPhoto.centerCrop43(100, -1), null);
+
+  const canvases = [];
+  const createCanvas = () => {
+    const canvas = {
+      width: 0,
+      height: 0,
+      drawn: null,
+      types: [],
+      qualities: [],
+      getContext() {
+        return {
+          imageSmoothingEnabled: false,
+          imageSmoothingQuality: 'low',
+          drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh) {
+            canvas.drawn = {
+              image, sx, sy, sw, sh, dx, dy, dw, dh,
+              smoothing: this.imageSmoothingEnabled,
+              smoothingQuality: this.imageSmoothingQuality
+            };
+          }
+        };
+      },
+      toBlob(callback, type, quality) {
+        canvas.types.push(type);
+        canvas.qualities.push(quality);
+        const size = canvas.width === PHOTO_LARGE.width ? 256 : 128;
+        callback(new Blob([webpFixture(canvas.width, canvas.height, size)], { type: 'image/webp' }));
+      }
+    };
+    canvases.push(canvas);
+    return canvas;
+  };
+
+  const image = { fake: true };
+  const crop = menuPhoto.centerCrop43(4000, 3000);
+  const pair = await menuPhoto.encodePhotoPair({ image, crop, createCanvas });
+
+  assert.equal(canvases.length, 2, 'one canvas is drawn for each required size');
+  const [largeCanvas, cardCanvas] = canvases;
+  assert.deepEqual(
+    { width: largeCanvas.width, height: largeCanvas.height },
+    { width: 1024, height: 768 },
+    'the large canvas is exactly 1024x768'
+  );
+  assert.deepEqual(
+    { width: cardCanvas.width, height: cardCanvas.height },
+    { width: 480, height: 360 },
+    'the card canvas is exactly 480x360'
+  );
+  for (const [canvas, width, height] of [[largeCanvas, 1024, 768], [cardCanvas, 480, 360]]) {
+    assert.deepEqual(canvas.types, ['image/webp'], 'both canvases request WebP');
+    assert.equal(canvas.drawn.image, image);
+    assert.deepEqual(
+      [canvas.drawn.sx, canvas.drawn.sy, canvas.drawn.sw, canvas.drawn.sh],
+      [crop.x, crop.y, crop.width, crop.height],
+      'both sizes use the same centered crop'
+    );
+    assert.deepEqual(
+      [canvas.drawn.dx, canvas.drawn.dy, canvas.drawn.dw, canvas.drawn.dh],
+      [0, 0, width, height],
+      'the crop fills the exact canvas with no bars'
+    );
+    assert.equal(canvas.drawn.smoothing, true);
+    assert.equal(canvas.drawn.smoothingQuality, 'high');
+  }
+
+  for (const value of [pair.card, pair.large]) {
+    assert.equal(typeof value, 'string');
+    assert.match(value, /^[A-Za-z0-9+/]+={0,2}$/, 'strict standard base64, no data URL prefix or whitespace');
+    assert.equal(value.length % 4, 0);
+  }
+  const accepted = validatePhotoPayload(pair);
+  assert.equal(accepted.error, undefined, 'the server validator accepts the encoded pair');
+  assert.equal(accepted.card.length, 128);
+  assert.equal(accepted.large.length, 256);
+});
+
+test('the photo encoder lowers quality under the ceiling and refuses wrong type, size or oversized frames', async () => {
+  const canvasWith = (results) => {
+    let index = 0;
+    const calls = [];
+    return {
+      calls,
+      toBlob(callback, type, quality) {
+        calls.push({ type, quality });
+        const next = results[Math.min(index, results.length - 1)];
+        index += 1;
+        callback(next);
+      }
+    };
+  };
+  const good = (w, h, size = 128) => new Blob([webpFixture(w, h, size)], { type: 'image/webp' });
+  const over = (w, h) => new Blob([webpFixture(w, h, PHOTO_MAX_BYTES + 1)], { type: 'image/webp' });
+
+  const retry = canvasWith([over(480, 360), good(480, 360)]);
+  const saved = await menuPhoto.encodeCanvasWebp(retry, PHOTO_CARD);
+  assert.equal(saved.size, 128, 'the first frame under the ceiling is kept');
+  assert.equal(retry.calls.length, 2, 'an over-limit frame is re-encoded lower');
+  assert.ok(retry.calls[0].quality > retry.calls[1].quality, 'quality steps down, not up');
+  assert.ok(retry.calls.every((call) => call.type === 'image/webp'));
+
+  const png = canvasWith([new Blob([webpFixture(480, 360)], { type: 'image/png' })]);
+  await assert.rejects(
+    () => menuPhoto.encodeCanvasWebp(png, PHOTO_CARD),
+    (err) => err.code === 'PHOTO_WRONG_TYPE',
+    'a browser that falls back to PNG is refused before upload'
+  );
+
+  const wrong = canvasWith([good(481, 360)]);
+  await assert.rejects(
+    () => menuPhoto.encodeCanvasWebp(wrong, PHOTO_CARD),
+    (err) => err.code === 'PHOTO_WRONG_SIZE',
+    'a WebP header with the wrong canvas is refused'
+  );
+
+  const neverFits = canvasWith([over(480, 360)]);
+  await assert.rejects(
+    () => menuPhoto.encodeCanvasWebp(neverFits, PHOTO_CARD),
+    (err) => err.code === 'PHOTO_TOO_LARGE',
+    'a frame still over 120 KB at the lowest quality is refused'
+  );
+  assert.ok(neverFits.calls.length > 1, 'every lower quality is tried before refusing');
+  for (let i = 1; i < neverFits.calls.length; i += 1) {
+    assert.ok(neverFits.calls[i].quality < neverFits.calls[i - 1].quality, 'each retry is lower quality');
+  }
+});
+
+test('the manager photo screen is manager-only, previews the exact center crop and sends strict WebP', () => {
+  const staffHtml = readFileSync(join(ROOT, 'public', 'staff.html'), 'utf8');
+  const staffJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+  const staffCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'staff.css'), 'utf8');
+
+  for (const id of [
+    'photoDialog', 'photoTitle', 'photoDish', 'photoNone', 'photoCurrent', 'photoCurrentImg',
+    'photoCrop', 'photoPreview', 'photoHint', 'photoFile', 'photoAnother', 'photoCancel',
+    'photoChoose', 'photoSave', 'photoRemoveRow', 'photoRemove', 'photoRemoveConfirm',
+    'photoRemoveText', 'photoRemoveKeep', 'photoRemoveConfirmBtn', 'photoError'
+  ]) {
+    assert.ok(staffHtml.includes(`id="${id}"`), `staff.html has #${id}`);
+  }
+  assert.equal((staffHtml.match(/id="photoDialog"/g) ?? []).length, 1, 'there is one photo dialog');
+  const fileTag = staffHtml.match(/<input[^>]*id="photoFile"[^>]*>/)?.[0] ?? '';
+  assert.match(fileTag, /type="file"/, 'the picker is a file input');
+  assert.match(fileTag, /accept="image\/\*"/, 'the picker accepts photos');
+  assert.doesNotMatch(fileTag, /\bcapture\b/, 'gallery and camera are both offered');
+  const previewTag = staffHtml.match(/<canvas[^>]*id="photoPreview"[^>]*>/)?.[0] ?? '';
+  assert.match(previewTag, /width="480"/);
+  assert.match(previewTag, /height="360"/);
+  assert.match(previewTag, /role="img"/);
+  assert.match(staffHtml, /id="photoError"[^>]*role="alert"/, 'the refusal is an alert');
+  const dialogSource = staffHtml.match(/<dialog id="photoDialog"[\s\S]*?<\/dialog>/)?.[0] ?? '';
+  assert.ok(dialogSource.length > 0, 'the photo dialog markup is present');
+  assert.ok(!dialogSource.includes('type="range"'), 'center-crop only: no zoom slider');
+
+  const photoTextSource = staffJs.match(/const PHOTO_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
+  assert.ok(photoTextSource, 'PHOTO_TEXT labels are in one constants block');
+  const PHOTO_TEXT = new Function(`${photoTextSource}\nreturn PHOTO_TEXT;`)();
+  for (const label of [
+    'Change photo', 'Add photo', 'Choose photo', 'Choose another photo', 'Save photo', 'Remove photo'
+  ]) {
+    assert.ok(Object.values(PHOTO_TEXT).includes(label), `PHOTO_TEXT includes ${label}`);
+  }
+
+  const canPriceSource = staffJs.match(/function canEditPrices\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  const canPhotoSource = staffJs.match(/function canEditPhotos\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(canPriceSource && canPhotoSource, 'both menu editor role checks are present');
+  const canUsePhotos = (staff, forcedPassword = false) => new Function(
+    'state',
+    `${canPriceSource}\n${canPhotoSource}\nreturn canEditPhotos();`
+  )({ staff, forcedPassword });
+  assert.equal(canUsePhotos({ role: 'manager' }), true, 'a manager gets photo editing');
+  for (const role of ['waiter', 'kitchen', 'owner', 'Barista', null]) {
+    assert.equal(canUsePhotos(role ? { role } : null), false, `${role ?? 'no role'} gets no photo editing`);
+  }
+  assert.equal(canUsePhotos({ role: 'manager' }, true), false, 'a forced-password session gets no photo editing');
+
+  const formatSource = staffJs.match(/function formatWholeBirr\([\s\S]*?\n\}/)?.[0] ?? '';
+  const menuRowSource = staffJs.match(/function menuRow\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  const priceTextSource = staffJs.match(/const PRICE_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
+  const PRICE_TEXT = new Function(`${priceTextSource}\nreturn PRICE_TEXT;`)();
+  const MENU_STATE_TEXT = { available: 'Available', low: 'Running low', finished: 'Finished', label: 'Availability: {name}' };
+  const rowFor = (staff, item) => new Function(
+    'state', 'escapeHtml', 'MENU_STATE_TEXT', 'PRICE_TEXT', 'PHOTO_TEXT',
+    `${formatSource}\n${canPriceSource}\n${canPhotoSource}\n${menuRowSource}\nreturn menuRow;`
+  )(
+    {
+      staff,
+      forcedPassword: false,
+      config: { currency: { symbol: 'Br' } },
+      i18n: { pick: (name) => name.en, secondaryOf: () => '', secondaryLanguage: 'am' }
+    },
+    (text) => String(text),
+    MENU_STATE_TEXT,
+    PRICE_TEXT,
+    PHOTO_TEXT
+  )(item);
+  const plain = { id: 7, price: 2495, stockState: 'available', name: { en: 'Test dish' } };
+  const withPhoto = { ...plain, image_url: '/menu-photo/menu-7-v1-abcd1234.webp' };
+  const managerAdd = rowFor({ role: 'manager' }, plain);
+  assert.ok(managerAdd.includes('data-photo="7"'), 'a manager gets a photo button for the dish');
+  assert.ok(managerAdd.includes('Add photo'), 'a dish with no photo says Add photo');
+  const managerChange = rowFor({ role: 'manager' }, withPhoto);
+  assert.ok(managerChange.includes('Change photo'), 'a dish with a photo says Change photo');
+  for (const role of ['waiter', 'kitchen', 'owner', 'Barista']) {
+    assert.ok(!rowFor({ role }, plain).includes('data-photo='), `${role} gets no photo button`);
+  }
+
+  assert.ok(staffJs.includes("from './menu-photo.js'"), 'the screen uses the browser crop/encode module');
+  assert.match(staffJs, /function openPhotoEditor\(id\)[\s\S]*?showModal\(\)/, 'the one dialog opens through showModal');
+  assert.ok(staffJs.includes("imageOrientation: 'from-image'"), 'phone photo orientation is applied before cropping');
+  assert.ok(staffJs.includes('centerCrop43(decoded.width, decoded.height)'), 'the chosen image is center-cropped to 4:3');
+  assert.ok(
+    staffJs.includes("drawPhotoCrop($('photoPreview'), decoded.image, crop, PHOTO_CARD.width, PHOTO_CARD.height)"),
+    'the preview is the exact 480x360 card crop'
+  );
+  assert.ok(staffJs.includes('encodePhotoPair({ image, crop })'), 'save encodes both sizes locally');
+  assert.ok(
+    staffJs.includes('photo: { card: payload.card, large: payload.large }'),
+    'the PATCH body uses the server field names photo.card and photo.large'
+  );
+  assert.ok(
+    staffJs.includes('body: JSON.stringify({ photo: null })'),
+    'removing sends photo: null'
+  );
+  assert.ok(staffJs.includes('PHOTO_TEXT.removeConfirm'), 'removal asks for one confirmation');
+  assert.ok(!staffJs.includes('file.name'), 'the client file name is never sent');
+  assert.ok(!staffJs.includes('type="range"'), 'no drag or zoom slider is wired');
+
+  assert.ok(staffCss.includes('#photoDialog'), 'the photo dialog is styled');
+  assert.match(staffCss, /#photoDialog \{[\s\S]*?width: min\(92vw, 420px\)/, 'the dialog fits a phone');
+  assert.match(staffCss, /\.photo__crop canvas \{[\s\S]*?aspect-ratio: 4 \/ 3/, 'the preview box is 4:3');
+  assert.match(staffCss, /\.photo__another \{[\s\S]*?min-height: 44px/, 'Choose another photo is a phone-size target');
+  assert.match(staffCss, /\.photo__foot \.plate \{[\s\S]*?min-height: 44px/, 'the dialog buttons are phone-size targets');
 });
 
 test('a failed menu rename leaves the old menu intact', () => {

@@ -424,6 +424,48 @@
   <p class="price__error" id="priceError" role="alert" hidden></p>
 </dialog>
 
+<!-- ============================== photo editor (manager only) ============================== -->
+<!--
+  Manager-only dish photograph editor, opened from the Menu panel. The list
+  draws Change photo / Add photo only for managers and the server refuses the
+  PATCH route for every other role. A chosen photograph is center-cropped to
+  4:3; the canvas preview is the exact crop encoded and sent as both WebP sizes
+  after the 120 KB check.
+-->
+<dialog id="photoDialog" aria-labelledby="photoTitle">
+  <h2 class="photo__title" id="photoTitle"></h2>
+  <p class="photo__dish" id="photoDish"></p>
+  <div id="photoEdit">
+    <p class="photo__none" id="photoNone"></p>
+    <figure class="photo__current" id="photoCurrent" hidden>
+      <img id="photoCurrentImg" alt="">
+      <figcaption id="photoCurrentLabel"></figcaption>
+    </figure>
+    <div class="photo__crop" id="photoCrop" hidden>
+      <canvas id="photoPreview" width="480" height="360" role="img"></canvas>
+    </div>
+    <p class="photo__hint" id="photoHint"></p>
+    <input type="file" id="photoFile" accept="image/*" class="visually-hidden" tabindex="-1">
+    <button class="plate plate--quiet plate--block photo__another" type="button" id="photoAnother" hidden></button>
+    <div class="photo__foot">
+      <button class="plate plate--quiet" type="button" id="photoCancel"></button>
+      <button class="plate plate--brass" type="button" id="photoChoose"></button>
+      <button class="plate plate--brass" type="button" id="photoSave" hidden></button>
+    </div>
+    <div class="photo__foot" id="photoRemoveRow" hidden>
+      <button class="plate plate--quiet" type="button" id="photoRemove"></button>
+    </div>
+  </div>
+  <div id="photoRemoveConfirm" hidden>
+    <p class="photo__confirmtext" id="photoRemoveText"></p>
+    <div class="photo__foot">
+      <button class="plate plate--quiet" type="button" id="photoRemoveKeep"></button>
+      <button class="plate plate--brass" type="button" id="photoRemoveConfirmBtn"></button>
+    </div>
+  </div>
+  <p class="photo__error" id="photoError" role="alert" hidden></p>
+</dialog>
+
 <!-- ============================== sign out confirm ============================== -->
 <dialog id="signoutDialog" aria-labelledby="signoutTitle" aria-describedby="signoutText">
   <h2 class="signout__title" id="signoutTitle"></h2>

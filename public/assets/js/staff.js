@@ -18,6 +18,9 @@ import { cardTarget } from './qr-links.js';
  * columns through the same helpers.
  */
 import { makeI18n, makeMoney, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate, createdClock, isoDate } from './i18n.js';
+import {
+  PHOTO_CARD, centerCrop43, drawPhotoCrop, encodePhotoPair
+} from './menu-photo.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -116,6 +119,40 @@ const PRICE_TEXT = Object.freeze({
 const PRICE_MIN = 1;
 const PRICE_MAX = 100000;
 
+/*
+ * Slice 6 manager photo-editor labels. English only for the same recorded V1
+ * exception, in one block so translating the screen later is one edit.
+ */
+const PHOTO_TEXT = Object.freeze({
+  change: 'Change photo',
+  add: 'Add photo',
+  changeFor: 'Change photo for {name}',
+  addFor: 'Add photo for {name}',
+  title: 'Change photo',
+  titleAdd: 'Add photo',
+  noPhoto: 'No photo yet',
+  current: 'Current photo',
+  previewLabel: 'Preview of the exact 4:3 crop',
+  hint: 'Photos are cropped to 4:3 and saved as WebP at 1024 × 768 and 480 × 360, each up to 120 KB.',
+  previewHint: 'This is the exact 4:3 crop that will be saved.',
+  choose: 'Choose photo',
+  chooseAnother: 'Choose another photo',
+  save: 'Save photo',
+  saving: 'Saving…',
+  cancel: 'Cancel',
+  remove: 'Remove photo',
+  removeConfirm: 'Remove the photo for {name}? The dish will have no photo.',
+  removeKeep: 'Keep photo',
+  removeGo: 'Remove photo',
+  removing: 'Removing…',
+  saved: 'Photo saved for {name}.',
+  removed: 'Photo removed for {name}.',
+  errorDecode: 'That file could not be read as an image. Try another photo.',
+  errorEncode: 'This browser could not encode the photo as WebP. Try another photo or a current browser.',
+  errorSize: 'The photo is still over 120 KB at the lowest quality. Choose a simpler photo.',
+  errorSave: 'The server refused the photo. Check it and try again.'
+});
+
 /* Slice 2B history labels, English only for V1, kept in one block as above. */
 const HISTORY_TEXT = Object.freeze({
   takeaway: 'Takeaway',
@@ -194,6 +231,17 @@ const state = {
     newPrice: null,
     step: 'edit',
     saving: false
+  },
+  photo: {
+    open: false,
+    itemId: null,
+    confirmRemove: false,
+    busy: false,
+    action: null,
+    error: '',
+    image: null,
+    crop: null,
+    release: null
   },
   /*
    * The order composer. Kept separate from the Menu panel's state because the
@@ -381,6 +429,7 @@ function paintLogin() {
 function showLogin() {
   if (!$('profileSheet').hidden) $('profileSheet').hidden = true;
   if ($('tempDialog').open) closeTempDialog();
+  if ($('photoDialog').open) closePhotoEditor(true);
   $('login').hidden = false;
   $('app').hidden = true;
 }
@@ -566,6 +615,7 @@ function renderLangbar() {
         if (state.menu) renderMenuList();
       }
       if (state.price.open) paintPriceDialog();
+      if (state.photo.open) paintPhotoDialog();
     }
   });
 }
@@ -1121,6 +1171,11 @@ function canEditPrices() {
   return !state.forcedPassword && state.staff?.role === 'manager';
 }
 
+/** Photo editing follows the same manager-only rule as price editing. */
+function canEditPhotos() {
+  return canEditPrices();
+}
+
 /**
  * The dish list, built from data and grouped by section. Every row carries a
  * small photograph where the venue has one, the name, and a sold-out switch
@@ -1169,15 +1224,23 @@ function menuRow(item) {
        onerror="this.closest('.menu__photo').remove()"></figure>`
     : '';
   const manager = canEditPrices();
+  const photoManager = canEditPhotos();
   const price = formatWholeBirr(item.price);
-  const priceEdit = manager
+  const hasPhoto = typeof item.image_url === 'string' && item.image_url.trim() !== '';
+  const photoLabel = hasPhoto ? PHOTO_TEXT.change : PHOTO_TEXT.add;
+  const photoAria = (hasPhoto ? PHOTO_TEXT.changeFor : PHOTO_TEXT.addFor).replace('{name}', name);
+  const priceEdit = manager || photoManager
     ? `<span class="menu__priceedit">
         <span class="menu__price">${escapeHtml(price)}</span>
-        <button class="menu__pricebtn" type="button" data-price="${escapeHtml(item.id)}"
-          aria-label="${escapeHtml(PRICE_TEXT.changeFor.replace('{name}', name).replace('{price}', price))}">${escapeHtml(PRICE_TEXT.change)}</button>
+        <span class="menu__rowactions">
+          ${photoManager ? `<button class="menu__pricebtn" type="button" data-photo="${escapeHtml(item.id)}"
+            aria-label="${escapeHtml(photoAria)}">${escapeHtml(photoLabel)}</button>` : ''}
+          ${manager ? `<button class="menu__pricebtn" type="button" data-price="${escapeHtml(item.id)}"
+            aria-label="${escapeHtml(PRICE_TEXT.changeFor.replace('{name}', name).replace('{price}', price))}">${escapeHtml(PRICE_TEXT.change)}</button>` : ''}
+        </span>
       </span>`
     : '';
-  return `<li class="menu__row menu__row--${stock}${manager ? ' menu__row--manager' : ''}" data-item="${item.id}" data-state="${stock}">
+  return `<li class="menu__row menu__row--${stock}${manager || photoManager ? ' menu__row--manager' : ''}" data-item="${item.id}" data-state="${stock}">
     ${photo}
     <span class="menu__rowname">
       ${escapeHtml(name)}
@@ -1390,6 +1453,309 @@ async function savePrice() {
     const message = err.message || PRICE_TEXT.errorSave;
     showPriceError(message);
     toast(message, 'bad');
+  }
+}
+
+/* ----------------------------------------------------- manager photo editor */
+
+function photoItem() {
+  return state.menu?.items.find((item) => String(item.id) === String(state.photo.itemId)) ?? null;
+}
+
+function releasePhotoSource() {
+  const p = state.photo;
+  try { p.release?.(); } catch { /* ignore */ }
+  p.release = null;
+  p.image = null;
+  p.crop = null;
+}
+
+async function decodePhotoFile(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      if (bitmap.width > 0 && bitmap.height > 0) {
+        return {
+          image: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          release: () => bitmap.close?.()
+        };
+      }
+      bitmap.close?.();
+    } catch { /* fall back to an <img> decode */ }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('decode'));
+      img.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error('decode');
+    return {
+      image: img,
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      release: () => URL.revokeObjectURL(url)
+    };
+  } catch (err) {
+    URL.revokeObjectURL(url);
+    throw err;
+  }
+}
+
+function photoSaveError(err) {
+  if (err?.code === 'PHOTO_TOO_LARGE') return PHOTO_TEXT.errorSize;
+  if (['PHOTO_WRONG_TYPE', 'PHOTO_WRONG_SIZE', 'CANVAS_UNAVAILABLE'].includes(err?.code)) {
+    return PHOTO_TEXT.errorEncode;
+  }
+  return err?.message || PHOTO_TEXT.errorSave;
+}
+
+function paintPhotoDialog() {
+  const p = state.photo;
+  const item = photoItem();
+  if (!item) return;
+  const name = state.i18n.pick(item.name);
+  const hasCurrent = typeof item.image_url === 'string' && item.image_url.trim() !== '';
+  const hasCrop = !!p.image && !!p.crop;
+  $('photoTitle').textContent = hasCurrent ? PHOTO_TEXT.title : PHOTO_TEXT.titleAdd;
+  $('photoDish').textContent = name;
+  $('photoEdit').hidden = p.confirmRemove;
+  $('photoRemoveConfirm').hidden = !p.confirmRemove;
+  $('photoRemoveText').textContent = PHOTO_TEXT.removeConfirm.replace('{name}', name);
+  $('photoRemoveKeep').textContent = PHOTO_TEXT.removeKeep;
+  $('photoRemoveKeep').disabled = p.busy;
+  $('photoRemoveConfirmBtn').textContent = p.busy && p.action === 'remove'
+    ? PHOTO_TEXT.removing
+    : PHOTO_TEXT.removeGo;
+  $('photoRemoveConfirmBtn').disabled = p.busy;
+
+  $('photoCurrent').hidden = !hasCurrent || hasCrop;
+  if (hasCurrent && !hasCrop) {
+    const img = $('photoCurrentImg');
+    if (img.getAttribute('src') !== item.image_url) img.src = item.image_url;
+    $('photoCurrentLabel').textContent = PHOTO_TEXT.current;
+  }
+  $('photoNone').textContent = PHOTO_TEXT.noPhoto;
+  $('photoNone').hidden = hasCurrent || hasCrop;
+  $('photoCrop').hidden = !hasCrop;
+  if (hasCrop) $('photoPreview').setAttribute('aria-label', PHOTO_TEXT.previewLabel);
+  $('photoHint').textContent = hasCrop ? PHOTO_TEXT.previewHint : PHOTO_TEXT.hint;
+
+  const another = $('photoAnother');
+  another.hidden = !hasCrop;
+  another.textContent = PHOTO_TEXT.chooseAnother;
+  another.disabled = p.busy;
+  const choose = $('photoChoose');
+  choose.hidden = hasCrop;
+  choose.textContent = PHOTO_TEXT.choose;
+  choose.disabled = p.busy;
+  const save = $('photoSave');
+  save.hidden = !hasCrop;
+  save.textContent = p.busy && p.action === 'save' ? PHOTO_TEXT.saving : PHOTO_TEXT.save;
+  save.disabled = p.busy;
+  const cancel = $('photoCancel');
+  cancel.textContent = PHOTO_TEXT.cancel;
+  cancel.disabled = p.busy;
+  const remove = $('photoRemove');
+  $('photoRemoveRow').hidden = hasCrop || !hasCurrent;
+  remove.hidden = hasCrop || !hasCurrent;
+  remove.textContent = PHOTO_TEXT.remove;
+  remove.disabled = p.busy;
+  const error = $('photoError');
+  error.textContent = p.error || '';
+  error.hidden = !p.error;
+}
+
+function openPhotoEditor(id) {
+  if (!canEditPhotos()) return;
+  const item = state.menu?.items.find((entry) => String(entry.id) === String(id));
+  if (!item) return;
+  releasePhotoSource();
+  state.photo = {
+    open: true,
+    itemId: item.id,
+    confirmRemove: false,
+    busy: false,
+    action: null,
+    error: '',
+    image: null,
+    crop: null,
+    release: null
+  };
+  $('photoFile').value = '';
+  paintPhotoDialog();
+  const dialog = $('photoDialog');
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.hidden = false;
+  }
+  $('photoChoose').focus({ preventScroll: true });
+}
+
+function closePhotoEditor(force = false) {
+  const p = state.photo;
+  if (p.busy && !force) return;
+  const dialog = $('photoDialog');
+  if (dialog.open && typeof dialog.close === 'function') dialog.close();
+  else dialog.hidden = true;
+  p.open = false;
+  p.busy = false;
+  p.action = null;
+  p.confirmRemove = false;
+  p.error = '';
+  releasePhotoSource();
+}
+
+function openPhotoPicker() {
+  const p = state.photo;
+  if (!p.open || p.busy) return;
+  const input = $('photoFile');
+  input.value = '';
+  input.click();
+}
+
+async function choosePhotoFile(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  input.value = '';
+  const p = state.photo;
+  if (!file || !p.open || p.busy) return;
+  const itemId = p.itemId;
+  p.error = '';
+  p.busy = true;
+  p.action = 'decode';
+  paintPhotoDialog();
+  let decoded = null;
+  let attached = false;
+  try {
+    decoded = await decodePhotoFile(file);
+    if (state.photo !== p || !p.open || p.itemId !== itemId) {
+      decoded.release();
+      decoded = null;
+      return;
+    }
+    const crop = centerCrop43(decoded.width, decoded.height);
+    if (!crop) throw new Error('empty image');
+    drawPhotoCrop($('photoPreview'), decoded.image, crop, PHOTO_CARD.width, PHOTO_CARD.height);
+    releasePhotoSource();
+    p.image = decoded.image;
+    p.crop = crop;
+    p.release = decoded.release;
+    decoded = null;
+    attached = true;
+  } catch {
+    if (decoded) decoded.release();
+    if (state.photo === p && p.open && p.itemId === itemId) p.error = PHOTO_TEXT.errorDecode;
+  } finally {
+    if (state.photo === p && p.open && p.itemId === itemId) {
+      p.busy = false;
+      p.action = null;
+      paintPhotoDialog();
+      if (attached) $('photoSave').focus({ preventScroll: true });
+    }
+  }
+}
+
+async function savePhoto() {
+  const p = state.photo;
+  if (!p.open || p.busy || !p.image || !p.crop) return;
+  const item = photoItem();
+  if (!item) return;
+  const itemId = p.itemId;
+  const name = state.i18n.pick(item.name);
+  const image = p.image;
+  const crop = p.crop;
+  p.error = '';
+  p.busy = true;
+  p.action = 'save';
+  paintPhotoDialog();
+  try {
+    const payload = await encodePhotoPair({ image, crop });
+    if (state.photo !== p || !p.open) return;
+    const result = await apiJson(`/api/menu/items/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        photo: { card: payload.card, large: payload.large }
+      })
+    });
+    item.image_url = result?.item?.image_url ?? null;
+    if (state.photo !== p || !p.open) return;
+    p.busy = false;
+    p.action = null;
+    closePhotoEditor(true);
+    renderMenuList();
+    toast(PHOTO_TEXT.saved.replace('{name}', name));
+  } catch (err) {
+    if (state.photo !== p || !p.open) return;
+    p.busy = false;
+    p.action = null;
+    if (err?.status === 401) {
+      closePhotoEditor(true);
+      showLogin();
+      return;
+    }
+    p.error = photoSaveError(err);
+    paintPhotoDialog();
+  }
+}
+
+function askRemovePhoto() {
+  const p = state.photo;
+  if (!p.open || p.busy || p.image) return;
+  p.error = '';
+  p.confirmRemove = true;
+  paintPhotoDialog();
+  $('photoRemoveKeep').focus({ preventScroll: true });
+}
+
+function cancelRemovePhoto() {
+  const p = state.photo;
+  if (!p.open || p.busy) return;
+  p.confirmRemove = false;
+  p.error = '';
+  paintPhotoDialog();
+  $('photoRemove').focus({ preventScroll: true });
+}
+
+async function removePhoto() {
+  const p = state.photo;
+  if (!p.open || p.busy || !p.confirmRemove) return;
+  const item = photoItem();
+  if (!item) return;
+  const itemId = p.itemId;
+  const name = state.i18n.pick(item.name);
+  p.error = '';
+  p.busy = true;
+  p.action = 'remove';
+  paintPhotoDialog();
+  try {
+    const result = await apiJson(`/api/menu/items/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ photo: null })
+    });
+    item.image_url = result?.item?.image_url ?? null;
+    if (state.photo !== p || !p.open) return;
+    p.busy = false;
+    p.action = null;
+    closePhotoEditor(true);
+    renderMenuList();
+    toast(PHOTO_TEXT.removed.replace('{name}', name));
+  } catch (err) {
+    if (state.photo !== p || !p.open) return;
+    p.busy = false;
+    p.action = null;
+    if (err?.status === 401) {
+      closePhotoEditor(true);
+      showLogin();
+      return;
+    }
+    p.error = photoSaveError(err);
+    paintPhotoDialog();
   }
 }
 
@@ -2360,6 +2726,8 @@ function wire() {
   });
 
   document.addEventListener('click', (e) => {
+    const photo = e.target.closest('[data-photo]');
+    if (photo) return openPhotoEditor(photo.dataset.photo);
     const price = e.target.closest('[data-price]');
     if (price) return openPriceEditor(price.dataset.price);
     const fwd = e.target.closest('[data-next]');
@@ -2382,6 +2750,35 @@ function wire() {
   });
   $('priceDialog').addEventListener('click', (e) => {
     if (e.target === $('priceDialog')) closePriceEditor();
+  });
+
+  $('photoChoose').addEventListener('click', openPhotoPicker);
+  $('photoAnother').addEventListener('click', openPhotoPicker);
+  $('photoFile').addEventListener('change', choosePhotoFile);
+  $('photoCancel').addEventListener('click', () => closePhotoEditor());
+  $('photoSave').addEventListener('click', savePhoto);
+  $('photoRemove').addEventListener('click', askRemovePhoto);
+  $('photoRemoveKeep').addEventListener('click', cancelRemovePhoto);
+  $('photoRemoveConfirmBtn').addEventListener('click', removePhoto);
+  $('photoDialog').addEventListener('close', () => {
+    const p = state.photo;
+    if (!p.open) return;
+    p.open = false;
+    p.busy = false;
+    p.action = null;
+    p.confirmRemove = false;
+    p.error = '';
+    releasePhotoSource();
+  });
+  $('photoDialog').addEventListener('cancel', (e) => {
+    if (state.photo.busy) e.preventDefault();
+  });
+  $('photoDialog').addEventListener('click', (e) => {
+    if (e.target === $('photoDialog')) closePhotoEditor();
+  });
+  $('photoCurrentImg').addEventListener('error', () => {
+    $('photoCurrent').hidden = true;
+    if (state.photo.open) $('photoNone').hidden = false;
   });
 
   /*
