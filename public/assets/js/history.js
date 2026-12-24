@@ -30,6 +30,7 @@ import { applyTheme, renderLogo, escapeHtml } from './theme.js';
 import {
   makeI18n, fulfilment, deliveredClock, createdClock, deliveredDate, elapsed
 } from './i18n.js';
+import { initPasswordReveals } from './password-reveal.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -406,6 +407,7 @@ function wire() {
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('loginError').hidden = true;
+    passwordReveal.reset();
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -423,7 +425,7 @@ function wire() {
     } catch (err) {
       $('loginError').textContent = err.message;
       $('loginError').hidden = false;
-      setPasswordShown(false, { refocus: true });
+      passwordReveal.reset();
     }
   });
 
@@ -462,27 +464,9 @@ function wire() {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     location.href = '/staff';
   });
-
-  wirePasswordReveal();
 }
 
-/* The same eye control as the board's sign-in, in the same place. Duplicated
- * rather than shared because these two pages are separate documents with separate
- * scripts and sharing would mean a module for nine lines - the logic is the same
- * and the comment on the board's copy explains why the icon shows the state. */
-function setPasswordShown(shown, { refocus = false } = {}) {
-  const input = $('password');
-  const btn = $('passReveal');
-  input.type = shown ? 'text' : 'password';
-  btn.setAttribute('aria-pressed', String(shown));
-  btn.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
-  if (refocus) input.focus();
-}
-
-function wirePasswordReveal() {
-  $('passReveal').addEventListener('click', () => {
-    setPasswordShown($('password').type === 'password');
-  });
-}
+const passwordReveal = initPasswordReveals();
+window.addEventListener('pagehide', () => passwordReveal.reset());
 
 boot();

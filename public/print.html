@@ -38,7 +38,19 @@
     <form class="signin__form" id="signinForm">
       <input type="text" id="user" placeholder="" autocomplete="username"
              autocapitalize="off" autocorrect="off" spellcheck="false" required>
-      <input type="password" id="pw" placeholder="" autocomplete="current-password" required>
+      <div class="field__control field__control--reveal">
+        <input type="password" id="pw" placeholder="" autocomplete="current-password" required>
+        <button class="field__reveal" type="button" id="pwReveal"
+                data-reveal-password="pw" aria-pressed="false">
+          <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+               stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+            <circle cx="12" cy="12" r="2.75"></circle>
+            <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+          </svg>
+        </button>
+      </div>
       <button class="plate" type="submit" id="go"></button>
     </form>
     <p class="signin__err" id="err" hidden></p>

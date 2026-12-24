@@ -13,6 +13,7 @@
 import { applyTheme, renderLogo, escapeHtml } from './theme.js';
 import { makeI18n } from './i18n.js';
 import { cardTarget } from './qr-links.js';
+import { initPasswordReveals } from './password-reveal.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -226,6 +227,7 @@ function wire() {
   $('signinForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('err').hidden = true;
+    passwordReveal.reset();
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -249,8 +251,12 @@ function wire() {
     } catch (ex) {
       $('err').textContent = ex.message;
       $('err').hidden = false;
+      passwordReveal.reset();
     }
   });
 }
+
+const passwordReveal = initPasswordReveals();
+window.addEventListener('pagehide', () => passwordReveal.reset());
 
 boot();

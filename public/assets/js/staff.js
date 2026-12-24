@@ -21,6 +21,7 @@ import { makeI18n, makeMoney, elapsed, sinceSent, fulfilment, deliveredClock, de
 import {
   PHOTO_CARD, centerCrop43, drawPhotoCrop, encodePhotoPair
 } from './menu-photo.js';
+import { initPasswordReveals } from './password-reveal.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -427,6 +428,7 @@ function paintLogin() {
 }
 
 function showLogin() {
+  passwordReveal.reset();
   if (!$('profileSheet').hidden) $('profileSheet').hidden = true;
   if ($('tempDialog').open) closeTempDialog();
   if ($('photoDialog').open) closePhotoEditor(true);
@@ -1210,6 +1212,24 @@ function stockHaystack(item) {
   return `${Object.values(item.name ?? {}).join(' ')} ${String(item.price)} ${state.config.currency?.symbol ?? ''}`.toLowerCase();
 }
 
+/*
+ * A fixed 4:3 thumbnail: the same image_url the guest menu renders for the
+ * dish (manager upload, else the built-in photo), or a neutral frame when the
+ * dish has no photo. The frame is always present so rows never change width or
+ * jump when images load or fail.
+ */
+function menuThumbHtml(item) {
+  const src = typeof item.image_url === 'string' && item.image_url.trim() !== ''
+    ? item.image_url
+    : '';
+  if (!src) {
+    return '<span class="menu__photo menu__photo--empty" aria-hidden="true"></span>';
+  }
+  return `<span class="menu__photo" aria-hidden="true"><img src="${escapeHtml(src)}" alt=""
+    width="64" height="48" loading="lazy" decoding="async"
+    onerror="this.parentElement.classList.add('menu__photo--empty');this.remove()"></span>`;
+}
+
 function menuRow(item) {
   const { i18n } = state;
   const alt = i18n.secondaryOf(item.name);
@@ -1219,10 +1239,7 @@ function menuRow(item) {
   const options = ['available', 'low', 'finished']
     .map((state) => `<option value="${state}"${state === stock ? ' selected' : ''}>${escapeHtml(MENU_STATE_TEXT[state])}</option>`)
     .join('');
-  const photo = item.image_url
-    ? `<figure class="menu__photo"><img src="${escapeHtml(item.image_url)}" alt="" loading="lazy" decoding="async"
-       onerror="this.closest('.menu__photo').remove()"></figure>`
-    : '';
+  const photo = menuThumbHtml(item);
   const manager = canEditPrices();
   const photoManager = canEditPhotos();
   const price = formatWholeBirr(item.price);
@@ -2126,6 +2143,7 @@ function openProfile() {
 }
 
 function closeProfile() {
+  passwordReveal.reset();
   $('profileSheet').hidden = true;
   $('profileBtn').focus({ preventScroll: true });
 }
@@ -2157,6 +2175,7 @@ async function changeOwnPassword(event) {
       body: JSON.stringify({ currentPassword: current, newPassword: next })
     });
     $('passwordForm').reset();
+    passwordReveal.reset();
     if (state.forcedPassword) {
       /*
        * The server has already issued the replacement session. A reload is the
@@ -2326,36 +2345,6 @@ async function unlockStaff(username) {
 async function doSignOut() {
   await apiJson('/api/auth/logout', { method: 'POST' }).catch(() => {});
   location.reload();
-}
-
-/* ------------------------------------------------------ password reveal */
-
-function setPasswordShown(shown, { refocus = false } = {}) {
-  const input = $('password');
-  const btn = $('passReveal');
-  if (input.type === (shown ? 'text' : 'password')) return;
-  const wasFocused = refocus || document.activeElement === input;
-  let start = 0; let end = 0; let scroll = 0;
-  try {
-    start = input.selectionStart ?? 0;
-    end = input.selectionEnd ?? 0;
-    scroll = input.scrollLeft;
-  } catch { /* */ }
-  input.type = shown ? 'text' : 'password';
-  btn.setAttribute('aria-pressed', String(shown));
-  btn.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
-  if (wasFocused) {
-    input.focus({ preventScroll: true });
-    try { input.setSelectionRange(start, end); } catch { /* */ }
-    input.scrollLeft = scroll;
-  }
-}
-
-function wirePasswordReveal() {
-  $('passReveal').addEventListener('click', (e) => {
-    e.preventDefault();
-    setPasswordShown($('password').type !== 'text', { refocus: true });
-  });
 }
 
 /* ------------------------------------------------------------------ composer */
@@ -2676,7 +2665,7 @@ function wire() {
     const err = $('loginError');
     err.hidden = true;
     $('loginBtn').disabled = true;
-    setPasswordShown(false);
+    passwordReveal.reset();
     try {
       const { staff, allowedMoves } = await apiJson('/api/auth/login', {
         method: 'POST',
@@ -2693,8 +2682,6 @@ function wire() {
       $('loginBtn').disabled = false;
     }
   });
-
-  wirePasswordReveal();
 
   /*
    * The composer. One delegated listener handles the dish and cart steppers,
@@ -2940,5 +2927,8 @@ function toast(message, tone = 'ok') {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 3600);
 }
+
+const passwordReveal = initPasswordReveals();
+window.addEventListener('pagehide', () => passwordReveal.reset());
 
 boot();

@@ -31,6 +31,7 @@ import {
 import { encodeQR, qrToSVG } from '../src/qr.js';
 import { cardTarget } from '../public/assets/js/qr-links.js';
 import * as menuPhoto from '../public/assets/js/menu-photo.js';
+import * as passwordReveal from '../public/assets/js/password-reveal.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'classic-cafe-v1-'));
@@ -4237,6 +4238,8 @@ test('the manager price screen is manager-only, grouped by category and shows wh
 
   const menuRowSource = staffJs.match(/function menuRow\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.ok(menuRowSource, 'menuRow() is present');
+  const menuThumbSource = staffJs.match(/function menuThumbHtml\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(menuThumbSource, 'menuThumbHtml() is present');
   const photoCanSource = staffJs.match(/function canEditPhotos\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.ok(photoCanSource, 'canEditPhotos() is present');
   const priceTextSource = staffJs.match(/const PRICE_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
@@ -4248,7 +4251,7 @@ test('the manager price screen is manager-only, grouped by category and shows wh
   const MENU_STATE_TEXT = { available: 'Available', low: 'Running low', finished: 'Finished', label: 'Availability: {name}' };
   const rowFor = (staff) => new Function(
     'state', 'escapeHtml', 'MENU_STATE_TEXT', 'PRICE_TEXT', 'PHOTO_TEXT',
-    `${formatSource}\n${canSource}\n${photoCanSource}\n${menuRowSource}\nreturn menuRow;`
+    `${formatSource}\n${canSource}\n${photoCanSource}\n${menuThumbSource}\n${menuRowSource}\nreturn menuRow;`
   )(
     {
       staff,
@@ -4500,12 +4503,14 @@ test('the manager photo screen is manager-only, previews the exact center crop a
 
   const formatSource = staffJs.match(/function formatWholeBirr\([\s\S]*?\n\}/)?.[0] ?? '';
   const menuRowSource = staffJs.match(/function menuRow\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  const menuThumbSource = staffJs.match(/function menuThumbHtml\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(menuThumbSource, 'menuThumbHtml() is present');
   const priceTextSource = staffJs.match(/const PRICE_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
   const PRICE_TEXT = new Function(`${priceTextSource}\nreturn PRICE_TEXT;`)();
   const MENU_STATE_TEXT = { available: 'Available', low: 'Running low', finished: 'Finished', label: 'Availability: {name}' };
   const rowFor = (staff, item) => new Function(
     'state', 'escapeHtml', 'MENU_STATE_TEXT', 'PRICE_TEXT', 'PHOTO_TEXT',
-    `${formatSource}\n${canPriceSource}\n${canPhotoSource}\n${menuRowSource}\nreturn menuRow;`
+    `${formatSource}\n${canPriceSource}\n${canPhotoSource}\n${menuThumbSource}\n${menuRowSource}\nreturn menuRow;`
   )(
     {
       staff,
@@ -4652,5 +4657,248 @@ test('the public menu endpoint has the exact shape, no private fields and a 30-s
   ]) {
     assert.ok(!text.includes(secret), `the public menu carries no ${secret}`);
   }
+});
+
+/* ------------------------------------- staff password reveal and thumbnails */
+
+test('every staff password field has a 44px keyboard show/hide eye and resets hidden', () => {
+  const staffHtml = readFileSync(join(ROOT, 'public', 'staff.html'), 'utf8');
+  const historyHtml = readFileSync(join(ROOT, 'public', 'history.html'), 'utf8');
+  const printHtml = readFileSync(join(ROOT, 'public', 'print.html'), 'utf8');
+  const staffJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+  const historyJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'history.js'), 'utf8');
+  const printJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'print.js'), 'utf8');
+  const baseCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'base.css'), 'utf8');
+  const staffCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'staff.css'), 'utf8');
+
+  assert.deepEqual(
+    { ...passwordReveal.PASSWORD_TEXT },
+    { show: 'Show password', hide: 'Hide password' },
+    'the English labels live in the shared constants block'
+  );
+  assert.ok(Object.isFrozen(passwordReveal.PASSWORD_TEXT), 'the constants block is frozen');
+
+  const pages = [
+    ['staff.html', staffHtml, 4],
+    ['history.html', historyHtml, 1],
+    ['print.html', printHtml, 1]
+  ];
+  let fieldCount = 0;
+  for (const [name, html, expected] of pages) {
+    const inputs = [...html.matchAll(/<input[^>]*type="password"[^>]*>/g)].map((m) => m[0]);
+    assert.equal(inputs.length, expected, `${name} has every password field`);
+    assert.equal(
+      (html.match(/field__control field__control--reveal/g) ?? []).length,
+      expected,
+      `${name} wraps every password field in a reveal control`
+    );
+    for (const input of inputs) {
+      fieldCount += 1;
+      const id = input.match(/\bid="([^"]+)"/)?.[1];
+      assert.ok(id, `${name} password input has an id`);
+      const button = html.match(new RegExp(`<button[^>]*data-reveal-password="${id}"[^>]*>`))?.[0] ?? '';
+      assert.ok(button, `${name} has a reveal button for #${id}`);
+      assert.match(button, /type="button"/, `${name} #${id} reveal cannot submit the form`);
+      assert.match(button, /aria-pressed="false"/, `${name} #${id} starts hidden`);
+      assert.match(button, /class="[^"]*field__reveal/, `${name} #${id} uses the shared reveal control`);
+      assert.doesNotMatch(button, /aria-label=/, `${name} labels are painted from the constants block`);
+    }
+    assert.ok(html.includes('data-slash'), `${name} reveal icon shows the hidden state`);
+    assert.ok(html.includes('aria-hidden="true"'), `${name} keeps the eye icon out of the name`);
+  }
+  assert.equal(fieldCount, 6, 'sign-in fields plus current, new and confirm are all covered');
+  assert.ok(
+    !staffHtml.includes('<label class="profile__field" for="currentPassword">'),
+    'the profile eye button is not trapped inside a label'
+  );
+  for (const [name, source] of [['staff.js', staffJs], ['history.js', historyJs], ['print.js', printJs]]) {
+    assert.ok(source.includes("from './password-reveal.js'"), `${name} imports the shared control`);
+    assert.ok(source.includes('initPasswordReveals()'), `${name} initialises the reveal buttons`);
+    assert.ok(
+      source.includes("window.addEventListener('pagehide', () => passwordReveal.reset())"),
+      `${name} hides every revealed password when the page is left`
+    );
+    assert.ok(!source.includes('Show password'), `${name} reads labels from the constants block`);
+    assert.ok(!source.includes('Hide password'), `${name} reads labels from the constants block`);
+  }
+  const closeProfileSource = staffJs.match(/function closeProfile\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(closeProfileSource.includes('passwordReveal.reset()'), 'closing the profile dialog hides passwords');
+  const showLoginSource = staffJs.match(/function showLogin\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(showLoginSource.includes('passwordReveal.reset()'), 'returning to sign-in hides passwords');
+  assert.ok(staffJs.includes("$('passwordForm').reset();\n    passwordReveal.reset();"), 'password change hides fields again');
+
+  const input = { type: 'password' };
+  const attrs = new Map();
+  const button = { setAttribute(key, value) { attrs.set(key, value); } };
+  passwordReveal.setPasswordShown(input, button, true);
+  assert.equal(input.type, 'text', 'pressing the eye reveals the value');
+  assert.equal(attrs.get('aria-pressed'), 'true', 'aria-pressed reflects shown');
+  assert.equal(attrs.get('aria-label'), 'Hide password', 'the screen-reader label says Hide password');
+  passwordReveal.setPasswordShown(input, button, false);
+  assert.equal(input.type, 'password', 'pressing it again hides the value');
+  assert.equal(attrs.get('aria-pressed'), 'false', 'aria-pressed reflects hidden');
+  assert.equal(attrs.get('aria-label'), 'Show password', 'the screen-reader label says Show password');
+
+  const clickInput = { type: 'password', focus() {}, scrollLeft: 0 };
+  const clickAttrs = new Map();
+  let onClick = null;
+  const clickButton = {
+    dataset: { revealPassword: 'pw' },
+    setAttribute(key, value) { clickAttrs.set(key, value); },
+    addEventListener(type, fn) { if (type === 'click') onClick = fn; }
+  };
+  const fakeRoot = {
+    querySelectorAll(selector) {
+      assert.equal(selector, '[data-reveal-password]');
+      return [clickButton];
+    },
+    ownerDocument: { getElementById(id) { return id === 'pw' ? clickInput : null; } }
+  };
+  const reveals = passwordReveal.initPasswordReveals(fakeRoot);
+  assert.equal(clickInput.type, 'password', 'init starts hidden');
+  assert.equal(clickAttrs.get('aria-pressed'), 'false', 'init sets aria-pressed false');
+  assert.equal(clickAttrs.get('aria-label'), 'Show password', 'init gives the button a text label');
+  onClick({ preventDefault() {} });
+  assert.equal(clickInput.type, 'text', 'a click toggles show');
+  assert.equal(clickAttrs.get('aria-label'), 'Hide password');
+  reveals.reset();
+  assert.equal(clickInput.type, 'password', 'reset returns to hidden');
+  assert.equal(clickAttrs.get('aria-pressed'), 'false');
+  assert.equal(clickAttrs.get('aria-label'), 'Show password');
+
+  assert.match(
+    baseCss,
+    /\.field__reveal \{[\s\S]*?width: 44px;[\s\S]*?height: 44px;/,
+    'the reveal control has a 44px touch target'
+  );
+  assert.match(baseCss, /\.field__reveal:focus-visible \{[\s\S]*?outline:/, 'the reveal control has a keyboard focus ring');
+  assert.match(
+    baseCss,
+    /\.field__reveal\[aria-pressed='true'\] \[data-slash\] \{ display: none; \}/,
+    'the slash comes off while shown'
+  );
+  assert.match(
+    baseCss,
+    /\.field__control--reveal > input \{ padding-right: 48px; \}/,
+    'the input leaves room for the eye button'
+  );
+  assert.match(
+    staffCss,
+    /\.login__reveal \{[\s\S]*?width: 44px;[\s\S]*?height: 44px;/,
+    'the sign-in reveal remains a 44px touch target'
+  );
+});
+
+test('the staff Menu tab shows fixed 64x48 thumbnails that match the guest photo', async () => {
+  const staffJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+  const staffCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'staff.css'), 'utf8');
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]);
+
+  const thumbSource = staffJs.match(/function menuThumbHtml\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(thumbSource, 'menuThumbHtml() is present');
+  const menuThumbHtml = new Function('escapeHtml', `${thumbSource}\nreturn menuThumbHtml;`)(escapeHtml);
+
+  const uploaded = menuThumbHtml({ image_url: '/menu-photo/menu-7-v1-abcd1234.webp' });
+  assert.ok(uploaded.includes('src="/menu-photo/menu-7-v1-abcd1234.webp"'), 'manager upload is used');
+  assert.match(uploaded, /loading="lazy"/, 'thumbnails lazy-load');
+  assert.match(uploaded, /decoding="async"/, 'thumbnails decode off the main paint');
+  assert.match(uploaded, /width="64"/, 'thumbnail width is reserved');
+  assert.match(uploaded, /height="48"/, 'thumbnail height is reserved');
+  assert.doesNotMatch(uploaded, /class="menu__photo menu__photo--empty"/, 'a real photo is not drawn as a placeholder');
+  assert.match(uploaded, /onerror="this\.parentElement\.classList\.add\('menu__photo--empty'\);this\.remove\(\)"/,
+    'a failed photo falls back to the placeholder in place');
+
+  const builtIn = menuThumbHtml({ image_url: '/assets/photos/beef-tibs-v2.webp' });
+  assert.ok(builtIn.includes('src="/assets/photos/beef-tibs-v2.webp"'), 'the built-in dish photo is used when no upload exists');
+  assert.doesNotMatch(builtIn, /class="menu__photo menu__photo--empty"/, 'the built-in photo is not a placeholder');
+
+  for (const item of [{}, { image_url: null }, { image_url: '   ' }]) {
+    const empty = menuThumbHtml(item);
+    assert.match(empty, /class="menu__photo menu__photo--empty"/, 'a photo-less dish gets a neutral placeholder');
+    assert.ok(empty.includes('aria-hidden="true"'), 'the decorative placeholder is hidden from screen readers');
+    assert.ok(!empty.includes('<img'), 'no broken image element is drawn for a photo-less dish');
+  }
+
+  const rowSource = staffJs.match(/function menuRow\(item\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  const rowFor = (item) => new Function(
+    'state', 'escapeHtml', 'MENU_STATE_TEXT', 'PRICE_TEXT', 'PHOTO_TEXT',
+    'canEditPrices', 'canEditPhotos', 'formatWholeBirr', 'menuThumbHtml',
+    `${rowSource}\nreturn menuRow;`
+  )(
+    {
+      staff: { role: 'key' },
+      forcedPassword: false,
+      config: { currency: { symbol: 'Br' } },
+      i18n: { pick: (name) => name.en, secondaryOf: () => '', secondaryLanguage: 'am' }
+    },
+    escapeHtml,
+    { available: 'Available', low: 'Running low', finished: 'Finished', label: 'Availability: {name}' },
+    { change: 'Change price', changeFor: 'Change price for {name}, now {price}' },
+    { add: 'Add photo', change: 'Change photo', addFor: 'Add photo for {name}', changeFor: 'Change photo for {name}' },
+    () => false,
+    () => false,
+    (n) => String(n),
+    menuThumbHtml
+  )(item);
+  const plain = { id: 7, price: 2495, stockState: 'available', name: { en: 'Test dish' } };
+  assert.ok(rowFor(plain).includes('menu__photo menu__photo--empty'), 'every row keeps a fixed thumbnail frame');
+  assert.ok(
+    rowFor({ ...plain, image_url: '/menu-photo/menu-7-v1-abcd1234.webp' }).includes('src="/menu-photo/menu-7-v1-abcd1234.webp"'),
+    'the row draws the uploaded photo'
+  );
+  assert.ok(
+    rowFor({ ...plain, image_url: '/assets/photos/beef-tibs-v2.webp' }).includes('src="/assets/photos/beef-tibs-v2.webp"'),
+    'the row draws the built-in photo'
+  );
+  assert.ok(staffJs.includes('const photo = menuThumbHtml(item);'), 'menuRow uses the thumbnail helper');
+
+  assert.match(
+    staffCss,
+    /\.menu__photo \{[\s\S]*?flex: 0 0 64px;[\s\S]*?width: 64px;[\s\S]*?height: 48px;[\s\S]*?aspect-ratio: 4 \/ 3;/,
+    'the thumbnail frame is a fixed 64x48 4:3 box'
+  );
+  assert.match(staffCss, /\.menu__photo img \{ width: 100%; height: 100%; object-fit: cover;/, 'photos cover the fixed frame');
+  assert.match(staffCss, /\.menu__photo--empty \{[\s\S]*?background:/, 'the placeholder has a neutral fill');
+  assert.ok(!staffCss.includes('onerror'), 'broken-photo handling lives in the row markup, not CSS');
+
+  for (const fn of ['savePhoto', 'removePhoto']) {
+    const source = staffJs.match(new RegExp(`async function ${fn}\\(\\) \\{[\\s\\S]*?\\n\\}`))?.[0] ?? '';
+    assert.ok(source, `${fn}() is present`);
+    assert.ok(source.includes('item.image_url = result?.item?.image_url ?? null;'), `${fn} updates the thumbnail URL at once`);
+    assert.ok(source.includes('renderMenuList();'), `${fn} repaints the menu rows at once`);
+  }
+
+  /*
+   * Compare the real guest and staff endpoints around a manager upload and
+   * removal: both must resolve to the same photo or no photo, in that order.
+   */
+  await signIn('makeda', MAKEDA_SCRIPT);
+  const findItem = async (path) => {
+    const result = await api(path, { cookie: cookies.makeda });
+    assert.equal(result.status, 200, path);
+    return result.body.items.find((entry) => entry.id === itemId);
+  };
+  const guestBefore = await findItem('/api/menu');
+  const staffBefore = await findItem('/api/menu/stock');
+  assert.equal(staffBefore.image_url, guestBefore.image_url, 'built-in photo matches the guest menu');
+  assert.ok(menuThumbHtml(staffBefore).includes(`src="${escapeHtml(guestBefore.image_url)}"`), 'staff thumbnail uses that built-in photo');
+
+  const saved = await menuEdit(cookies.makeda, { photo: photoPayload({ cardSize: 160, largeSize: 320 }) });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const guestAfter = await findItem('/api/menu');
+  const staffAfter = await findItem('/api/menu/stock');
+  assert.equal(guestAfter.image_url, saved.body.item.image_url, 'guest menu shows the manager upload');
+  assert.equal(staffAfter.image_url, guestAfter.image_url, 'staff thumbnail source matches the guest upload');
+  assert.ok(menuThumbHtml(staffAfter).includes(`src="${escapeHtml(guestAfter.image_url)}"`), 'staff thumbnail draws the uploaded photo');
+
+  const removed = await menuEdit(cookies.makeda, { photo: null });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const guestRemoved = await findItem('/api/menu');
+  const staffRemoved = await findItem('/api/menu/stock');
+  assert.equal(guestRemoved.image_url, null, 'guest menu has no photo after removal');
+  assert.equal(staffRemoved.image_url, null, 'staff row matches the guest after removal');
+  assert.ok(menuThumbHtml(staffRemoved).includes('menu__photo--empty'), 'staff row shows the placeholder after removal');
 });
 

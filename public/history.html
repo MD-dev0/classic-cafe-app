@@ -42,10 +42,11 @@
 
     <div class="login__field">
       <label class="login__label" for="password" id="passLabel"></label>
-      <div class="login__control login__control--reveal">
+      <div class="login__control login__control--reveal field__control field__control--reveal">
         <input type="password" id="password" name="password" autocomplete="current-password"
                autocapitalize="off" autocorrect="off" spellcheck="false" required>
-        <button class="login__reveal" type="button" id="passReveal" aria-label="Show password" aria-pressed="false">
+        <button class="login__reveal field__reveal" type="button" id="passReveal"
+                data-reveal-password="password" aria-pressed="false">
           <svg class="login__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
                stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
                aria-hidden="true" focusable="false">

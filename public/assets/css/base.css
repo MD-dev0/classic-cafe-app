@@ -328,6 +328,38 @@ button {
   border: 0;
 }
 
+/* Password reveal control shared by staff sign-in and password fields. */
+.field__control { position: relative; }
+
+/* Room for the eye button, so text never runs under it. */
+.field__control--reveal > input { padding-right: 48px; }
+
+.field__reveal {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  color: var(--ink-mute);
+  transition: color var(--quick) var(--ease);
+}
+
+.field__reveal:hover { color: var(--ink); }
+.field__reveal:active { color: var(--brass); }
+
+/* The slash shows while hidden and comes off once the value is showing. */
+.field__reveal[aria-pressed='true'] [data-slash] { display: none; }
+
+.field__reveal:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: -4px;
+  border-radius: 2px;
+}
+
 /* --------------------------------------------------------------- atoms */
 
 /* The one button shape used across both apps: a flat plate, square-ish corners.

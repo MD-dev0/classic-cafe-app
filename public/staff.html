@@ -45,10 +45,11 @@
 
     <div class="login__field">
       <label class="login__label" for="password" id="passLabel"></label>
-      <div class="login__control login__control--reveal">
+      <div class="login__control login__control--reveal field__control field__control--reveal">
         <input type="password" id="password" name="password" autocomplete="current-password"
                autocapitalize="off" autocorrect="off" spellcheck="false" required>
-        <button class="login__reveal" type="button" id="passReveal" aria-label="Show password" aria-pressed="false">
+        <button class="login__reveal field__reveal" type="button" id="passReveal"
+                data-reveal-password="password" aria-pressed="false">
           <svg class="login__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
                stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
                aria-hidden="true" focusable="false">
@@ -287,21 +288,63 @@
       <div class="profile__group profile__group--stack">
         <p class="profile__grouplabel" id="passwordLabel"></p>
         <form class="profile__form" id="passwordForm" autocomplete="off">
-          <label class="profile__field" for="currentPassword">
-            <span id="currentPasswordLabel"></span>
-            <input class="profile__input" type="password" id="currentPassword"
-                   autocomplete="current-password" required>
-          </label>
-          <label class="profile__field" for="newPassword">
-            <span id="newPasswordLabel"></span>
-            <input class="profile__input" type="password" id="newPassword"
-                   autocomplete="new-password" minlength="8" required>
-          </label>
-          <label class="profile__field" for="confirmPassword">
-            <span id="confirmPasswordLabel"></span>
-            <input class="profile__input" type="password" id="confirmPassword"
-                   autocomplete="new-password" minlength="8" required>
-          </label>
+          <div class="profile__field">
+            <label class="profile__fieldlabel" for="currentPassword">
+              <span id="currentPasswordLabel"></span>
+            </label>
+            <div class="profile__control field__control field__control--reveal">
+              <input class="profile__input" type="password" id="currentPassword"
+                     autocomplete="current-password" required>
+              <button class="field__reveal" type="button" id="currentPasswordReveal"
+                      data-reveal-password="currentPassword" aria-pressed="false">
+                <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+                     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+                     aria-hidden="true" focusable="false">
+                  <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+                  <circle cx="12" cy="12" r="2.75"></circle>
+                  <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="profile__field">
+            <label class="profile__fieldlabel" for="newPassword">
+              <span id="newPasswordLabel"></span>
+            </label>
+            <div class="profile__control field__control field__control--reveal">
+              <input class="profile__input" type="password" id="newPassword"
+                     autocomplete="new-password" minlength="8" required>
+              <button class="field__reveal" type="button" id="newPasswordReveal"
+                      data-reveal-password="newPassword" aria-pressed="false">
+                <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+                     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+                     aria-hidden="true" focusable="false">
+                  <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+                  <circle cx="12" cy="12" r="2.75"></circle>
+                  <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="profile__field">
+            <label class="profile__fieldlabel" for="confirmPassword">
+              <span id="confirmPasswordLabel"></span>
+            </label>
+            <div class="profile__control field__control field__control--reveal">
+              <input class="profile__input" type="password" id="confirmPassword"
+                     autocomplete="new-password" minlength="8" required>
+              <button class="field__reveal" type="button" id="confirmPasswordReveal"
+                      data-reveal-password="confirmPassword" aria-pressed="false">
+                <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+                     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+                     aria-hidden="true" focusable="false">
+                  <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+                  <circle cx="12" cy="12" r="2.75"></circle>
+                  <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
           <p class="profile__msg" id="passwordMsg" hidden></p>
           <button class="plate plate--brass plate--block" type="submit" id="passwordBtn"></button>
         </form>
