@@ -51,14 +51,20 @@ const COMPOSER_TEXT = Object.freeze({
   takeaway: 'Takeaway',
   chooseTable: 'Choose a table',
   noTables: 'No tables are configured. Use Takeaway.',
+  whereTitle: 'Where is it going?',
   searchLabel: 'Find a dish',
   searchPlaceholder: 'Search the menu',
-  menuTitle: 'Menu',
+  menuTitle: 'Dishes',
+  categoryAll: 'All',
+  categoryLabel: 'Category',
   loading: 'Loading the menu…',
   emptyMenu: 'No dish matches that.',
   finished: 'Finished',
+  unavailable: 'Unavailable',
   runningLow: 'Running low',
+  add: 'Add',
   cartTitle: 'Order',
+  summaryTitle: 'Order summary',
   cartEmpty: 'Nothing added yet.',
   noteLabel: 'A note for the kitchen',
   notePlaceholder: 'Anything the kitchen should know…',
@@ -67,7 +73,16 @@ const COMPOSER_TEXT = Object.freeze({
   total: 'Total',
   send: 'Send to the kitchen',
   sending: 'Sending…',
+  reviewTitle: 'Review order',
+  reviewBack: 'Back to menu',
+  reviewOrder: 'Review order',
+  addItemsToSend: 'Add items to send',
+  noItems: 'No items yet',
+  addToContinue: 'Add a dish to continue',
+  itemOne: '1 item',
+  itemMany: '{count} items',
   addOne: 'Add one more: {name}',
+  quantityLabel: '{name} quantity',
   removeOne: 'Remove one: {name}',
   removeDish: 'Remove {name}',
   removedDish: 'Removed from menu',
@@ -284,6 +299,8 @@ const state = {
     type: 'table',
     table: '',
     query: '',
+    category: 'all',
+    review: false,
     note: '',
     cart: new Map(),
     menu: null,
@@ -2567,11 +2584,36 @@ function composerTotal() {
   return total;
 }
 
+function composerTableLabel(table) {
+  return table.label
+    ?? `${state.i18n.t('guest.tableLabel')} ${table.number ?? table.id}`;
+}
+
+function composerPlaceName() {
+  const c = state.composer;
+  if (c.type === 'takeaway') return COMPOSER_TEXT.takeaway;
+  const table = composerTables().find((entry) => String(entry.id) === String(c.table));
+  return table ? composerTableLabel(table) : '';
+}
+
+function syncComposerPlace() {
+  const c = state.composer;
+  $('composerTypeTable').setAttribute('aria-pressed', String(c.type === 'table'));
+  $('composerTypeTakeaway').setAttribute('aria-pressed', String(c.type === 'takeaway'));
+  $('composerTableField').hidden = c.type !== 'table';
+  const pick = $('composerTablePick');
+  for (const button of pick.querySelectorAll('[data-table-id]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tableId === String(c.table)));
+  }
+  const place = $('composerSummaryPlace');
+  if (place) place.textContent = composerPlaceName();
+}
+
 function paintComposerChrome() {
-  const { i18n } = state;
   const tables = composerTables();
   $('composerTitle').textContent = COMPOSER_TEXT.title;
   $('composerClose').textContent = COMPOSER_TEXT.close;
+  $('composerWhereTitle').textContent = COMPOSER_TEXT.whereTitle;
   $('composerTypeLabel').textContent = COMPOSER_TEXT.typeLabel;
   $('composerTypeTable').textContent = COMPOSER_TEXT.table;
   $('composerTypeTakeaway').textContent = COMPOSER_TEXT.takeaway;
@@ -2579,40 +2621,48 @@ function paintComposerChrome() {
   $('composerSearchLabel').textContent = COMPOSER_TEXT.searchLabel;
   $('composerSearch').placeholder = COMPOSER_TEXT.searchPlaceholder;
   $('composerMenuTitle').textContent = COMPOSER_TEXT.menuTitle;
+  $('composerCategories').setAttribute('aria-label', COMPOSER_TEXT.categoryLabel);
   $('composerCartTitle').textContent = COMPOSER_TEXT.cartTitle;
+  $('composerSummary').setAttribute('aria-label', COMPOSER_TEXT.summaryTitle);
   $('composerCartEmpty').textContent = COMPOSER_TEXT.cartEmpty;
   $('composerNoteLabel').textContent = COMPOSER_TEXT.noteLabel;
   $('composerNote').placeholder = COMPOSER_TEXT.notePlaceholder;
+  $('composerReviewTitle').textContent = COMPOSER_TEXT.reviewTitle;
+  $('composerReviewClose').textContent = COMPOSER_TEXT.reviewBack;
   $('composerTotalLabel').textContent = COMPOSER_TEXT.total;
 
   const pick = $('composerTablePick');
   pick.innerHTML = '';
   if (!tables.length) {
-    const option = document.createElement('option');
-    option.value = '';
-    option.textContent = COMPOSER_TEXT.noTables;
-    pick.append(option);
-    pick.disabled = true;
+    const note = document.createElement('p');
+    note.className = 'composer__notables';
+    note.textContent = COMPOSER_TEXT.noTables;
+    pick.append(note);
     $('composerTypeTable').disabled = true;
     state.composer.type = 'takeaway';
   } else {
-    pick.disabled = false;
     $('composerTypeTable').disabled = false;
     if (!tables.some((table) => String(table.id) === String(state.composer.table))) {
       state.composer.table = String(tables[0].id);
     }
     for (const table of tables) {
-      const option = document.createElement('option');
-      option.value = String(table.id);
-      option.textContent = table.label
-        ?? `${i18n.t('guest.tableLabel')} ${table.number ?? table.id}`;
-      pick.append(option);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'composer__table';
+      button.dataset.tableId = String(table.id);
+      button.textContent = composerTableLabel(table);
+      pick.append(button);
     }
-    pick.value = String(state.composer.table);
   }
-  $('composerTypeTable').setAttribute('aria-pressed', String(state.composer.type === 'table'));
-  $('composerTypeTakeaway').setAttribute('aria-pressed', String(state.composer.type === 'takeaway'));
-  $('composerTableField').hidden = state.composer.type !== 'table';
+  syncComposerPlace();
+}
+
+function setComposerReview(open) {
+  const c = state.composer;
+  if (!c.open) return;
+  c.review = !!open;
+  $('composer').classList.toggle('composer--review', c.review);
+  $('composerReviewScrim').hidden = !c.review;
 }
 
 function openComposer() {
@@ -2623,6 +2673,8 @@ function openComposer() {
     type: tables.length ? 'table' : 'takeaway',
     table: tables.length ? String(tables[0].id) : '',
     query: '',
+    category: 'all',
+    review: false,
     note: '',
     cart: new Map(),
     menu: null,
@@ -2632,6 +2684,8 @@ function openComposer() {
   };
   $('composerSearch').value = '';
   $('composerNote').value = '';
+  $('composer').classList.remove('composer--review');
+  $('composerReviewScrim').hidden = true;
   $('composer').hidden = false;
   paintComposerChrome();
   renderComposer();
@@ -2642,6 +2696,9 @@ function openComposer() {
 function closeComposer() {
   if (state.composer.sending) return;
   state.composer.open = false;
+  state.composer.review = false;
+  $('composer').classList.remove('composer--review');
+  $('composerReviewScrim').hidden = true;
   $('composer').hidden = true;
   $('newOrderBtn').focus({ preventScroll: true });
 }
@@ -2649,15 +2706,27 @@ function closeComposer() {
 function setComposerType(type) {
   if (type === 'table' && !composerTables().length) return;
   state.composer.type = type;
-  $('composerTypeTable').setAttribute('aria-pressed', String(type === 'table'));
-  $('composerTypeTakeaway').setAttribute('aria-pressed', String(type === 'takeaway'));
-  $('composerTableField').hidden = type !== 'table';
+  syncComposerPlace();
   renderComposer();
+}
+
+function openComposerReview() {
+  const c = state.composer;
+  if (!c.open || c.cart.size === 0 || c.sending) return;
+  setComposerReview(true);
+  $('composerReviewClose').focus({ preventScroll: true });
+}
+
+function closeComposerReview() {
+  if (!state.composer.review) return;
+  setComposerReview(false);
+  $('composerReviewBtn').focus({ preventScroll: true });
 }
 
 function composerAdd(id, delta = 1) {
   const item = composerItem(id);
-  if (!item || composerFinished(item)) return;
+  if (!item) return;
+  if (delta > 0 && composerFinished(item)) return;
   const key = String(id);
   const next = Math.max(0, Math.min(50, (state.composer.cart.get(key) ?? 0) + delta));
   if (next === 0) state.composer.cart.delete(key);
@@ -2672,19 +2741,37 @@ function composerDishHtml(item) {
   const finished = composerFinished(item);
   const low = !finished && item.stockState === 'low';
   const quantity = state.composer.cart.get(String(item.id)) ?? 0;
-  return `<li class="composer__dish ${finished ? 'composer__dish--finished' : ''}" data-dish="${item.id}">
-    <span class="composer__dishname">${escapeHtml(name)}${
-      alt ? `<span class="composer__dishalt" lang="${escapeHtml(state.i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''
-    }</span>
-    <span class="composer__dishprice">${escapeHtml(state.money(item.price))}</span>
-    ${low ? `<span class="composer__low">${escapeHtml(COMPOSER_TEXT.runningLow)}</span>` : ''}
-    ${finished
-      ? `<span class="composer__finished">${escapeHtml(COMPOSER_TEXT.finished)}</span>`
-      : `<span class="composer__dishstep">
-           ${quantity ? `<span class="count">${quantity}</span>` : ''}
-           <button class="step" type="button" data-cart-plus="${item.id}"
-             aria-label="${escapeHtml(COMPOSER_TEXT.addOne.replace('{name}', name))}">+</button>
-         </span>`}
+  const minusLabel = (quantity === 1 ? COMPOSER_TEXT.removeDish : COMPOSER_TEXT.removeOne)
+    .replace('{name}', name);
+  let action;
+  if (finished) {
+    action = `<span class="composer__finished">${escapeHtml(COMPOSER_TEXT.finished)}</span>
+      <span class="composer__dishoff">${escapeHtml(COMPOSER_TEXT.unavailable)}</span>`;
+  } else if (quantity) {
+    action = `<span class="composer__dishstep">
+      <button class="step" type="button" data-cart-minus="${escapeHtml(item.id)}"
+        aria-label="${escapeHtml(minusLabel)}">−</button>
+      <span class="count" aria-label="${escapeHtml(COMPOSER_TEXT.quantityLabel.replace('{name}', name))}">${quantity}</span>
+      <button class="step" type="button" data-cart-plus="${escapeHtml(item.id)}"
+        aria-label="${escapeHtml(COMPOSER_TEXT.addOne.replace('{name}', name))}">+</button>
+    </span>`;
+  } else {
+    action = `<button class="composer__add" type="button" data-cart-plus="${escapeHtml(item.id)}"
+      aria-label="${escapeHtml(COMPOSER_TEXT.addOne.replace('{name}', name))}">
+      <span aria-hidden="true">+</span> ${escapeHtml(COMPOSER_TEXT.add)}
+    </button>`;
+  }
+  return `<li class="composer__dish ${finished ? 'composer__dish--finished' : ''}${quantity ? ' composer__dish--in' : ''}" data-dish="${escapeHtml(item.id)}">
+    <div class="composer__dishinfo">
+      <span class="composer__dishname">${escapeHtml(name)}${
+        alt ? `<span class="composer__dishalt" lang="${escapeHtml(state.i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''
+      }</span>
+      <span class="composer__dishmeta">
+        <span class="composer__dishprice">${escapeHtml(state.money(item.price))}</span>
+        ${low ? `<span class="composer__low">${escapeHtml(COMPOSER_TEXT.runningLow)}</span>` : ''}
+      </span>
+    </div>
+    <div class="composer__dishaction">${action}</div>
   </li>`;
 }
 
@@ -2694,15 +2781,30 @@ function renderComposer() {
 
   const query = c.query.trim().toLowerCase();
   let menuHtml;
+  let categoriesHtml = '';
   if (c.loading) {
     menuHtml = `<p class="composer__none">${escapeHtml(COMPOSER_TEXT.loading)}</p>`;
   } else if (!c.menu) {
     menuHtml = `<p class="composer__none">${escapeHtml(c.error || COMPOSER_TEXT.errorLoad)}</p>`;
   } else {
+    if (c.category !== 'all' && !c.menu.categories.some((cat) => String(cat.id) === String(c.category))) {
+      c.category = 'all';
+    }
+    const chips = [
+      { id: 'all', label: COMPOSER_TEXT.categoryAll },
+      ...c.menu.categories.map((category) => ({ id: category.id, label: state.i18n.pick(category.name) }))
+    ];
+    categoriesHtml = chips
+      .map((chip) => `<button class="composer__cat" type="button"
+        data-composer-category="${escapeHtml(chip.id)}"
+        aria-pressed="${String(String(chip.id) === String(c.category))}">${escapeHtml(chip.label)}</button>`)
+      .join('');
     const sections = c.menu.categories
+      .filter((category) => c.category === 'all' || String(category.id) === String(c.category))
       .map((category) => {
         const rows = c.menu.items.filter(
-          (item) => item.category === category.id && (!query || composerHaystack(item).includes(query))
+          (item) => String(item.category) === String(category.id)
+            && (!query || composerHaystack(item).includes(query))
         );
         if (!rows.length) return '';
         return `<section class="composer__group">
@@ -2713,7 +2815,14 @@ function renderComposer() {
       .join('');
     menuHtml = sections || `<p class="composer__none">${escapeHtml(COMPOSER_TEXT.emptyMenu)}</p>`;
   }
+  const categoryStrip = $('composerCategories');
+  const categoryScroll = categoryStrip.scrollLeft;
+  categoryStrip.innerHTML = categoriesHtml;
+  if (categoryScroll) categoryStrip.scrollLeft = categoryScroll;
   $('composerMenu').innerHTML = menuHtml;
+
+  const place = $('composerSummaryPlace');
+  if (place) place.textContent = composerPlaceName();
 
   const lines = [...c.cart]
     .map(([id, quantity]) => {
@@ -2729,7 +2838,7 @@ function renderComposer() {
         <span class="composer__steps">
           <button class="step" type="button" data-cart-minus="${escapeHtml(id)}"
             aria-label="${escapeHtml(minusLabel)}">−</button>
-          <span class="count">${quantity}</span>
+          <span class="count" aria-label="${escapeHtml(COMPOSER_TEXT.quantityLabel.replace('{name}', name))}">${quantity}</span>
           <button class="step" type="button" data-cart-plus="${escapeHtml(id)}"
             aria-label="${escapeHtml(COMPOSER_TEXT.addOne.replace('{name}', name))}">+</button>
         </span>
@@ -2752,10 +2861,29 @@ function renderComposer() {
   $('composerError').textContent = message;
   $('composerError').hidden = !message;
 
-  $('composerTotal').textContent = state.money(composerTotal());
+  const total = composerTotal();
+  $('composerTotal').textContent = state.money(total);
   const send = $('composerSend');
   send.textContent = c.sending ? COMPOSER_TEXT.sending : COMPOSER_TEXT.send;
   send.disabled = c.sending || c.cart.size === 0 || over;
+
+  const itemCount = [...c.cart.values()].reduce((sum, quantity) => sum + quantity, 0);
+  const barCount = $('composerBarCount');
+  const barMeta = $('composerBarMeta');
+  const reviewBtn = $('composerReviewBtn');
+  if (itemCount > 0) {
+    barCount.textContent = itemCount === 1
+      ? COMPOSER_TEXT.itemOne
+      : COMPOSER_TEXT.itemMany.replace('{count}', String(itemCount));
+    barMeta.textContent = `${composerPlaceName()} · ${state.money(total)}`;
+    reviewBtn.textContent = c.sending ? COMPOSER_TEXT.sending : COMPOSER_TEXT.reviewOrder;
+    reviewBtn.disabled = c.sending;
+  } else {
+    barCount.textContent = COMPOSER_TEXT.noItems;
+    barMeta.textContent = COMPOSER_TEXT.addToContinue;
+    reviewBtn.textContent = COMPOSER_TEXT.addItemsToSend;
+    reviewBtn.disabled = true;
+  }
 }
 
 async function loadComposerMenu() {
@@ -2864,9 +2992,9 @@ function wire() {
   $('composerClose').addEventListener('click', closeComposer);
   $('composerTypeTable').addEventListener('click', () => setComposerType('table'));
   $('composerTypeTakeaway').addEventListener('click', () => setComposerType('takeaway'));
-  $('composerTablePick').addEventListener('change', (e) => {
-    state.composer.table = e.target.value;
-  });
+  $('composerReviewBtn').addEventListener('click', openComposerReview);
+  $('composerReviewClose').addEventListener('click', closeComposerReview);
+  $('composerReviewScrim').addEventListener('click', closeComposerReview);
   $('composerSearch').addEventListener('input', (e) => {
     state.composer.query = e.target.value;
     renderComposer();
@@ -2878,6 +3006,19 @@ function wire() {
   $('composerSend').addEventListener('click', sendComposer);
   $('composer').addEventListener('click', (e) => {
     if (e.target === $('composer')) return closeComposer();
+    const table = e.target.closest('[data-table-id]');
+    if (table && table.closest('#composerTablePick')) {
+      state.composer.table = table.dataset.tableId;
+      syncComposerPlace();
+      renderComposer();
+      return;
+    }
+    const category = e.target.closest('[data-composer-category]');
+    if (category) {
+      state.composer.category = category.dataset.composerCategory;
+      renderComposer();
+      return;
+    }
     const plus = e.target.closest('[data-cart-plus]');
     if (plus) return composerAdd(plus.dataset.cartPlus, 1);
     const minus = e.target.closest('[data-cart-minus]');
@@ -3082,7 +3223,8 @@ function wire() {
         return;
       }
       if (!$('composer').hidden) {
-        closeComposer();
+        if (state.composer.review) closeComposerReview();
+        else closeComposer();
         return;
       }
       if (!$('profileSheet').hidden) closeProfile();

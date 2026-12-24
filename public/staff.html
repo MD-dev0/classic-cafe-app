@@ -401,49 +401,69 @@
       <h2 class="composer__title" id="composerTitle"></h2>
       <button class="composer__close" type="button" id="composerClose"></button>
     </header>
-    <div class="composer__body">
-      <div class="composer__types" role="group" aria-labelledby="composerTypeLabel">
-        <span class="visually-hidden" id="composerTypeLabel"></span>
-        <button class="composer__type" type="button" id="composerTypeTable" data-order-type="table" aria-pressed="true"></button>
-        <button class="composer__type" type="button" id="composerTypeTakeaway" data-order-type="takeaway" aria-pressed="false"></button>
-      </div>
 
-      <div class="composer__field" id="composerTableField">
-        <label class="composer__label" for="composerTablePick" id="composerTableLabel"></label>
-        <select id="composerTablePick"></select>
-      </div>
+    <div class="composer__main" id="composerMain">
+      <section class="composer__where" aria-labelledby="composerWhereTitle">
+        <h3 class="composer__sectiontitle" id="composerWhereTitle"></h3>
+        <div class="composer__types" role="group" aria-labelledby="composerTypeLabel">
+          <span class="visually-hidden" id="composerTypeLabel"></span>
+          <button class="composer__type" type="button" id="composerTypeTable" data-order-type="table" aria-pressed="true"></button>
+          <button class="composer__type" type="button" id="composerTypeTakeaway" data-order-type="takeaway" aria-pressed="false"></button>
+        </div>
+        <div class="composer__field composer__tablefield" id="composerTableField">
+          <span class="composer__label" id="composerTableLabel"></span>
+          <div class="composer__tablegrid" id="composerTablePick" role="group" aria-labelledby="composerTableLabel"></div>
+        </div>
+      </section>
 
-      <div class="composer__field">
-        <label class="composer__label" for="composerSearch" id="composerSearchLabel"></label>
-        <input type="search" id="composerSearch" autocomplete="off" autocapitalize="none"
-               spellcheck="false" enterkeyhint="search">
-      </div>
-
-      <section class="composer__section" aria-labelledby="composerMenuTitle">
-        <h3 class="composer__heading" id="composerMenuTitle"></h3>
+      <section class="composer__browse" aria-labelledby="composerMenuTitle">
+        <h3 class="composer__heading composer__sectiontitle" id="composerMenuTitle"></h3>
+        <div class="composer__field composer__searchfield">
+          <label class="composer__label" for="composerSearch" id="composerSearchLabel"></label>
+          <input type="search" id="composerSearch" autocomplete="off" autocapitalize="none"
+                 spellcheck="false" enterkeyhint="search">
+        </div>
+        <div class="composer__cats" id="composerCategories" role="group"></div>
         <div class="composer__menu" id="composerMenu"></div>
       </section>
+    </div>
 
-      <section class="composer__section" aria-labelledby="composerCartTitle">
-        <h3 class="composer__heading" id="composerCartTitle"></h3>
+    <div class="composer__scrim" id="composerReviewScrim" hidden></div>
+
+    <aside class="composer__summary" id="composerSummary" aria-labelledby="composerCartTitle">
+      <header class="composer__summaryhead">
+        <h3 class="composer__reviewtitle" id="composerReviewTitle"></h3>
+        <button class="composer__reviewclose" type="button" id="composerReviewClose"></button>
+      </header>
+      <div class="composer__summarybody" id="composerSummaryBody">
+        <div class="composer__summarytop">
+          <h3 class="composer__heading" id="composerCartTitle"></h3>
+          <p class="composer__summaryplace" id="composerSummaryPlace"></p>
+        </div>
         <ul class="composer__cart" id="composerCart"></ul>
         <p class="composer__cartempty" id="composerCartEmpty" hidden></p>
-      </section>
-
-      <div class="composer__field">
-        <label class="composer__label" for="composerNote" id="composerNoteLabel"></label>
-        <textarea id="composerNote" rows="2"></textarea>
-        <p class="composer__count" id="composerNoteCount"></p>
+        <div class="composer__field composer__notefield">
+          <label class="composer__label" for="composerNote" id="composerNoteLabel"></label>
+          <textarea id="composerNote" rows="3"></textarea>
+          <p class="composer__count" id="composerNoteCount"></p>
+        </div>
       </div>
-
       <p class="composer__error" id="composerError" role="alert" hidden></p>
-    </div>
-    <footer class="composer__foot">
-      <p class="composer__total">
-        <span id="composerTotalLabel"></span>
-        <strong id="composerTotal"></strong>
-      </p>
-      <button class="plate plate--brass composer__send" type="button" id="composerSend"></button>
+      <footer class="composer__foot">
+        <p class="composer__total">
+          <span id="composerTotalLabel"></span>
+          <strong id="composerTotal"></strong>
+        </p>
+        <button class="plate plate--brass composer__send" type="button" id="composerSend"></button>
+      </footer>
+    </aside>
+
+    <footer class="composer__bar" id="composerBar">
+      <div class="composer__barinfo">
+        <p class="composer__barcount" id="composerBarCount"></p>
+        <p class="composer__barmeta" id="composerBarMeta"></p>
+      </div>
+      <button class="composer__reviewbtn" type="button" id="composerReviewBtn"></button>
     </footer>
   </div>
 </div>
