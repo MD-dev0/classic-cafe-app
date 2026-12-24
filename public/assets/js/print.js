@@ -88,6 +88,9 @@ async function boot() {
   state.i18n = makeI18n(config, { storageKey: 'gara.stafflang', detect: false });
 
   $('mark').innerHTML = renderLogo(config, { size: 24, tone: 'brassLight' });
+  $('signinMark').innerHTML = renderLogo(config, { size: 38, tone: 'brassLight' });
+  $('signinTitle').textContent = config.brand.name.en;
+  $('signinSub').textContent = state.i18n.t('staff.loginTitle');
   $('venue').textContent = config.brand.name.en;
   $('sub').textContent = config.brand.address?.en ?? '';
   $('printBtn').textContent = state.i18n.t('staff.printButton');

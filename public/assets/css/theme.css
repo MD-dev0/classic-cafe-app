@@ -31,33 +31,49 @@
    --------------------------------------------------------------------------- */
 
 :root {
-  /* Brand ramp (brand #B00000, sampled from the café logo) */
-  --b50: #F9EBEB;
-  --b100: #F1D1D1;
-  --b500: #B91F1F;
-  --b600: #B00000;
-  --b700: #8C0000;
-  --b800: #6E0000;
+  /*
+   * Component tokens. The brand ramp, neutrals and status pairs resolve from
+   * the runtime venue palette that theme.js writes from data/config.json:
+   * --petrol / --petrol-deep / --petrol-tint, --jade / --jade-tint,
+   * --oxblood / --oxblood-tint, --chalk / --chalk-deep, --paper and --line.
+   * The static values below are only the first-paint fallbacks.
+   */
+  --b50: var(--petrol-tint);
+  --b100: color-mix(in srgb, var(--petrol) 18%, var(--paper));
+  --b500: var(--petrol);
+  --b600: var(--petrol);
+  --b700: var(--petrol-deep);
+  --b800: color-mix(in srgb, var(--petrol-deep) 82%, var(--ink));
 
   /* Neutrals */
-  --bg: #FBF8F4;
-  --sf: #fff;
-  --ln: #E7DED5;
+  --bg: var(--chalk);
+  --sf: var(--paper);
+  --ln: var(--line);
   --ink: #2A211C;
-  --ink2: #5C4E45;
-  --mut: #6F6259;
-  --edge: #8F8176;
+  --ink2: var(--ink-soft);
+  --mut: var(--ink-faint);
+  --edge: var(--line-strong);
 
-  /* Status */
-  --nbg: #F9EBEB;
-  --nfg: #8C0000;
-  --pbg: #FFF3D6;
-  --pfg: #7A4F00;
-  --rbg: #E3F3E8;
-  --rfg: #1F6B3A;
-  --dbg: #EFE9E2;
-  --dfg: #5C4E45;
-  --err: #A3261D;
+  /*
+   * Semantic status pairs. Success and danger follow the venue's own jade and
+   * oxblood; warning is a fixed amber pair so it stays distinct from a venue
+   * whose primary and accent are both red (Classic Café).
+   */
+  --ok: var(--jade);
+  --okb: var(--jade-tint);
+  --wn: #7F5200;
+  --wnb: #FFF0C7;
+  --bad: var(--oxblood);
+  --badb: var(--oxblood-tint);
+  --nbg: var(--oxblood-tint);
+  --nfg: var(--oxblood);
+  --pbg: var(--wnb);
+  --pfg: var(--wn);
+  --rbg: var(--jade-tint);
+  --rfg: var(--jade);
+  --dbg: var(--chalk-deep);
+  --dfg: var(--ink-soft);
+  --err: var(--oxblood);
 
   /* Spacing scale */
   --s1: 4px;
@@ -79,6 +95,8 @@
   --t-lg: 20px;
   --t-xl: 28px;
   --t-2xl: 44px;
+  --t-page: 26px;
+  --t-card: 17px;
   --f: -apple-system, "Segoe UI", Roboto, "Nirmala UI", "Noto Sans Ethiopic", sans-serif;
 }
 
@@ -96,9 +114,39 @@
    * for free, and this file needs no edit and no rebuild.
    */
   --primary: var(--petrol);
+  --primary-strong: var(--petrol-deep);
+  --primary-soft: var(--petrol-tint);
+  --on-primary: var(--on-petrol);
   --accent: var(--brass);
+  --accent-strong: var(--brass-light);
+  --on-accent: var(--on-brass);
   --bg: var(--chalk);
   --text: var(--ink);
+
+  /* Semantic surfaces, ink and feedback, all resolved from the venue palette. */
+  --page-bg: var(--chalk-deep);
+  --surface: var(--paper);
+  --surface-alt: var(--chalk);
+  --text-soft: var(--ink-soft);
+  --text-muted: var(--ink-mute);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --focus-ring: var(--petrol);
+  --scrim: color-mix(in srgb, var(--ink) 50%, transparent);
+  --shadow-overlay: 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent);
+  --status-ok: var(--jade);
+  --status-ok-bg: var(--jade-tint);
+  --status-ok-on: var(--on-jade);
+  --status-warn: var(--wn);
+  --status-warn-bg: var(--wnb);
+  --status-danger: var(--oxblood);
+  --status-danger-bg: var(--oxblood-tint);
+  --status-danger-on: var(--on-oxblood);
+  --status-neutral: var(--chalk-deep);
+  --status-neutral-ink: var(--ink-soft);
+  --tap: 44px;
+  --control-h: 48px;
+  --radius-pill: 999px;
 
   /* --------------------------------------------------------------- radii */
 

@@ -445,6 +445,7 @@ function enterApp(staff, allowedMoves = []) {
   $('login').hidden = true;
   $('app').hidden = false;
   $('sheadVenue').textContent = state.config.brand.name.en;
+  $('sheadWho').textContent = `${staff.name} | ${staff.role ?? 'no access'}`;
   $('sheadMark').innerHTML = renderLogo(state.config, { size: 24, tone: 'brassLight' });
   $('profileName').textContent = staff.name;
   $('profileRole').textContent = staff.role ?? 'no access';
@@ -563,6 +564,7 @@ function paintTabs() {
   $('sheadTitle').textContent = state.tab === 'summary'
     ? i18n.t('staff.title')
     : i18n.t(TAB_TITLES[state.tab]);
+  $('printLink').textContent = i18n.t('staff.qrCodes');
   /* A role with no tabs gets no empty bar above the placeholder. */
   $('apptabs').style.display = state.tabs.length ? '' : 'none';
 }
@@ -593,21 +595,25 @@ function paintSummary() {
 }
 
 function renderLangbar() {
-  const bar = $('profileLangbar');
-  if (!bar) return;
-  bar.innerHTML = '';
-  for (const lang of state.i18n.languages) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.lang = lang.code;
-    b.textContent = lang.label;
-    b.title = lang.name;
-    b.setAttribute('aria-pressed', String(lang.code === state.i18n.current));
-    b.addEventListener('click', () => state.i18n.set(lang.code));
-    bar.append(b);
+  const bars = [$('profileLangbar'), $('langbar')].filter(Boolean);
+  if (!bars.length) return;
+  for (const bar of bars) {
+    bar.innerHTML = '';
+    for (const lang of state.i18n.languages) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.lang = lang.code;
+      b.textContent = lang.label;
+      b.title = lang.name;
+      b.setAttribute('aria-pressed', String(lang.code === state.i18n.current));
+      b.addEventListener('click', () => state.i18n.set(lang.code));
+      bar.append(b);
+    }
   }
   state.i18n.onChange(() => {
-    for (const b of bar.children) b.setAttribute('aria-pressed', String(b.lang === state.i18n.current));
+    for (const bar of bars) {
+      for (const b of bar.children) b.setAttribute('aria-pressed', String(b.lang === state.i18n.current));
+    }
     if (!$('app').hidden) {
       paintTabs();
       render();

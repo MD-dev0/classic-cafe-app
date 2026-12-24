@@ -1135,7 +1135,7 @@
  * of everything - is what the complaint was. Every control is still a `.navlink`,
  * still 44px on a coarse pointer, still carrying its own `aria-current`.
  */
-@media (max-width: 719px) {
+@media (max-width: 699px) {
 
   /* ------------------------------ header ------------------------------ */
 
@@ -1326,7 +1326,7 @@
  * On a phone the bar lives at the bottom, within thumb reach, and the panels
  * pad their bottom edge so nothing sits underneath it.
  */
-@media (max-width: 899px) {
+@media (max-width: 699px) {
   .apptabs {
     position: fixed;
     top: auto;

@@ -152,6 +152,7 @@ function paintChrome() {
   $('printLink').textContent = i18n.t('staff.qrCodes');
   $('historyLink').textContent = i18n.t('staff.history');
   $('boardLink').textContent = i18n.t('staff.title');
+  $('logoutBtn').textContent = i18n.t('staff.signOut');
 
   $('pageTitle').textContent = i18n.t('staff.historyTitle');
   $('pageIntro').textContent = i18n.t('staff.historyIntro');
