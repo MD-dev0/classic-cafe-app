@@ -143,20 +143,42 @@
 
   <!-- ============================== orders ============================== -->
   <section class="panel" id="panel-orders">
-    <!--
-      Waiter and manager only. The button opens the composer sheet below; the
-      server still refuses an order from any other role, so hiding it here is
-      convenience rather than access control.
-    -->
-    <div class="ordersbar" id="ordersbar" hidden>
-      <button class="plate plate--brass ordersbar__new" type="button" id="newOrderBtn"></button>
+    <header class="boardhead">
+      <div class="boardhead__id">
+        <h1 class="boardhead__title" id="boardTitle"></h1>
+        <p class="boardhead__meta">
+          <span class="boardhead__view" id="boardView"></span>
+          <span class="boardhead__updated" id="boardUpdated"></span>
+        </p>
+      </div>
+      <!--
+        Waiter and manager only. The button opens the composer sheet below; the
+        server still refuses an order from any other role, so hiding it here is
+        convenience rather than access control.
+      -->
+      <div class="ordersbar" id="ordersbar" hidden>
+        <button class="plate plate--brass ordersbar__new" type="button" id="newOrderBtn"></button>
+      </div>
+    </header>
+    <div class="boardbar">
+      <div class="boardtiles" id="boardTiles" role="group"></div>
+      <nav class="placebar" id="placebar" hidden></nav>
     </div>
     <nav class="tabs" id="tabs" aria-label="Order status"></nav>
-    <nav class="placebar" id="placebar" hidden></nav>
     <main class="lanes" id="lanes"></main>
     <section class="served" id="served" hidden>
-      <h2 class="served__title" id="servedTitle"></h2>
-      <ul class="served__list" id="servedList"></ul>
+      <details class="recent" id="recentDetails">
+        <summary class="recent__summary">
+          <span class="recent__title" id="servedTitle"></span>
+          <span class="recent__count" id="servedCount"></span>
+        </summary>
+        <div class="recent__body">
+          <ul class="served__list" id="servedList"></ul>
+          <p class="recent__linkrow">
+            <a class="recent__history" href="/staff/history" id="servedHistory"></a>
+          </p>
+        </div>
+      </details>
     </section>
   </section>
 

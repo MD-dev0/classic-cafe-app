@@ -161,6 +161,35 @@ const HISTORY_TEXT = Object.freeze({
   receiptFor: 'Receipt for {id}'
 });
 
+/*
+ * Phase 2 board presentation labels. English only for the same recorded V1
+ * exception, kept in one block so translating the board later is one edit.
+ * Status names, action labels and notes still come from the venue copy tree;
+ * these strings are only the new visual helpers around them.
+ */
+const BOARD_TEXT = Object.freeze({
+  recentlyCompleted: 'Recently completed',
+  emptyCompleted: 'No completed orders yet.',
+  allCaughtUp: 'All caught up',
+  allCaughtUpNote: 'No open orders. New orders appear here as soon as they are sent.',
+  emptyNewTitle: 'No new orders',
+  emptyNewNote: 'New orders appear here as soon as they are sent.',
+  emptyPreparingTitle: 'Nothing preparing',
+  emptyPreparingNote: 'Orders the kitchen is working on appear here.',
+  emptyReadyTitle: 'Nothing ready to serve',
+  emptyReadyNote: 'Ready orders appear here for the waiter.',
+  onTime: 'On time',
+  late: 'Late',
+  sentToKitchen: 'Sent to kitchen',
+  beingCooked: 'Being cooked',
+  waitingForWaiter: 'Waiting for the waiter',
+  waiterView: 'Waiter view',
+  kitchenView: 'Kitchen view',
+  managerView: 'Manager view',
+  updated: 'Updated {time}',
+  countsLabel: 'Order counts'
+});
+
 const POLL_MS = 4000;
 const POLL_TIMEOUT_MS = 8000;
 /* Back off 4 -> 8 -> 16 -> 30 s after consecutive poll failures, reset on success. */
@@ -442,6 +471,8 @@ function enterApp(staff, allowedMoves = []) {
   state.forcedPassword = !!staff.mustChangePassword;
   state.tabs = state.forcedPassword ? [] : (ROLE_TABS[staff.role] ?? []);
   state.tab = state.tabs[0] ?? 'summary';
+  const startLane = preferredLane(staff.role);
+  if (startLane) state.lane = startLane;
   $('login').hidden = true;
   $('app').hidden = false;
   $('sheadVenue').textContent = state.config.brand.name.en;
@@ -765,14 +796,19 @@ async function refresh() {
 
   state.orders = orders;
   /*
-   * Open on the first lane that has orders, so a phone does not land on an empty
-   * "To confirm" lane while Preparing / Ready have work. Only on the very first
-   * poll - a waiter's own lane choice is respected after that.
+   * Open on a role-appropriate lane the first time. Waiter starts on Ready to
+   * serve, kitchen on New; a manager opens on the first active lane that has
+   * orders. Only on the very first poll - a later lane choice is respected.
    */
   if (state.initialLane) {
     state.initialLane = false;
-    const picked = LANES.find((lane) => orders.some((o) => o.status === lane));
-    if (picked) state.lane = picked;
+    const preferred = preferredLane(state.staff?.role);
+    if (preferred) {
+      state.lane = preferred;
+    } else {
+      const picked = LANES.find((lane) => orders.some((o) => o.status === lane));
+      if (picked) state.lane = picked;
+    }
   }
   paintOffline();
   render();
@@ -799,11 +835,123 @@ function startPolling() {
   setInterval(loadSettings, POLL_MS);
 }
 
+/*
+ * Board layout helpers. The lane order and starting tab are role-specific
+ * presentation choices; they never decide which action a card may show. That
+ * stays entirely with the server's allowedMoves in state.moves.
+ */
+function boardLaneOrder() {
+  return state.staff?.role === 'waiter'
+    ? ['ready', 'new', 'preparing']
+    : [...LANES];
+}
+
+function preferredLane(role) {
+  if (role === 'waiter') return 'ready';
+  if (role === 'kitchen') return 'new';
+  return null;
+}
+
+function boardViewText() {
+  const role = state.staff?.role;
+  if (role === 'waiter') return BOARD_TEXT.waiterView;
+  if (role === 'kitchen') return BOARD_TEXT.kitchenView;
+  if (role === 'manager') return BOARD_TEXT.managerView;
+  return '';
+}
+
+function cardStageHint(lane) {
+  if (lane === 'new') return BOARD_TEXT.sentToKitchen;
+  if (lane === 'preparing') return BOARD_TEXT.beingCooked;
+  if (lane === 'ready') return BOARD_TEXT.waitingForWaiter;
+  return '';
+}
+
+function emptyLaneHtml(lane) {
+  const titles = {
+    new: BOARD_TEXT.emptyNewTitle,
+    preparing: BOARD_TEXT.emptyPreparingTitle,
+    ready: BOARD_TEXT.emptyReadyTitle
+  };
+  const notes = {
+    new: BOARD_TEXT.emptyNewNote,
+    preparing: BOARD_TEXT.emptyPreparingNote,
+    ready: BOARD_TEXT.emptyReadyNote
+  };
+  return `<div class="lane__empty">
+    <p class="lane__empty-title">${escapeHtml(titles[lane] ?? '')}</p>
+    <p class="lane__empty-note">${escapeHtml(notes[lane] ?? '')}</p>
+  </div>`;
+}
+
+function boardEmptyHtml(canCreate) {
+  return `<div class="boardempty">
+    <div class="boardempty__ring" aria-hidden="true">✓</div>
+    <h2 class="boardempty__title">${escapeHtml(BOARD_TEXT.allCaughtUp)}</h2>
+    <p class="boardempty__note">${escapeHtml(BOARD_TEXT.allCaughtUpNote)}</p>
+    ${canCreate ? `<button class="plate plate--brass boardempty__new" type="button" data-new-order>${escapeHtml(COMPOSER_TEXT.newOrder)}</button>` : ''}
+  </div>`;
+}
+
+function tilesHtml(orders) {
+  const { i18n } = state;
+  return [...boardLaneOrder(), 'delivered']
+    .map((lane) => {
+      const count = orders.filter((o) => o.status === lane).length;
+      return `<div class="boardtile" data-lane="${lane}">
+        <span class="boardtile__sym" aria-hidden="true"></span>
+        <span class="boardtile__count">${count}</span>
+        <span class="boardtile__label">${escapeHtml(i18n.t(`staff.${lane}`))}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+function renderBoardHead() {
+  const { i18n } = state;
+  $('boardTitle').textContent = i18n.t('staff.title');
+  const view = $('boardView');
+  view.textContent = boardViewText();
+  view.hidden = !view.textContent;
+  const updated = $('boardUpdated');
+  if (state.lastUpdated) {
+    const time = new Date(state.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    updated.textContent = BOARD_TEXT.updated.replace('{time}', time);
+  } else {
+    updated.textContent = '';
+  }
+}
+
+function renderTiles(orders) {
+  const tiles = $('boardTiles');
+  tiles.setAttribute('aria-label', BOARD_TEXT.countsLabel);
+  tiles.innerHTML = tilesHtml(orders);
+}
+
+function servedListHtml(served) {
+  const { i18n } = state;
+  const noun = (n) => i18n.t(n === 1 ? 'guest.item' : 'guest.items');
+  return served
+    .slice(0, 12)
+    .map((o) => {
+      const took = fulfilment(o, i18n);
+      return `<li>
+        <span class="served__id"><span class="ref">${escapeHtml(o.id)}</span><span class="served__place">${escapeHtml(placeLabel(o))}</span></span>
+        <span class="served__meta">${o.item_count} ${escapeHtml(noun(o.item_count))} ${
+          took === null
+            ? `<span class="served__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`
+            : `<span class="served__took">${escapeHtml(i18n.t('staff.fulfilment'))} ${escapeHtml(took)}</span>`
+        }</span>
+      </li>`;
+    })
+    .join('');
+}
+
 function renderTabs(orders) {
   const { i18n } = state;
   const tabs = $('tabs');
   tabs.innerHTML = '';
-  for (const lane of [...LANES, 'delivered']) {
+  for (const lane of [...boardLaneOrder(), 'delivered']) {
     const count = orders.filter((o) => o.status === lane).length;
     const b = document.createElement('button');
     b.type = 'button';
@@ -887,6 +1035,8 @@ function render() {
   }
 
   if (state.tab === 'orders') {
+    renderBoardHead();
+    renderTiles(orders);
     renderTabs(orders);
     renderPlaces(state.orders);
   }
@@ -903,36 +1053,40 @@ function render() {
   }
 
   const showServedOnly = state.lane === 'delivered';
-  const showAll = window.matchMedia('(min-width: 900px)').matches;
+  const showAll = window.matchMedia('(min-width: 700px)').matches;
+  const openOrders = state.orders.filter((o) => LANES.includes(o.status));
+  const laneOrder = boardLaneOrder();
+  const canCreate = !state.forcedPassword && RECEIPT_ROLES.includes(state.staff?.role);
 
-  $('lanes').innerHTML = showServedOnly
-    ? ''
-    : LANES.filter((lane) => showAll || lane === state.lane)
-        .map((lane) => laneHtml(lane, orders.filter((o) => o.status === lane)))
-        .join('');
+  if (showServedOnly) {
+    $('lanes').innerHTML = '';
+  } else if (openOrders.length === 0) {
+    $('lanes').innerHTML = boardEmptyHtml(canCreate);
+  } else {
+    $('lanes').innerHTML = (showAll ? laneOrder : [state.lane])
+      .map((lane) => laneHtml(lane, orders.filter((o) => o.status === lane)))
+      .join('');
+  }
 
   const served = orders.filter((o) => o.status === 'delivered');
   const servedBox = $('served');
   const showServedBox = served.length > 0 || showServedOnly;
   servedBox.hidden = !showServedBox;
   if (showServedBox) {
-    const noun = (n) => i18n.t(n === 1 ? 'guest.item' : 'guest.items');
+    $('servedTitle').textContent = BOARD_TEXT.recentlyCompleted;
+    $('servedCount').textContent = String(served.length);
+    $('servedHistory').textContent = `${i18n.t('staff.history')} →`;
+    const recent = $('recentDetails');
+    if (showServedOnly) {
+      recent.open = true;
+      recent.dataset.auto = '1';
+    } else if (recent.dataset.auto === '1') {
+      recent.open = false;
+      delete recent.dataset.auto;
+    }
     $('servedList').innerHTML = served.length
-      ? served
-          .slice(0, 12)
-          .map((o) => {
-            const took = fulfilment(o, i18n);
-            return `<li>
-              <span><span class="ref">${escapeHtml(o.id)}</span> ${escapeHtml(placeLabel(o))}</span>
-              <span>${o.item_count} ${escapeHtml(noun(o.item_count))} ${
-                took === null
-                  ? `<span class="served__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`
-                  : `<span class="served__took">${escapeHtml(i18n.t('staff.fulfilment'))} ${escapeHtml(took)}</span>`
-              }</span>
-            </li>`;
-          })
-          .join('')
-      : `<li class="lane__empty">${escapeHtml(i18n.t('staff.empty'))}</li>`;
+      ? servedListHtml(served)
+      : `<li class="lane__empty">${escapeHtml(BOARD_TEXT.emptyCompleted)}</li>`;
   }
 }
 
@@ -947,7 +1101,7 @@ function laneHtml(lane, orders) {
       <span class="lane__tally">${sorted.length}</span>
     </div>
     ${sorted.length === 0
-      ? `<p class="lane__empty">${escapeHtml(i18n.t('staff.empty'))}</p>`
+      ? emptyLaneHtml(lane)
       : `<ul class="lane__list">${sorted.map((o) => cardHtml(o, lane)).join('')}</ul>`}
   </section>`;
 }
@@ -990,7 +1144,7 @@ function cardHtml(order, lane) {
   const canBack = !!back && state.moves.has(`${lane}>${back}`);
 
   const items = order.items
-    .map((l) => `<li><span class="q">${l.quantity}</span><span>${escapeHtml(i18n.pick(l.name))}</span></li>`)
+    .map((l) => `<li><span class="q"><span class="q__num">${l.quantity}</span><span class="q__x" aria-hidden="true">×</span></span><span class="card__itemname">${escapeHtml(i18n.pick(l.name))}</span></li>`)
     .join('');
 
   const note = order.note
@@ -999,10 +1153,18 @@ function cardHtml(order, lane) {
 
   const isOpen = !order.delivered_at;
   const took = fulfilment(order, i18n);
+  const ageState = late
+    ? `<span class="card__elapsed-state"><span class="card__elapsed-symbol" aria-hidden="true">▲</span>${escapeHtml(BOARD_TEXT.late)}</span>`
+    : `<span class="card__elapsed-state"><span class="card__elapsed-symbol" aria-hidden="true">✓</span>${escapeHtml(BOARD_TEXT.onTime)}</span>`;
   const timing = isOpen
-    ? `<span class="card__age">${escapeHtml(sinceSent(order.created_at, i18n))}</span>
+    ? `<span class="card__elapsed" data-age="${late ? 'late' : 'ok'}">
+         <span class="card__age">${escapeHtml(sinceSent(order.created_at, i18n))}</span>
+         ${ageState}
+       </span>
        <span class="card__since">${escapeHtml(i18n.t('staff.sinceSent'))}</span>`
-    : `<span class="card__age card__age--done">${escapeHtml(deliveredClock(order, i18n))}</span>
+    : `<span class="card__elapsed card__elapsed--done">
+         <span class="card__age card__age--done">${escapeHtml(deliveredClock(order, i18n))}</span>
+       </span>
        <span class="card__since">${
          took === null
            ? escapeHtml(i18n.t('staff.notRecorded'))
@@ -1022,32 +1184,36 @@ function cardHtml(order, lane) {
     ? `<a class="card__receipt" href="/staff/receipt?id=${encodeURIComponent(order.id)}"
          aria-label="${escapeHtml(COMPOSER_TEXT.receiptFor.replace('{id}', order.id))}">${escapeHtml(COMPOSER_TEXT.receipt)}</a>`
     : '';
+  const stageHint = !canAdvance && !canBack ? cardStageHint(lane) : '';
 
-  return `<li class="card card--${lane} ${late ? 'card--late' : ''}" data-order="${escapeHtml(order.id)}" data-open="${isOpen ? '1' : '0'}" ${state.fresh?.has(order.id) ? 'data-fresh' : ''}>
+  return `<li class="card card--${lane} ${late ? 'card--late' : ''}" data-order="${escapeHtml(order.id)}" data-open="${isOpen ? '1' : '0'}" data-age="${late ? 'late' : 'ok'}" ${state.fresh?.has(order.id) ? 'data-fresh' : ''}>
     <div class="card__top">
       <span class="card__ref">${escapeHtml(order.id)}</span>
-      <span class="card__where">
-        <span class="card__place">${escapeHtml(placeLabel(order))}</span><br>
-        ${timing}
-      </span>
+      <span class="card__where">${timing}</span>
     </div>
-    ${by}
+    <div class="card__hero">
+      <span class="card__place">${escapeHtml(placeLabel(order))}</span>
+      ${by}
+    </div>
     <ul class="card__items">${items}</ul>
     ${note}
     <div class="card__foot">
       ${canAdvance ? `<button class="card__advance" type="button" data-next="${escapeHtml(next)}" data-id="${order.id}">
         ${escapeHtml(i18n.t(BUTTON_LABEL[lane]))}
       </button>` : ''}
-      ${receipt}
-      ${canBack ? `<button class="card__back" type="button" data-back="${escapeHtml(back)}" data-id="${order.id}"
-        aria-label="${escapeHtml(i18n.t('staff.back'))}">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false">
-          <path d="M4 9h10.5a5 5 0 0 1 0 10H9"></path>
-          <path d="M8 4.5 3.5 9 8 13.5"></path>
-        </svg>
-      </button>` : ''}
+      ${stageHint ? `<p class="card__stage"><span class="card__stage-mark" aria-hidden="true"></span>${escapeHtml(stageHint)}</p>` : ''}
+      ${(receipt || canBack) ? `<div class="card__tools">
+        ${receipt}
+        ${canBack ? `<button class="card__back" type="button" data-back="${escapeHtml(back)}" data-id="${order.id}"
+          aria-label="${escapeHtml(i18n.t('staff.back'))}">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+               stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <path d="M4 9h10.5a5 5 0 0 1 0 10H9"></path>
+            <path d="M8 4.5 3.5 9 8 13.5"></path>
+          </svg>
+        </button>` : ''}
+      </div>` : ''}
     </div>
   </li>`;
 }
@@ -2719,6 +2885,8 @@ function wire() {
   });
 
   document.addEventListener('click', (e) => {
+    const blankNew = e.target.closest('[data-new-order]');
+    if (blankNew) return openComposer();
     const photo = e.target.closest('[data-photo]');
     if (photo) return openPhotoEditor(photo.dataset.photo);
     const price = e.target.closest('[data-price]');
