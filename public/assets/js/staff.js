@@ -231,6 +231,45 @@ const BOARD_TEXT = Object.freeze({
   countsLabel: 'Order counts'
 });
 
+/*
+ * Phase 5B table QR workspace labels. English only for the same recorded V1
+ * exception as the board/composer/history blocks; existing localized strings
+ * still come from the venue copy tree. One frozen block keeps translation a
+ * single edit later.
+ */
+const QR_TEXT = Object.freeze({
+  tableList: 'Tables',
+  selectionSummary: '{selected} of {total} selected',
+  selectAll: 'Select all',
+  deselectAll: 'Deselect all',
+  printSelected: 'Print selected',
+  printAll: 'Print all tables',
+  clearPreview: 'Clear preview',
+  previewTitle: 'Print preview',
+  previewMeta: '{count} QR codes on {pages} A4 pages (6 per page)',
+  previewMetaOne: '{count} QR codes on 1 A4 page (6 per page)',
+  previewEmpty: 'Select one or more tables to preview and print their QR codes.',
+  pageOf: 'Page {page} of {pages}',
+  pagePrev: 'Previous',
+  pageNext: 'Next',
+  pageLabel: 'Print preview page {page} of {pages}',
+  tableCount: '{count} tables configured',
+  tableCountOne: '1 table configured',
+  seats: '{count} seats',
+  selectTable: 'Select {name} ({id})',
+  missingId: 'Table without an identifier',
+  qrError: 'QR code could not be loaded',
+  scanHint: 'Scan for the menu',
+  printSheetTitle: 'Table QR codes',
+  loading: 'Loading table QR codes...',
+  emptyTitle: 'No tables are configured',
+  emptyHint: 'Add tables to locations.tables in the venue config, then reload this page.',
+  loadError: 'Could not draw the QR codes. Reload the page and try again.',
+  missingBase: 'No public base URL is configured, so no QR codes were drawn. Set qr.baseUrl in the venue config or QR_BASE_URL to the public menu address, then reload.',
+  invalidBase: 'The configured QR base URL is not a valid web address, so no QR codes were drawn. Set qr.baseUrl in the venue config or QR_BASE_URL to the public menu address, then reload.',
+  privateBase: 'The configured QR base URL is a local or private address, so printed codes would only open on this machine. Set qr.baseUrl in the venue config or QR_BASE_URL to the public menu address, then reload.'
+});
+
 const POLL_MS = 4000;
 const POLL_TIMEOUT_MS = 8000;
 /* Back off 4 -> 8 -> 16 -> 30 s after consecutive poll failures, reset on success. */
@@ -357,6 +396,13 @@ const state = {
   historyOrders: [],
   historySelected: null,
   codesRendered: false,
+  codes: {
+    status: 'idle',
+    base: '',
+    tables: [],
+    selected: new Set(),
+    page: 0
+  },
   /*
    * Sound.
    *
@@ -2452,58 +2498,412 @@ function syncHistorySelection() {
 
 /* ------------------------------------------------------------------ codes panel */
 
-/* The public address codes carry, the same validation the print sheet uses. */
-function codesBaseUrl(config) {
+/*
+ * The QR destination and validation rules, kept from the original sheet.
+ * cardTarget() is still the one builder for the public BASE/?t=TABLE_ID URL.
+ * The returned reason is only used to choose a clear warning message; every
+ * unusable address still produces no codes at all.
+ */
+function codesBaseInfo(config) {
   const raw = String(config?.qr?.baseUrl ?? '').trim();
-  if (!raw) return '';
+  if (!raw) return { base: '', reason: 'missing' };
   let url;
-  try { url = new URL(raw); } catch { return ''; }
-  if (!/^https?:$/.test(url.protocol)) return '';
+  try { url = new URL(raw); } catch { return { base: '', reason: 'invalid' }; }
+  if (!/^https?:$/.test(url.protocol)) return { base: '', reason: 'invalid' };
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const unusable = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
     host === '::1' || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host);
-  return unusable ? '' : url.origin;
+  if (unusable) return { base: '', reason: 'private' };
+  return { base: url.origin, reason: '' };
+}
+
+/* Kept for callers/tests that only need the usable origin or an empty string. */
+function codesBaseUrl(config) {
+  return codesBaseInfo(config).base;
+}
+
+function codesTableKey(table) {
+  return String(table?.id ?? '').trim();
+}
+
+function codesTables(config) {
+  const list = config?.locations?.tables;
+  if (!Array.isArray(list)) return [];
+  return list.map((table) => ({
+    id: codesTableKey(table),
+    label: String(table?.label ?? table?.id ?? '').trim(),
+    number: table?.number,
+    seats: table?.seats,
+    zone: table?.zone
+  }));
+}
+
+function codesTableLabel(table) {
+  const label = String(table?.label ?? '').trim();
+  return label || codesTableKey(table);
+}
+
+function codesTableMeta(table) {
+  const parts = [];
+  const seats = Number(table?.seats);
+  if (Number.isFinite(seats) && seats > 0) {
+    parts.push(QR_TEXT.seats.replace('{count}', String(seats)));
+  }
+  const zone = String(table?.zone ?? '').trim();
+  if (zone) parts.push(zone);
+  return parts.join(' / ');
+}
+
+function codesTableTarget(base, table) {
+  const id = codesTableKey(table);
+  if (!id) return '';
+  return cardTarget(base, { id, kind: 'table' });
+}
+
+function codesQrSrc(target, label) {
+  return `/qr.svg?target=${encodeURIComponent(target)}&label=${encodeURIComponent(label)}`;
+}
+
+function codesDestText(target) {
+  return String(target ?? '').replace(/^https?:\/\//, '');
+}
+
+/* A4 sheet packing: always six cards in reading order, last sheet may be short. */
+function codesPaginate(tables, perPage = 6) {
+  const size = Math.max(1, Math.floor(Number(perPage) || 6));
+  const pages = [];
+  for (let i = 0; i < tables.length; i += size) pages.push(tables.slice(i, i + size));
+  return pages;
+}
+
+function codesSelectedTables(codes) {
+  return (codes?.tables ?? []).filter((table) => {
+    const id = codesTableKey(table);
+    return id && codes.selected?.has(id);
+  });
+}
+
+function codesSelectAll(codes) {
+  codes.selected = new Set((codes.tables ?? []).map(codesTableKey).filter(Boolean));
+  codes.page = 0;
+}
+
+function codesClearSelection(codes) {
+  codes.selected = new Set();
+  codes.page = 0;
+}
+
+function codesSetTableSelected(codes, id, selected) {
+  const key = String(id ?? '').trim();
+  if (!key) return;
+  if (selected) codes.selected.add(key);
+  else codes.selected.delete(key);
+}
+
+function codesPrintTables(codes, mode) {
+  if (mode === 'all') {
+    return (codes?.tables ?? []).filter((table) => codesTableKey(table));
+  }
+  return codesSelectedTables(codes);
+}
+
+function codesPageCount(codes) {
+  return codesPaginate(codesSelectedTables(codes), 6).length;
+}
+
+function codesCardHtml(table, base, selected) {
+  const id = codesTableKey(table);
+  const label = codesTableLabel(table);
+  const target = codesTableTarget(base, table);
+  if (!id || !target) {
+    return `<div class="codes__card codes__card--invalid">
+      <span class="codes__name">${escapeHtml(label || QR_TEXT.missingId)}</span>
+      <span class="codes__meta">${escapeHtml(QR_TEXT.missingId)}</span>
+    </div>`;
+  }
+  const meta = codesTableMeta(table);
+  const checkLabel = QR_TEXT.selectTable.replace('{name}', label).replace('{id}', id);
+  return `<label class="codes__card${selected ? ' codes__card--selected' : ''}" data-table-id="${escapeHtml(id)}">
+    <input class="codes__check" type="checkbox" data-table-id="${escapeHtml(id)}" aria-label="${escapeHtml(checkLabel)}"${selected ? ' checked' : ''}>
+    <span class="codes__thumb">
+      <img class="codes__qr" src="${codesQrSrc(target, label)}" alt="" width="132" height="132" decoding="sync">
+      <span class="codes__qrerror" hidden>${escapeHtml(QR_TEXT.qrError)}</span>
+    </span>
+    <span class="codes__cardbody">
+      <span class="codes__name">${escapeHtml(label)}</span>
+      <span class="codes__id">${escapeHtml(id)}</span>
+      ${meta ? `<span class="codes__meta">${escapeHtml(meta)}</span>` : ''}
+      <span class="codes__dest">${escapeHtml(codesDestText(target))}</span>
+    </span>
+  </label>`;
+}
+
+function codesSheetHtml(chunk, base, config, pageIndex, pageCount) {
+  const brandName = String(config?.brand?.name?.en ?? '').trim();
+  const logo = renderLogo(config, { size: 20, tone: 'petrol' });
+  const cards = chunk.map((table) => {
+    const id = codesTableKey(table);
+    const label = codesTableLabel(table);
+    const target = codesTableTarget(base, table);
+    if (!id || !target) return '';
+    return `<article class="qrp__card" data-table-id="${escapeHtml(id)}" data-target="${escapeHtml(target)}">
+      <header class="qrp__cardhead">
+        <span class="qrp__tablename">${escapeHtml(label)}</span>
+        <span class="qrp__id">${escapeHtml(id)}</span>
+      </header>
+      <img class="qrp__qr" src="${codesQrSrc(target, label)}" alt="" width="148" height="148" decoding="sync">
+      <p class="qrp__url">${escapeHtml(target)}</p>
+      <footer class="qrp__cardfoot">
+        <span class="qrp__venue">${escapeHtml(brandName)}</span>
+        <span class="qrp__scan">${escapeHtml(QR_TEXT.scanHint)}</span>
+      </footer>
+    </article>`;
+  }).join('');
+  const pageNo = pageIndex + 1;
+  const pageLabel = QR_TEXT.pageLabel.replace('{page}', String(pageNo)).replace('{pages}', String(pageCount));
+  return `<section class="qrp" data-page="${pageNo}" aria-label="${escapeHtml(pageLabel)}"${pageIndex === 0 ? '' : ' hidden'}>
+    <header class="qrp__head">
+      <span class="qrp__logo">${logo}</span>
+      <span class="qrp__brandblock">
+        <span class="qrp__brand">${escapeHtml(brandName)}</span>
+        <span class="qrp__sheet">${escapeHtml(QR_TEXT.printSheetTitle)}</span>
+      </span>
+      <span class="qrp__pageno">${escapeHtml(QR_TEXT.pageOf.replace('{page}', String(pageNo)).replace('{pages}', String(pageCount)))}</span>
+    </header>
+    <div class="qrp__grid">${cards}</div>
+  </section>`;
+}
+
+function paintCodesStatus(tone, message) {
+  const status = $('codesStatus');
+  const text = $('codesStatusText');
+  if (!tone || !message) {
+    status.hidden = true;
+    delete status.dataset.tone;
+    text.textContent = '';
+    return;
+  }
+  status.hidden = false;
+  status.dataset.tone = tone;
+  text.textContent = message;
+}
+
+function paintCodesChrome() {
+  const i18n = state.i18n;
+  $('codesTitle').textContent = i18n.t('staff.qrCodes');
+  $('codesListTitle').textContent = QR_TEXT.tableList;
+  $('codesPreviewTitle').textContent = QR_TEXT.previewTitle;
+  $('codesSelectAll').textContent = QR_TEXT.selectAll;
+  $('codesDeselectAll').textContent = QR_TEXT.deselectAll;
+  $('codesPrintBtn').textContent = QR_TEXT.printSelected;
+  $('codesPrintAllBtn').textContent = QR_TEXT.printAll;
+  $('codesClearPreview').textContent = QR_TEXT.clearPreview;
+  $('codesPagePrev').textContent = QR_TEXT.pagePrev;
+  $('codesPageNext').textContent = QR_TEXT.pageNext;
+  $('codesPreviewEmpty').textContent = QR_TEXT.previewEmpty;
+  $('codesPreviewMeta').textContent = '';
+  $('codesSummary').textContent = '';
+  $('codesBase').textContent = '';
+  $('codesCount').textContent = '';
+  $('codesPreviewEmpty').hidden = true;
+}
+
+function paintCodesWarning(reason) {
+  let message;
+  if (reason === 'missing') message = copyText('staff.noBaseUrl', QR_TEXT.missingBase);
+  else if (reason === 'invalid') message = QR_TEXT.invalidBase;
+  else message = QR_TEXT.privateBase;
+  const warn = $('codesWarn');
+  warn.textContent = message;
+  warn.dataset.reason = reason;
+  warn.hidden = false;
+}
+
+function syncCodesPager(pageCount) {
+  const codes = state.codes;
+  const pages = [...document.querySelectorAll('#codesPreviewPages .qrp')];
+  pages.forEach((page, index) => {
+    page.hidden = index !== codes.page;
+  });
+  $('codesPagePrev').disabled = codes.page <= 0;
+  $('codesPageNext').disabled = codes.page >= pageCount - 1;
+  $('codesPageLabel').textContent = QR_TEXT.pageOf
+    .replace('{page}', String(codes.page + 1))
+    .replace('{pages}', String(pageCount));
+}
+
+function renderCodesPreview() {
+  const codes = state.codes;
+  const selected = codesSelectedTables(codes);
+  const pagesEl = $('codesPreviewPages');
+  const emptyEl = $('codesPreviewEmpty');
+  const pager = $('codesPager');
+  if (!selected.length) {
+    codes.page = 0;
+    pagesEl.innerHTML = '';
+    emptyEl.textContent = QR_TEXT.previewEmpty;
+    emptyEl.hidden = false;
+    pager.hidden = true;
+    $('codesPreviewMeta').textContent = '';
+    return;
+  }
+  const pages = codesPaginate(selected, 6);
+  if (codes.page >= pages.length) codes.page = pages.length - 1;
+  if (codes.page < 0) codes.page = 0;
+  pagesEl.innerHTML = pages
+    .map((chunk, index) => codesSheetHtml(chunk, codes.base, state.config, index, pages.length))
+    .join('');
+  emptyEl.hidden = true;
+  emptyEl.textContent = '';
+  pager.hidden = false;
+  const meta = pages.length === 1 ? QR_TEXT.previewMetaOne : QR_TEXT.previewMeta;
+  $('codesPreviewMeta').textContent = meta
+    .replace('{count}', String(selected.length))
+    .replace('{pages}', String(pages.length));
+  syncCodesPager(pages.length);
+}
+
+function syncCodesSelection() {
+  const codes = state.codes;
+  const total = codes.tables.length;
+  const selected = codesSelectedTables(codes);
+  for (const card of document.querySelectorAll('#codesGrid .codes__card[data-table-id]')) {
+    const on = codes.selected.has(card.dataset.tableId);
+    card.classList.toggle('codes__card--selected', on);
+    const check = card.querySelector('.codes__check');
+    if (check) check.checked = on;
+  }
+  $('codesSummary').textContent = QR_TEXT.selectionSummary
+    .replace('{selected}', String(selected.length))
+    .replace('{total}', String(total));
+  $('codesCount').textContent = total === 1
+    ? QR_TEXT.tableCountOne
+    : QR_TEXT.tableCount.replace('{count}', String(total));
+  $('codesSelectAll').disabled = total === 0 || selected.length === total;
+  $('codesDeselectAll').disabled = selected.length === 0;
+  $('codesPrintBtn').disabled = selected.length === 0;
+  $('codesPrintBtn').textContent = `${QR_TEXT.printSelected} (${selected.length})`;
+  $('codesPrintAllBtn').disabled = total === 0;
+  $('codesPrintAllBtn').textContent = `${QR_TEXT.printAll} (${total})`;
+  $('codesClearPreview').disabled = selected.length === 0;
+  $('codesClearPreview').textContent = QR_TEXT.clearPreview;
+  renderCodesPreview();
+}
+
+function markCodesImageError(img) {
+  img.classList.add('is-error');
+  const card = img.closest('.codes__card');
+  const fallback = card?.querySelector('.codes__qrerror');
+  if (fallback) fallback.hidden = false;
+  const sheetCard = img.closest('.qrp__card');
+  if (sheetCard) sheetCard.classList.add('qrp__card--error');
+}
+
+function waitForCodesImages(root) {
+  const images = root ? [...root.querySelectorAll('img')] : [];
+  return Promise.all(images.map((img) => new Promise((resolve) => {
+    if (img.complete) return resolve();
+    img.addEventListener('load', resolve, { once: true });
+    img.addEventListener('error', resolve, { once: true });
+  })));
 }
 
 async function renderCodesPanel() {
-  const { i18n, config } = state;
-  $('codesTitle').textContent = i18n.t('staff.qrCodes');
-  $('codesPrintBtn').textContent = i18n.t('staff.printButton');
+  paintCodesChrome();
   $('codesWarn').hidden = true;
-
-  const base = codesBaseUrl(config);
-  const tables = config.locations?.tables ?? [];
-  const rooms = config.locations?.rooms ?? [];
-  $('codesBase').textContent = base || '';
-  $('codesCount').textContent = i18n
-    .t('staff.sheetCount')
-    .replace('{tables}', String(tables.length))
-    .replace('{rooms}', String(rooms.length));
-
-  if (!base) {
-    $('codesWarn').hidden = false;
-    $('codesWarn').textContent = i18n.t('staff.noBaseUrl');
-    $('codesGrid').innerHTML = '';
-    return;
+  $('codesWorkspace').hidden = true;
+  $('codesGrid').innerHTML = '';
+  $('codesPreviewPages').innerHTML = '';
+  paintCodesStatus('loading', QR_TEXT.loading);
+  /* Let the loading state paint before the QR work starts. */
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  try {
+    const info = codesBaseInfo(state.config);
+    const tables = codesTables(state.config);
+    state.codes = { status: 'loading', base: info.base, tables, selected: new Set(), page: 0 };
+    if (info.reason) {
+      state.codes.status = info.reason;
+      paintCodesStatus('', '');
+      paintCodesWarning(info.reason);
+      return;
+    }
+    $('codesBase').textContent = info.base;
+    if (!tables.length) {
+      state.codes.status = 'empty';
+      paintCodesStatus('empty', `${QR_TEXT.emptyTitle}. ${QR_TEXT.emptyHint}`);
+      $('codesCount').textContent = QR_TEXT.tableCount.replace('{count}', '0');
+      return;
+    }
+    state.codes.status = 'ready';
+    codesSelectAll(state.codes);
+    $('codesGrid').innerHTML = tables
+      .map((table) => codesCardHtml(table, info.base, state.codes.selected.has(codesTableKey(table))))
+      .join('');
+    paintCodesStatus('', '');
+    $('codesWorkspace').hidden = false;
+    syncCodesSelection();
+  } catch {
+    state.codes.status = 'error';
+    paintCodesStatus('error', QR_TEXT.loadError);
   }
+}
 
-  const locations = [
-    ...tables.map((t) => ({ ...t, kind: 'table' })),
-    ...rooms.map((r) => ({ ...r, kind: 'room' }))
-  ];
-  $('codesGrid').innerHTML = locations.map((loc) => {
-    /* The public site's query form, not this server's /t/T6 route: a printed
-       card has to work with no staff server in front of it. */
-    const target = cardTarget(base, { id: loc.id, kind: loc.kind });
-    return `<figure class="codes__card">
-      <img class="codes__qr" src="/qr.svg?target=${encodeURIComponent(target)}&label=${encodeURIComponent(loc.label ?? loc.id)}" alt="" loading="eager" decoding="sync">
-      <figcaption class="codes__caption">
-        <span class="codes__name">${escapeHtml(loc.label)}</span>
-        <span class="codes__word">${escapeHtml(i18n.t(loc.kind === 'room' ? 'guest.roomLabel' : 'guest.tableLabel'))} ${escapeHtml(loc.number)}</span>
-      </figcaption>
-    </figure>`;
-  }).join('');
+async function printCodes(mode) {
+  if (state.codes.status !== 'ready') return;
+  const tables = codesPrintTables(state.codes, mode);
+  if (!tables.length) return;
+  if (mode === 'all') {
+    codesSelectAll(state.codes);
+    syncCodesSelection();
+  }
+  await waitForCodesImages($('codesPreviewPages'));
+  window.print();
+}
+
+function wireCodesPanel() {
+  const grid = $('codesGrid');
+  if (!grid) return;
+  grid.addEventListener('change', (event) => {
+    const input = event.target.closest('input.codes__check');
+    if (!input) return;
+    codesSetTableSelected(state.codes, input.dataset.tableId, input.checked);
+    syncCodesSelection();
+  });
+  const imageError = (event) => {
+    if (event.target?.tagName === 'IMG') markCodesImageError(event.target);
+  };
+  grid.addEventListener('error', imageError, true);
+  $('codesPreviewPages').addEventListener('error', imageError, true);
+  $('codesSelectAll').addEventListener('click', () => {
+    if (state.codes.status !== 'ready') return;
+    codesSelectAll(state.codes);
+    syncCodesSelection();
+  });
+  $('codesDeselectAll').addEventListener('click', () => {
+    if (state.codes.status !== 'ready') return;
+    codesClearSelection(state.codes);
+    syncCodesSelection();
+  });
+  $('codesClearPreview').addEventListener('click', () => {
+    if (state.codes.status !== 'ready') return;
+    codesClearSelection(state.codes);
+    syncCodesSelection();
+  });
+  $('codesPagePrev').addEventListener('click', () => {
+    const pageCount = codesPageCount(state.codes);
+    if (!pageCount) return;
+    state.codes.page = Math.max(0, state.codes.page - 1);
+    syncCodesPager(pageCount);
+  });
+  $('codesPageNext').addEventListener('click', () => {
+    const pageCount = codesPageCount(state.codes);
+    if (!pageCount) return;
+    state.codes.page = Math.min(pageCount - 1, state.codes.page + 1);
+    syncCodesPager(pageCount);
+  });
+  $('codesPrintBtn').addEventListener('click', () => printCodes('selected'));
+  $('codesPrintAllBtn').addEventListener('click', () => printCodes('all'));
 }
 
 /* -------------------------------------------------------------- the chime */
@@ -3545,20 +3945,8 @@ function wire() {
     });
   }
 
-  /*
-   * Codes panel prints the sheet the member of staff is looking at. Wait for
-   * every code image to settle first, or the browser can send a sheet with the
-   * last cards still blank.
-   */
-  $('codesPrintBtn').addEventListener('click', async () => {
-    const images = [...document.querySelectorAll('#codesGrid img')];
-    await Promise.all(images.map((img) => new Promise((resolve) => {
-      if (img.complete) return resolve();
-      img.addEventListener('load', resolve, { once: true });
-      img.addEventListener('error', resolve, { once: true });
-    })));
-    window.print();
-  });
+  /* Table QR workspace: selection, preview paging and print actions. */
+  wireCodesPanel();
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

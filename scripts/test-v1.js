@@ -1953,7 +1953,17 @@ test('trial-setup --qr-base writes the public site address into a new config onl
   assert.equal(runAlone.status, 0, runAlone.stderr);
   const aloneConfig = JSON.parse(readFileSync(join(alone, 'config.json'), 'utf8'));
   assert.equal(aloneConfig.qr.baseUrl, base);
-  assert.equal(aloneConfig.locations.tables.length, 10, 'the pack table list is kept when only the base is set');
+  assert.equal(aloneConfig.locations.tables.length, 20, 'the pack 20-table list is kept when only the base is set');
+  assert.deepEqual(
+    aloneConfig.locations.tables.map((table) => table.id),
+    Array.from({ length: 20 }, (_, index) => `T${index + 1}`),
+    'the pack keeps T1 through T20'
+  );
+  assert.deepEqual(
+    aloneConfig.locations.tables.map((table) => table.label),
+    Array.from({ length: 20 }, (_, index) => `Table ${index + 1}`),
+    'the pack keeps Table 1 through Table 20'
+  );
   assert.deepEqual(aloneConfig.locations.rooms, [], 'rooms stay empty');
 
   const configBefore = readFileSync(join(dir, 'config.json'));
@@ -2214,9 +2224,16 @@ test('preview-setup --venue installs the Classic Café demo pack', () => {
   assert.equal(config.currency.symbol, 'Br');
   assert.equal(config.service.ticketPrefix, 'CC');
   assert.equal(config.service.customerOrdering, false);
+  assert.equal(config.qr.baseUrl, 'https://classic.synctect.com', 'the pack uses the production QR base');
+  assert.deepEqual(
+    config.locations.tables.map((table) => table.id),
+    Array.from({ length: 20 }, (_, index) => `T${index + 1}`),
+    'the pack has tables T1 through T20'
+  );
   assert.deepEqual(
     config.locations.tables.map((table) => table.label),
-    Array.from({ length: 10 }, (_, index) => `Table ${index + 1}`)
+    Array.from({ length: 20 }, (_, index) => `Table ${index + 1}`),
+    'the pack has labels Table 1 through Table 20'
   );
   assert.deepEqual(config.locations.rooms, [], 'the pack has no rooms');
   assert.deepEqual(

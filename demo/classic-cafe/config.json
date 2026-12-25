@@ -1019,7 +1019,7 @@
   },
   "qr": {
     "_note": "The address stamped inside every printed code. PUBLIC_BASE_URL overrides it for one boot. Set this to the address guests will actually reach before printing a sheet.",
-    "baseUrl": "https://example.com"
+    "baseUrl": "https://classic.synctect.com"
   },
   "locations": {
     "_note": "Each entry here becomes one printed QR code. The guest's table or room number is read from the link inside the code, so nobody types it in. kind: 'table' or 'room'. Ten tables and ten rooms: the count is the venue's business and is taken from this file alone - no screen, script or test carries its own list of them.",
@@ -1093,6 +1093,56 @@
         "seats": 8,
         "zone": "Main room",
         "number": "10"
+      },
+      {
+        "id": "T11",
+        "label": "Table 11",
+        "number": "11"
+      },
+      {
+        "id": "T12",
+        "label": "Table 12",
+        "number": "12"
+      },
+      {
+        "id": "T13",
+        "label": "Table 13",
+        "number": "13"
+      },
+      {
+        "id": "T14",
+        "label": "Table 14",
+        "number": "14"
+      },
+      {
+        "id": "T15",
+        "label": "Table 15",
+        "number": "15"
+      },
+      {
+        "id": "T16",
+        "label": "Table 16",
+        "number": "16"
+      },
+      {
+        "id": "T17",
+        "label": "Table 17",
+        "number": "17"
+      },
+      {
+        "id": "T18",
+        "label": "Table 18",
+        "number": "18"
+      },
+      {
+        "id": "T19",
+        "label": "Table 19",
+        "number": "19"
+      },
+      {
+        "id": "T20",
+        "label": "Table 20",
+        "number": "20"
       }
     ],
     "rooms": []

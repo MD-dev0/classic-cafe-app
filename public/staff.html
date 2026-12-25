@@ -272,16 +272,57 @@
     </div>
   </section>
 
-  <!-- ============================== codes (QR sheet) ============================== -->
-  <section class="panel" id="panel-codes" hidden aria-labelledby="codesTitle">
-    <header class="panel__head">
-      <h2 class="panel__title" id="codesTitle"></h2>
-      <p class="panel__note" id="codesBase"></p>
-      <p class="panel__count" id="codesCount"></p>
-      <button class="plate plate--brass plate--block" type="button" id="codesPrintBtn"></button>
-    </header>
-    <p class="panel__warn" id="codesWarn" hidden></p>
-    <div class="codes__grid" id="codesGrid"></div>
+  <!-- ============================== codes (QR management) ============================== -->
+  <section class="panel codes" id="panel-codes" hidden aria-labelledby="codesTitle">
+    <div class="codes__inner">
+      <header class="codeshead">
+        <div class="codeshead__id">
+          <h2 class="panel__title codes__h1" id="codesTitle"></h2>
+          <p class="panel__note codes__base" id="codesBase"></p>
+          <p class="panel__count codes__count" id="codesCount"></p>
+        </div>
+      </header>
+      <p class="panel__warn codes__warn" id="codesWarn" role="alert" hidden></p>
+      <div class="codes__status" id="codesStatus" role="status" aria-live="polite" hidden>
+        <span class="codes__spinner" aria-hidden="true"></span>
+        <span id="codesStatusText"></span>
+      </div>
+      <div class="codes__workspace" id="codesWorkspace" hidden>
+        <section class="codes__library" aria-labelledby="codesListTitle">
+          <header class="codes__sectionhead">
+            <div class="codes__heading">
+              <h3 class="codes__sectiontitle" id="codesListTitle"></h3>
+              <p class="codes__selected" id="codesSummary" aria-live="polite"></p>
+            </div>
+            <div class="codes__bulkactions">
+              <button class="plate plate--quiet codes__action" type="button" id="codesSelectAll"></button>
+              <button class="plate plate--quiet codes__action" type="button" id="codesDeselectAll"></button>
+            </div>
+          </header>
+          <div class="codes__grid" id="codesGrid"></div>
+        </section>
+        <aside class="codes__previewpanel" id="codesPreview" aria-labelledby="codesPreviewTitle">
+          <header class="codes__previewhead">
+            <div class="codes__heading">
+              <h3 class="codes__sectiontitle" id="codesPreviewTitle"></h3>
+              <p class="codes__previewmeta" id="codesPreviewMeta" aria-live="polite"></p>
+            </div>
+            <div class="codes__printactions">
+              <button class="plate plate--brass codes__printprimary" type="button" id="codesPrintBtn"></button>
+              <button class="plate plate--quiet codes__printall" type="button" id="codesPrintAllBtn"></button>
+              <button class="plate plate--quiet codes__clear" type="button" id="codesClearPreview"></button>
+            </div>
+          </header>
+          <div class="codes__pager" id="codesPager" hidden>
+            <button class="codes__pagesbtn" type="button" id="codesPagePrev"></button>
+            <span class="codes__pagelabel" id="codesPageLabel" aria-live="polite"></span>
+            <button class="codes__pagesbtn" type="button" id="codesPageNext"></button>
+          </div>
+          <div class="codes__pages" id="codesPreviewPages"></div>
+          <p class="codes__empty" id="codesPreviewEmpty" hidden></p>
+        </aside>
+      </div>
+    </div>
   </section>
   <!-- ============================== summary (owner, read-only) ============================== -->
   <section class="panel" id="panel-summary" hidden aria-labelledby="summaryTitle">
