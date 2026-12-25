@@ -182,25 +182,36 @@
     </section>
   </section>
 
-  <!-- ============================== menu (availability) ============================== -->
-  <section class="panel" id="panel-menu" hidden aria-labelledby="menuTitle">
-    <header class="panel__head">
-      <h2 class="panel__title" id="menuTitle"></h2>
+  <!-- ============================== menu (availability & management) ============================== -->
+  <section class="panel menu" id="panel-menu" hidden aria-labelledby="menuTitle">
+    <header class="menuhead">
+      <div class="menuhead__id">
+        <h2 class="panel__title" id="menuTitle"></h2>
+        <p class="menuhead__summary" id="menuSummary" aria-live="polite"></p>
+      </div>
+      <div class="menuhead__controls">
+        <span class="menustatus" id="menuStatus" data-paused="false"></span>
+        <button class="sw menu__pause" type="button" id="pauseSw" aria-pressed="false">
+          <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+          <span class="sw__label" id="pauseSwLabel"></span>
+        </button>
+      </div>
     </header>
-    <p class="panel__note" id="pauseExplanation"></p>
-    <div class="panel__switch">
-      <button class="sw" type="button" id="pauseSw" aria-pressed="false">
-        <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
-        <span class="sw__label" id="pauseSwLabel"></span>
-      </button>
+    <p class="panel__note menu__pausenote" id="pauseExplanation"></p>
+    <div class="menutools">
+      <div class="menutools__field menutools__search">
+        <label class="visually-hidden" for="stockSearch" id="stockSearchLabel"></label>
+        <input type="search" id="stockSearch" autocomplete="off" autocapitalize="none"
+               spellcheck="false" enterkeyhint="search">
+      </div>
+      <div class="menutools__field menutools__category">
+        <label class="menutools__label" for="menuCategory" id="menuCategoryLabel"></label>
+        <select id="menuCategory"></select>
+      </div>
     </div>
-    <div class="panel__find">
-      <label class="visually-hidden" for="stockSearch" id="stockSearchLabel"></label>
-      <input type="search" id="stockSearch" autocomplete="off" autocapitalize="none"
-             spellcheck="false" enterkeyhint="search">
-    </div>
+    <div class="menufilters" id="menuFilters" role="group" aria-label="Availability"></div>
     <p class="panel__count" id="menuCount" aria-live="polite"></p>
-    <div class="panel__list" id="menuList"></div>
+    <div class="panel__list menu__list" id="menuList"></div>
   </section>
 
   <!-- ============================== history ============================== -->

@@ -9,6 +9,7 @@ import {
   dataDirEditProblem, saveMenuFile, restoreMenuFile, PRICE_MIN, PRICE_MAX
 } from './menu-store.js';
 import { isSafeMenuPhotoName, savePhotoPair, validatePhotoPayload } from './menu-photos.js';
+import { withGuestMenuImages } from './menu-images.js';
 import {
   verifyPassword, createSession, destroySession, staffFromRequest, sessionCookie, SESSION_COOKIE,
   normalizeRole, hasRole, findStaff, listStaff, hashPassword, generateTemporaryPassword,
@@ -826,7 +827,7 @@ const routes = [
       const menu = readMenu();
       json(res, 200, {
         categories: menu.categories,
-        items: menu.items.map((item) => {
+        items: withGuestMenuImages(menu.items.map((item) => {
           const f = flags.get(item.id) ?? { stockState: 'available', available: false };
           return {
             ...item,
@@ -834,7 +835,7 @@ const routes = [
             soldOut: f.stockState === 'finished',
             available: f.available && f.stockState !== 'finished'
           };
-        })
+        }))
       });
     }
   },

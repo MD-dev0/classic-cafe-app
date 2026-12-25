@@ -110,6 +110,28 @@ const MENU_STATE_TEXT = Object.freeze({
 });
 
 /*
+ * Phase 4 Menu management labels. New strings live in one frozen block (the
+ * same V1 exception as MENU_STATE_TEXT); existing labels still come from the
+ * venue copy tree, so a venue's language choice keeps working for them.
+ */
+const MENU_MANAGE_TEXT = Object.freeze({
+  all: 'All',
+  filtersLabel: 'Availability',
+  categoryLabel: 'Category',
+  allCategories: 'All categories',
+  dishCount: '{count} dishes',
+  colPhoto: 'Photo',
+  colDish: 'Dish',
+  colCategory: 'Category',
+  colPrice: 'Price',
+  colAvailability: 'Availability',
+  colActions: 'Actions',
+  clearFilters: 'Clear filters',
+  statusOpen: 'Guests can order',
+  statusPaused: 'Ordering paused'
+});
+
+/*
  * Slice 6 manager price-editor labels. English only for the same recorded V1
  * exception, in one block so translating the screen later is one edit.
  */
@@ -268,6 +290,8 @@ const state = {
   settings: { orderingPaused: false, chime: false, soldOutCount: 0 },
   menu: null,
   stockQuery: '',
+  menuCategory: 'all',
+  menuAvailability: 'all',
   stockOpen: false,
   price: {
     open: false,
@@ -1272,7 +1296,10 @@ function paintStock() {
   $('pauseExplanation').textContent = i18n.t('staff.pauseExplanation');
   $('stockSearchLabel').textContent = i18n.t('staff.stockSearch');
   $('stockSearch').placeholder = i18n.t('staff.stockSearch');
+  if ($('menuCategoryLabel')) $('menuCategoryLabel').textContent = MENU_MANAGE_TEXT.categoryLabel;
+  if ($('menuFilters')) $('menuFilters').setAttribute('aria-label', MENU_MANAGE_TEXT.filtersLabel);
   paintSwitches();
+  paintMenuStatus();
 }
 
 /*
@@ -1296,8 +1323,18 @@ function paintSwitches() {
   if (pauseSw) pauseSw.setAttribute('aria-pressed', String(state.settings.orderingPaused));
   if (chimeSw) chimeSw.setAttribute('aria-pressed', String(state.soundOn));
   paintPauseBar();
+  paintMenuStatus();
   paintOffline();
   soundBanner();
+}
+
+/** The ordering state chip beside the Menu title follows the shared setting. */
+function paintMenuStatus() {
+  const chip = $('menuStatus');
+  if (!chip) return;
+  const paused = !!state.settings?.orderingPaused;
+  chip.dataset.paused = String(paused);
+  chip.textContent = paused ? MENU_MANAGE_TEXT.statusPaused : MENU_MANAGE_TEXT.statusOpen;
 }
 
 function paintPauseBar() {
@@ -1367,45 +1404,123 @@ function canEditPhotos() {
   return canEditPrices();
 }
 
+/** Normalise the floor state a dish row/control uses. */
+function menuStateOf(item) {
+  if (MENU_STATE_TEXT[item?.stockState]) return item.stockState;
+  if (item?.soldOut) return 'finished';
+  return 'available';
+}
+
 /**
- * The dish list, built from data and grouped by section. Every row carries a
- * small photograph where the venue has one, the name, and a sold-out switch
- * with a visible "Sold out" label.
+ * The Menu tab: a compact management table on desktop and dish cards below
+ * 900px. Everything is driven by /api/menu/stock, so counts, categories,
+ * prices, availability and image_url (including the guest-menu photo mapping)
+ * are real data rather than hardcoded numbers.
  */
 function renderMenuList() {
   const { i18n } = state;
   const menu = state.menu;
   if (!menu) return;
 
+  const categories = menu.categories ?? [];
+  const categoryIds = new Set(categories.map((cat) => cat.id));
+  if (state.menuCategory !== 'all' && !categoryIds.has(state.menuCategory)) state.menuCategory = 'all';
+  if (!['all', 'available', 'low', 'finished'].includes(state.menuAvailability)) state.menuAvailability = 'all';
+
+  const total = menu.items.length;
+  const finishedCount = menu.items.filter((item) => menuStateOf(item) === 'finished').length;
+  const summary = $('menuSummary');
+  if (summary) {
+    summary.textContent = `${MENU_MANAGE_TEXT.dishCount.replace('{count}', String(total))} · ${i18n.t('staff.stockSold').replace('{count}', String(finishedCount))}`;
+  }
+
+  const categorySelect = $('menuCategory');
+  if (categorySelect) {
+    categorySelect.innerHTML =
+      `<option value="all">${escapeHtml(MENU_MANAGE_TEXT.allCategories)}</option>` +
+      categories
+        .map((cat) => `<option value="${escapeHtml(cat.id)}">${escapeHtml(i18n.pick(cat.name))}</option>`)
+        .join('');
+    categorySelect.value = state.menuCategory;
+  }
+
   const query = state.stockQuery.trim().toLowerCase();
-  const match = (item) => !query || stockHaystack(item).includes(query);
+  const pool = menu.items.filter((item) => {
+    if (state.menuCategory !== 'all' && item.category !== state.menuCategory) return false;
+    return !query || stockHaystack(item).includes(query);
+  });
+  renderMenuFilters(pool);
 
-  const sections = menu.categories
-    .map((cat) => {
-      const rows = menu.items.filter((i) => i.category === cat.id && match(i));
-      if (!rows.length) return '';
-      return `<section class="menu__section">
-        <h3 class="menu__sectionname">${escapeHtml(i18n.pick(cat.name))}</h3>
-        <ul class="menu__sectionlist">${rows.map(menuRow).join('')}</ul>
-      </section>`;
-    })
+  const visible = state.menuAvailability === 'all'
+    ? pool
+    : pool.filter((item) => menuStateOf(item) === state.menuAvailability);
+  const categoryNames = new Map(categories.map((cat) => [cat.id, i18n.pick(cat.name)]));
+  const menuList = $('menuList');
+  if (!visible.length) {
+    menuList.innerHTML = `<div class="menu__empty">
+      <p class="menu__emptynote">${escapeHtml(i18n.t('staff.stockNone'))}</p>
+      <button class="menu__clear" type="button" data-menu-clear>${escapeHtml(MENU_MANAGE_TEXT.clearFilters)}</button>
+    </div>`;
+  } else {
+    const rows = visible
+      .map((item) => menuRow({
+        ...item,
+        categoryLabel: categoryNames.get(item.category) ?? item.category
+      }))
+      .join('');
+    menuList.innerHTML = `<div class="menu__tablewrap">
+      <table class="menu__table">
+        <thead>
+          <tr>
+            <th scope="col" class="menu__th menu__th--photo">${escapeHtml(MENU_MANAGE_TEXT.colPhoto)}</th>
+            <th scope="col" class="menu__th menu__th--dish">${escapeHtml(MENU_MANAGE_TEXT.colDish)}</th>
+            <th scope="col" class="menu__th menu__th--category">${escapeHtml(MENU_MANAGE_TEXT.colCategory)}</th>
+            <th scope="col" class="menu__th menu__th--price">${escapeHtml(MENU_MANAGE_TEXT.colPrice)}</th>
+            <th scope="col" class="menu__th menu__th--stock">${escapeHtml(MENU_MANAGE_TEXT.colAvailability)}</th>
+            <th scope="col" class="menu__th menu__th--actions">${escapeHtml(MENU_MANAGE_TEXT.colActions)}</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+  }
+  refreshMenuCount(pool, visible);
+}
+
+/** Availability chips with live counts over the current search/category pool. */
+function renderMenuFilters(pool) {
+  const bar = $('menuFilters');
+  if (!bar) return;
+  bar.setAttribute('aria-label', MENU_MANAGE_TEXT.filtersLabel);
+  const counts = { available: 0, low: 0, finished: 0 };
+  for (const item of pool) counts[menuStateOf(item)] += 1;
+  const filters = [
+    { id: 'all', label: MENU_MANAGE_TEXT.all, count: pool.length },
+    { id: 'available', label: MENU_STATE_TEXT.available, count: counts.available },
+    { id: 'low', label: MENU_STATE_TEXT.low, count: counts.low },
+    { id: 'finished', label: MENU_STATE_TEXT.finished, count: counts.finished }
+  ];
+  bar.innerHTML = filters
+    .map(({ id, label, count }) => `<button class="menu__filter menu__filter--${id}" type="button"
+      data-menu-filter="${id}" aria-pressed="${String(state.menuAvailability === id)}">
+      <span class="menu__filterlabel">${escapeHtml(label)}</span>
+      <span class="menu__filtercount">${count}</span>
+    </button>`)
     .join('');
-
-  $('menuList').innerHTML = sections
-    || `<p class="menu__none">${escapeHtml(i18n.t('staff.stockNone'))}</p>`;
-  refreshMenuCount();
 }
 
 function stockHaystack(item) {
   const { i18n } = state;
-  return `${Object.values(item.name ?? {}).join(' ')} ${String(item.price)} ${state.config.currency?.symbol ?? ''}`.toLowerCase();
+  const category = (state.menu?.categories ?? []).find((cat) => cat.id === item.category);
+  const categoryText = category ? Object.values(category.name ?? {}).join(' ') : String(item.category ?? '');
+  return `${Object.values(item.name ?? {}).join(' ')} ${categoryText} ${String(item.price)} ${state.config.currency?.symbol ?? ''}`.toLowerCase();
 }
 
 /*
  * A fixed 4:3 thumbnail: the same image_url the guest menu renders for the
- * dish (manager upload, else the built-in photo), or a neutral frame when the
- * dish has no photo. The frame is always present so rows never change width or
- * jump when images load or fail.
+ * dish (manager upload, else the mapped guest photo supplied by the staff API),
+ * or a neutral frame when the dish has no photo. The frame is always present so
+ * rows never change width or jump when images load or fail.
  */
 function menuThumbHtml(item) {
   const src = typeof item.image_url === 'string' && item.image_url.trim() !== ''
@@ -1423,7 +1538,7 @@ function menuRow(item) {
   const { i18n } = state;
   const alt = i18n.secondaryOf(item.name);
   const name = i18n.pick(item.name);
-  const stock = MENU_STATE_TEXT[item.stockState] ? item.stockState : 'available';
+  const stock = MENU_STATE_TEXT[item.stockState] ? item.stockState : (item.soldOut ? 'finished' : 'available');
   const label = MENU_STATE_TEXT.label.replace('{name}', name);
   const options = ['available', 'low', 'finished']
     .map((state) => `<option value="${state}"${state === stock ? ' selected' : ''}>${escapeHtml(MENU_STATE_TEXT[state])}</option>`)
@@ -1435,26 +1550,30 @@ function menuRow(item) {
   const hasPhoto = typeof item.image_url === 'string' && item.image_url.trim() !== '';
   const photoLabel = hasPhoto ? PHOTO_TEXT.change : PHOTO_TEXT.add;
   const photoAria = (hasPhoto ? PHOTO_TEXT.changeFor : PHOTO_TEXT.addFor).replace('{name}', name);
-  const priceEdit = manager || photoManager
-    ? `<span class="menu__priceedit">
-        <span class="menu__price">${escapeHtml(price)}</span>
-        <span class="menu__rowactions">
-          ${photoManager ? `<button class="menu__pricebtn" type="button" data-photo="${escapeHtml(item.id)}"
-            aria-label="${escapeHtml(photoAria)}">${escapeHtml(photoLabel)}</button>` : ''}
-          ${manager ? `<button class="menu__pricebtn" type="button" data-price="${escapeHtml(item.id)}"
-            aria-label="${escapeHtml(PRICE_TEXT.changeFor.replace('{name}', name).replace('{price}', price))}">${escapeHtml(PRICE_TEXT.change)}</button>` : ''}
-        </span>
-      </span>`
+  const category = item.categoryLabel ?? item.category ?? '';
+  const actions = manager || photoManager
+    ? `<div class="menu__actions">
+        ${manager ? `<button class="menu__pricebtn menu__pricebtn--price" type="button" data-price="${escapeHtml(item.id)}"
+          aria-label="${escapeHtml(PRICE_TEXT.changeFor.replace('{name}', name).replace('{price}', price))}">${escapeHtml(PRICE_TEXT.change)}</button>` : ''}
+        ${photoManager ? `<button class="menu__pricebtn menu__pricebtn--photo" type="button" data-photo="${escapeHtml(item.id)}"
+          aria-label="${escapeHtml(photoAria)}">${escapeHtml(photoLabel)}</button>` : ''}
+      </div>`
     : '';
-  return `<li class="menu__row menu__row--${stock}${manager || photoManager ? ' menu__row--manager' : ''}" data-item="${item.id}" data-state="${stock}">
-    ${photo}
-    <span class="menu__rowname">
-      ${escapeHtml(name)}
-      ${alt ? `<span class="menu__rowalt" lang="${escapeHtml(i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''}
-    </span>
-    <select class="menu__state" data-stock="${item.id}" aria-label="${escapeHtml(label)}">${options}</select>
-    ${priceEdit}
-  </li>`;
+  return `<tr class="menu__row menu__row--${stock}${manager || photoManager ? ' menu__row--manager' : ''}" data-item="${escapeHtml(item.id)}" data-state="${stock}">
+    <td class="menu__cell menu__cell--photo">${photo}</td>
+    <td class="menu__cell menu__cell--dish">
+      <span class="menu__rowname">
+        ${escapeHtml(name)}
+        ${alt ? `<span class="menu__rowalt" lang="${escapeHtml(i18n.secondaryLanguage)}">${escapeHtml(alt)}</span>` : ''}
+      </span>
+    </td>
+    <td class="menu__cell menu__cell--category"><span class="menu__category">${escapeHtml(category)}</span></td>
+    <td class="menu__cell menu__cell--price"><span class="menu__price">${escapeHtml(price)}</span></td>
+    <td class="menu__cell menu__cell--stock">
+      <select class="menu__state" data-stock="${escapeHtml(item.id)}" aria-label="${escapeHtml(label)}">${options}</select>
+    </td>
+    <td class="menu__cell menu__cell--actions">${actions}</td>
+  </tr>`;
 }
 
 async function openMenu() {
@@ -1489,14 +1608,7 @@ async function markAvailability(id, next) {
       item.soldOut = result.sold_out;
       item.available = result.available;
     }
-    if (row) {
-      row.dataset.state = result.stockState;
-      for (const state of ['available', 'low', 'finished']) {
-        row.classList.toggle(`menu__row--${state}`, state === result.stockState);
-      }
-    }
-    if (select) select.value = result.stockState;
-    refreshMenuCount();
+    renderMenuList();
   } catch (err) {
     if (select) select.value = before;
     toast(err.message, 'bad');
@@ -1505,18 +1617,36 @@ async function markAvailability(id, next) {
   }
 }
 
-function refreshMenuCount() {
+function refreshMenuCount(pool, visible) {
   const { i18n } = state;
   const menu = state.menu;
   if (!menu) return;
-  const query = state.stockQuery.trim().toLowerCase();
-  const shown = menu.items.filter((i) => !query || stockHaystack(i).includes(query)).length;
-  const sold = menu.items.filter((i) => i.stockState === 'finished' || i.soldOut).length;
+  if (!pool) {
+    const query = state.stockQuery.trim().toLowerCase();
+    pool = menu.items.filter((item) => {
+      if (state.menuCategory !== 'all' && item.category !== state.menuCategory) return false;
+      return !query || stockHaystack(item).includes(query);
+    });
+  }
+  if (!visible) {
+    visible = state.menuAvailability === 'all'
+      ? pool
+      : pool.filter((item) => menuStateOf(item) === state.menuAvailability);
+  }
   $('menuCount').textContent = i18n
     .t('staff.stockCount')
-    .replace('{shown}', String(shown))
-    .replace('{total}', String(menu.items.length))
-    .concat(sold ? `, ${i18n.t('staff.stockSold').replace('{count}', String(sold))}` : '');
+    .replace('{shown}', String(visible.length))
+    .replace('{total}', String(menu.items.length));
+}
+
+/** Reset search, category and availability filters from the empty state. */
+function clearMenuFilters() {
+  state.stockQuery = '';
+  state.menuCategory = 'all';
+  state.menuAvailability = 'all';
+  const input = $('stockSearch');
+  if (input) input.value = '';
+  renderMenuList();
 }
 
 /* ---------------------------------------------------- manager price editor */
@@ -1666,6 +1796,22 @@ async function savePrice() {
 
 function photoItem() {
   return state.menu?.items.find((item) => String(item.id) === String(state.photo.itemId)) ?? null;
+}
+
+/**
+ * Re-read only the affected dish from the existing staff stock payload after a
+ * photo removal, so the guest-menu photo mapping (or null for an unmatched
+ * dish) comes from the server rather than being duplicated in the browser.
+ */
+async function refreshMenuItemImage(item) {
+  try {
+    const stock = await apiJson('/api/menu/stock');
+    const fresh = (stock?.items ?? []).find((entry) => String(entry.id) === String(item.id));
+    if (fresh) item.image_url = fresh.image_url ?? null;
+  } catch (err) {
+    if (err?.status === 401) throw err;
+    /* The removal already succeeded; keep the raw value until the next refresh. */
+  }
 }
 
 function releasePhotoSource() {
@@ -1946,10 +2092,15 @@ async function removePhoto() {
     });
     item.image_url = result?.item?.image_url ?? null;
     if (state.photo !== p || !p.open) return;
+    await refreshMenuItemImage(item);
+    if (state.photo !== p || !p.open) return;
     p.busy = false;
     p.action = null;
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     closePhotoEditor(true);
     renderMenuList();
+    window.scrollTo(scrollX, scrollY);
     toast(PHOTO_TEXT.removed.replace('{name}', name));
   } catch (err) {
     if (state.photo !== p || !p.open) return;
@@ -3183,6 +3334,23 @@ function wire() {
   $('stockSearch').addEventListener('input', (e) => {
     state.stockQuery = e.target.value;
     renderMenuList();
+  });
+
+  $('menuCategory').addEventListener('change', (e) => {
+    state.menuCategory = e.target.value || 'all';
+    renderMenuList();
+  });
+
+  $('menuFilters').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-menu-filter]');
+    if (!button) return;
+    state.menuAvailability = button.dataset.menuFilter;
+    renderMenuList();
+  });
+
+  $('menuList').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-menu-clear]')) return;
+    clearMenuFilters();
   });
 
   $('offlineRetry').addEventListener('click', refresh);

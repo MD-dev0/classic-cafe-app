@@ -4271,7 +4271,8 @@ test('the manager price screen is manager-only, grouped by category and shows wh
   assert.ok(!managerRow.includes('2,495'), 'the menu row has no thousands comma');
   const kitchenRow = rowFor({ role: 'kitchen' });
   assert.ok(!kitchenRow.includes('data-price='), 'kitchen gets no price button');
-  assert.ok(!kitchenRow.includes('Br 2495'), 'kitchen sees no price editor control');
+  assert.ok(!kitchenRow.includes('Change price'), 'kitchen gets no price editor control');
+  assert.ok(kitchenRow.includes('Br 2495'), 'kitchen sees the price read-only in the management table');
 
   assert.ok(staffJs.includes("method: 'PATCH'"), 'the editor uses the existing PATCH route');
   assert.ok(
