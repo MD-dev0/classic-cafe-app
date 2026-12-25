@@ -56,6 +56,11 @@ const HISTORY_TEXT = Object.freeze({
   openDetails: 'View details for {id}'
 });
 
+/* Phase 6 sign-in loading label, one English-only block like above. */
+const SIGNIN_TEXT = Object.freeze({
+  signingIn: 'Signing in…'
+});
+
 /* Only these two roles may read a receipt; the server enforces it too. */
 const RECEIPT_ROLES = ['waiter', 'manager'];
 
@@ -542,7 +547,13 @@ function syncHistorySelection() {
 function wire() {
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    $('loginError').hidden = true;
+    const err = $('loginError');
+    const btn = $('loginBtn');
+    err.hidden = true;
+    err.textContent = '';
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = SIGNIN_TEXT.signingIn;
     passwordReveal.reset();
     try {
       const res = await fetch('/api/auth/login', {
@@ -555,13 +566,18 @@ function wire() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? 'That username and password do not match.');
       }
+      $('password').value = '';
       const { staff } = await api('/api/session');
       state.staff = staff;
       enter();
-    } catch (err) {
-      $('loginError').textContent = err.message;
-      $('loginError').hidden = false;
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
       passwordReveal.reset();
+    } finally {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      btn.textContent = state.i18n.t('staff.signIn');
     }
   });
 

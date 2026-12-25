@@ -7148,3 +7148,976 @@ img.logo {
     font-weight: 600;
   }
 }
+
+/* =============================================================================
+   Phase 6 - profile and settings, manager staff accounts and sign-in polish.
+
+   Presentation only: all existing profile, password, staff-account, sign-in,
+   sign-out and temporary-password handlers and contracts are untouched. The
+   profile sheet becomes a two-pane settings panel on desktop (side navigation
+   and scrollable section), a balanced panel with wrapped section chips on
+   tablets, and a full-height sheet on phones. Staff accounts render as a compact
+   table on wide screens and staff cards below 900px. Sign-in surfaces on
+   /staff, /history and /print share one card, field, button, loading and error
+   treatment. Screen-only and scoped to the staff and QR sheet shells; print
+   output is untouched.
+   ============================================================================= */
+
+@media screen {
+
+  /* ---------------------------------------------------- profile settings */
+
+  .staff #profileSheet {
+    padding: var(--gutter);
+    background: var(--scrim);
+  }
+
+  .staff #profileSheet .sheet__inner.profile {
+    display: flex;
+    flex-direction: column;
+    width: min(960px, 100%);
+    max-height: min(88svh, 820px);
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .staff #profileSheet .profile__head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 64px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .staff #profileSheet .profile__head .sheet__back {
+    flex: 0 0 auto;
+    width: var(--tap);
+    min-width: var(--tap);
+    height: var(--tap);
+    min-height: var(--tap);
+    padding: 0;
+  }
+
+  .staff #profileSheet .profile__headtext {
+    min-width: 0;
+  }
+
+  .staff #profileSheet .profile__head h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .staff #profileSheet .profile__body {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    min-height: 0;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+
+  .staff #profileSheet .profile__nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 16px 12px;
+    overflow-y: auto;
+    background: var(--surface-alt);
+    border-right: 1px solid var(--border);
+  }
+
+  .staff #profileSheet .profile__navbtn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 9px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--rs);
+    background: transparent;
+    color: var(--text-soft);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: left;
+    overflow-wrap: anywhere;
+    transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+
+  .staff #profileSheet .profile__navbtn:hover {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .staff #profileSheet .profile__navbtn[aria-current='true'] {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary-strong);
+    font-weight: 700;
+  }
+
+  .staff #profileSheet .profile__navbtn[aria-current='true']::before {
+    content: '';
+    flex: 0 0 auto;
+    width: 4px;
+    height: 18px;
+    border-radius: var(--radius-pill);
+    background: var(--primary);
+  }
+
+  .staff #profileSheet .profile__navbtn:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .staff #profileSheet .profile__content {
+    min-width: 0;
+    min-height: 0;
+    padding: 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+  }
+
+  .staff #profileSheet .profile__panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+    max-width: 640px;
+  }
+
+  .staff #profileSheet .profile__panel--staff {
+    max-width: none;
+  }
+
+  .staff #profileSheet .profile__sectiontitle {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--t-card);
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text);
+  }
+
+  .staff #profileSheet .profile__identity {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface-alt);
+  }
+
+  .staff #profileSheet .profile__avatar {
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-family: var(--font-display);
+    font-size: var(--t-lg);
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .staff #profileSheet .profile__identitytext {
+    min-width: 0;
+  }
+
+  .staff #profileSheet .profile__name {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .staff #profileSheet .profile__username {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin-top: 4px;
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    line-height: 1.35;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .staff #profileSheet .profile__usernamelabel {
+    font-weight: 600;
+  }
+
+  .staff #profileSheet .profile__rolerow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--rs);
+    background: var(--surface);
+  }
+
+  .staff #profileSheet .profile__role {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    margin: 0;
+    padding: 2px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--status-neutral);
+    color: var(--text-soft);
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .staff #profileSheet .profile__role[data-role='manager'] {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary-strong);
+  }
+
+  .staff #profileSheet .profile__role[data-role='owner'] {
+    background: var(--status-warn-bg);
+    border-color: var(--status-warn);
+    color: var(--status-warn);
+  }
+
+  .staff #profileSheet .profile__group {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+
+  .staff #profileSheet .profile__grouplabel {
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .staff #profileSheet .profile__langbar {
+    width: max-content;
+    max-width: 100%;
+  }
+
+  .staff #profileSheet .profile__group--sound {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+  }
+
+  .staff #profileSheet .profile__switch {
+    min-height: var(--tap);
+    color: var(--text);
+  }
+
+  .staff #profileSheet .profile__soundstate {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 2px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--status-neutral);
+    color: var(--text-soft);
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .staff #profileSheet .profile__testbtn {
+    min-height: var(--tap);
+    margin-left: auto;
+    padding: 0 14px;
+    font-size: var(--t-sm);
+  }
+
+  .staff #profileSheet .profile__notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1.5px solid var(--status-warn);
+    border-left-width: 4px;
+    border-radius: var(--rs);
+    background: var(--status-warn-bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .staff #profileSheet .profile__notice::before {
+    content: '▲';
+    flex: 0 0 auto;
+    margin-top: 2px;
+    color: var(--status-warn);
+    font-size: 10px;
+    line-height: 1;
+  }
+
+  .staff #profileSheet .profile__hint {
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+
+  .staff #profileSheet .profile__form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .staff #profileSheet .profile__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .staff #profileSheet .profile__fieldlabel {
+    display: block;
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text-soft);
+  }
+
+  .staff #profileSheet .profile__control {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .staff #profileSheet .profile__input {
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 0 48px 0 12px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: var(--rs);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: var(--t-md);
+    line-height: 1.3;
+  }
+
+  .staff #profileSheet .profile__input:focus,
+  .staff #profileSheet .profile__input:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-color: var(--primary);
+  }
+
+  .staff #profileSheet .profile__signout {
+    width: 100%;
+    max-width: 260px;
+    min-height: 48px;
+  }
+
+  /* Shared role and status badges in the profile and staff list. */
+  .staff .rolebadge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 26px;
+    padding: 2px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--status-neutral);
+    color: var(--text-soft);
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .staff .rolebadge--manager {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary-strong);
+  }
+
+  .staff .rolebadge--owner {
+    background: var(--status-warn-bg);
+    border-color: var(--status-warn);
+    color: var(--status-warn);
+  }
+
+  /* ------------------------------------------------- manager staff accounts */
+
+  .staff #profileSheet .staffadmin {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .staff .staffadmin__head {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 1.5fr) minmax(78px, 0.6fr) minmax(108px, 0.8fr) minmax(220px, 1.1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--rs);
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+
+  .staff #profileSheet .stafflist {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .staff #profileSheet .staffrow {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 1.5fr) minmax(78px, 0.6fr) minmax(108px, 0.8fr) minmax(220px, 1.1fr);
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--rs);
+    background: var(--surface);
+  }
+
+  .staff #profileSheet .staffrow__who {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .staff #profileSheet .staffrow__avatar {
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary-strong);
+    font-family: var(--font-display);
+    font-size: var(--t-sm);
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .staff #profileSheet .staffrow__nametext {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .staff #profileSheet .staffrow__name {
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .staff #profileSheet .staffrow__meta {
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    line-height: 1.35;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .staff #profileSheet .staffrow__rolecell,
+  .staff #profileSheet .staffrow__statuscell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .staff #profileSheet .staffrow__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+
+  .staff #profileSheet .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 24px;
+    padding: 2px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--status-neutral);
+    color: var(--text-soft);
+    font-family: var(--font-body);
+    font-size: var(--t-xs);
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .staff #profileSheet .badge--active {
+    background: var(--status-ok-bg);
+    border-color: var(--status-ok);
+    color: var(--status-ok);
+  }
+
+  .staff #profileSheet .badge--active::before {
+    content: '✓';
+    font-weight: 800;
+  }
+
+  .staff #profileSheet .badge--locked {
+    background: var(--status-danger-bg);
+    border-color: var(--status-danger);
+    color: var(--status-danger);
+  }
+
+  .staff #profileSheet .badge--locked::before {
+    content: '■';
+    font-size: 9px;
+    line-height: 1;
+  }
+
+  .staff #profileSheet .badge--temp {
+    background: var(--status-warn-bg);
+    border-color: var(--status-warn);
+    color: var(--status-warn);
+  }
+
+  .staff #profileSheet .badge--you,
+  .staff #profileSheet .badge--viewonly {
+    background: var(--surface-alt);
+    border-color: var(--border);
+    color: var(--text-muted);
+  }
+
+  .staff #profileSheet .staffrow__actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .staff #profileSheet .staffrow__actions:empty {
+    display: none;
+  }
+
+  .staff #profileSheet .staffrow__actions .plate {
+    min-height: var(--tap);
+    padding: 0 12px;
+    font-size: var(--t-sm);
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .staff #profileSheet .stafflist__empty {
+    margin: 0;
+  }
+
+  .staff #profileSheet .stafflist__empty--loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .staff #profileSheet .stafflist__empty--loading::before {
+    content: '';
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--border-strong);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: profile-spin 0.8s linear infinite;
+  }
+
+  @keyframes profile-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .staff #profileSheet .staffadmin__errorbox {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1.5px solid var(--status-danger);
+    border-radius: var(--rs);
+    background: var(--status-danger-bg);
+  }
+
+  .staff #profileSheet .stafflist__error {
+    flex: 1 1 180px;
+    margin: 0;
+    color: var(--status-danger);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .staff #profileSheet .stafflist__retry {
+    min-height: var(--tap);
+    padding: 0 14px;
+    font-size: var(--t-sm);
+  }
+
+  /* ------------------------------------------- sign-in, password and dialogs */
+
+  .staff .login__control--reveal input,
+  .sheetview .signin__form .field__control--reveal > input {
+    padding-right: 48px;
+  }
+
+  .staff .field__reveal,
+  .staff .login__reveal,
+  .sheetview .field__reveal {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .sheetview .field__reveal:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: -4px;
+    border-radius: var(--rs);
+  }
+
+  .sheetview .signin__form {
+    gap: 12px;
+  }
+
+  .sheetview .signin__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .sheetview .signin__label {
+    display: block;
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text-soft);
+  }
+
+  .sheetview .signin__form .field__control--reveal {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .staff .login__error,
+  .sheetview .signin__err {
+    border-radius: var(--rs);
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .staff .login__card .plate[aria-busy='true'],
+  .sheetview .signin__form .plate[aria-busy='true'],
+  .staff #passwordBtn[aria-busy='true'] {
+    background: var(--dbg);
+    border-color: var(--dbg);
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
+  .staff dialog#tempDialog,
+  .staff dialog#signoutDialog {
+    width: min(420px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    padding: 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .staff dialog#tempDialog::backdrop,
+  .staff dialog#signoutDialog::backdrop {
+    background: var(--scrim);
+  }
+
+  .staff #tempDialog .temp__note,
+  .staff #tempDialog .temp__for,
+  .staff #signoutDialog .signout__text {
+    font-family: var(--font-body);
+    line-height: 1.5;
+  }
+
+  .staff #tempDialog .temp__value {
+    margin: 14px 0;
+  }
+
+  .staff #tempDialog .temp__foot,
+  .staff #signoutDialog .signout__foot {
+    gap: 10px;
+  }
+
+  /* --------------------------------------------------- tablet and phone */
+
+  @media (max-width: 899px) {
+    .staff #profileSheet .sheet__inner.profile {
+      width: min(720px, 100%);
+      max-height: min(92svh, 900px);
+    }
+
+    .staff #profileSheet .profile__body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .staff #profileSheet .profile__nav {
+      flex: 0 0 auto;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px;
+      overflow-y: visible;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .staff #profileSheet .profile__navbtn {
+      flex: 0 1 auto;
+      width: auto;
+      min-height: var(--tap);
+      padding: 8px 12px;
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      color: var(--text-soft);
+      font-size: var(--t-sm);
+      text-align: center;
+    }
+
+    .staff #profileSheet .profile__navbtn[aria-current='true'] {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .staff #profileSheet .profile__navbtn[aria-current='true']::before {
+      display: none;
+    }
+
+    .staff #profileSheet .profile__content {
+      padding: 16px;
+    }
+
+    .staff .staffadmin__head {
+      display: none;
+    }
+
+    .staff #profileSheet .staffrow {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas:
+        'who who'
+        'role status'
+        'actions actions';
+      align-items: start;
+      gap: 10px 12px;
+      padding: 12px 14px;
+    }
+
+    .staff #profileSheet .staffrow__who { grid-area: who; }
+    .staff #profileSheet .staffrow__rolecell { grid-area: role; }
+    .staff #profileSheet .staffrow__statuscell { grid-area: status; }
+    .staff #profileSheet .staffrow__actions {
+      grid-area: actions;
+      justify-content: stretch;
+    }
+
+    .staff #profileSheet .staffrow__actions .plate {
+      flex: 1 1 140px;
+    }
+  }
+
+  @media (max-width: 699px) {
+    .staff #profileSheet {
+      align-items: stretch;
+      padding: 0;
+    }
+
+    .staff #profileSheet .sheet__inner.profile {
+      width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    body.staff:has(#panel-summary:not([hidden])) #profileSheet.sheet {
+      align-items: stretch;
+      padding: 0;
+    }
+
+    .staff #profileSheet .profile__head {
+      min-height: 56px;
+      padding: 8px 14px;
+      padding-top: calc(8px + env(safe-area-inset-top, 0));
+    }
+
+    .staff #profileSheet .profile__head h2 {
+      font-size: var(--t-lg);
+    }
+
+    .staff #profileSheet .profile__nav {
+      gap: 6px;
+      padding: 10px 14px;
+    }
+
+    .staff #profileSheet .profile__navbtn {
+      flex: 1 1 auto;
+      min-height: var(--tap);
+      padding: 8px 10px;
+      font-size: var(--t-xs);
+    }
+
+    .staff #profileSheet .profile__content {
+      padding: 14px 14px calc(24px + env(safe-area-inset-bottom, 0));
+    }
+
+    .staff #profileSheet .profile__panel {
+      gap: 14px;
+    }
+
+    .staff #profileSheet .profile__identity {
+      padding: 14px;
+    }
+
+    .staff #profileSheet .profile__name {
+      font-size: var(--t-md);
+    }
+
+    .staff #profileSheet .profile__avatar {
+      width: 46px;
+      height: 46px;
+      font-size: var(--t-md);
+    }
+
+    .staff #profileSheet .profile__group {
+      padding: 12px;
+    }
+
+    .staff #profileSheet .profile__testbtn {
+      flex: 1 1 100%;
+      margin-left: 0;
+    }
+
+    .staff #profileSheet .staffrow {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'who'
+        'role'
+        'status'
+        'actions';
+      gap: 8px;
+    }
+
+    .staff #profileSheet .profile__signout {
+      max-width: none;
+    }
+
+    .staff #profileSheet .staffadmin__errorbox {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .staff #profileSheet .stafflist__retry {
+      width: 100%;
+    }
+
+    .sheetview .signin {
+      width: auto;
+      margin: 24px var(--gutter);
+      padding: 24px 18px;
+    }
+  }
+}

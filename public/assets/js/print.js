@@ -30,6 +30,11 @@ const api = async (path, options) => {
 
 const state = { config: null, i18n: null };
 
+/* Phase 6 sign-in loading label, one English-only block. */
+const SIGNIN_TEXT = Object.freeze({
+  signingIn: 'Signing in…'
+});
+
 /* Only the manager may read /qr.svg (AGENTS.md §4). The page checks the role to
    choose its screen; the server remains the authority that refuses the image. */
 const PRINT_ROLES = ['manager'];
@@ -95,6 +100,8 @@ async function boot() {
   $('sub').textContent = config.brand.address?.en ?? '';
   $('printBtn').textContent = state.i18n.t('staff.printButton');
   $('signinText').textContent = state.i18n.t('staff.printSignInHint');
+  $('signinUserLabel').textContent = state.i18n.t('staff.username');
+  $('signinPassLabel').textContent = state.i18n.t('staff.password');
   $('user').placeholder = state.i18n.t('staff.username');
   $('pw').placeholder = state.i18n.t('staff.password');
   $('go').textContent = state.i18n.t('staff.signIn');
@@ -229,7 +236,13 @@ function wire() {
    */
   $('signinForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    $('err').hidden = true;
+    const err = $('err');
+    const btn = $('go');
+    err.hidden = true;
+    err.textContent = '';
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = SIGNIN_TEXT.signingIn;
     passwordReveal.reset();
     try {
       const res = await fetch('/api/auth/login', {
@@ -242,6 +255,7 @@ function wire() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error ?? 'That username and password do not match.');
       }
+      $('pw').value = '';
       /*
        * Read the session the sign-in just created. A waiter or kitchen account
        * can sign in here, but it still may not print the sheet; say so instead
@@ -252,9 +266,13 @@ function wire() {
       if (staff && !PRINT_ROLES.includes(staff.role)) showDenied(staff);
       else showSheet();
     } catch (ex) {
-      $('err').textContent = ex.message;
-      $('err').hidden = false;
+      err.textContent = ex.message;
+      err.hidden = false;
       passwordReveal.reset();
+    } finally {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      btn.textContent = state.i18n.t('staff.signIn');
     }
   });
 }

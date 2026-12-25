@@ -18,7 +18,7 @@
     "audit": "node scripts/show-audit.js",
     "lint:data": "node scripts/lint-data.js",
     "check:deps": "node scripts/check-deps.js",
-    "test": "node scripts/check-deps.js && node scripts/check-order-ids.js && node scripts/verify-qr.js && node scripts/lint-data.js && node scripts/test-hosting.js && node scripts/check-staff-narrow.js && node scripts/test-board.js && node scripts/test-composer.js && node scripts/test-menu.js && node scripts/test-qr-workspace.js && node scripts/test-v1.js",
+    "test": "node scripts/check-deps.js && node scripts/check-order-ids.js && node scripts/verify-qr.js && node scripts/lint-data.js && node scripts/test-hosting.js && node scripts/check-staff-narrow.js && node scripts/test-board.js && node scripts/test-composer.js && node scripts/test-menu.js && node scripts/test-qr-workspace.js && node scripts/test-profile.js && node scripts/test-v1.js",
     "test:menu": "node scripts/test-menu.js",
     "test:order-ids": "node scripts/check-order-ids.js",
     "test:qr": "node scripts/verify-qr.js",

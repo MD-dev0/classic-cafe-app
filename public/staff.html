@@ -61,7 +61,7 @@
       </div>
     </div>
 
-    <p class="login__error" id="loginError" hidden></p>
+    <p class="login__error" id="loginError" role="alert" hidden></p>
 
     <button class="plate plate--brass plate--block" type="submit" id="loginBtn"></button>
   </form>
@@ -353,8 +353,8 @@
 
 <!-- ============================== profile sheet ============================== -->
 <div class="sheet" id="profileSheet" hidden aria-modal="true" role="dialog" aria-labelledby="profileTitle">
-  <div class="sheet__inner">
-    <header class="sheet__head">
+  <div class="sheet__inner profile">
+    <header class="sheet__head profile__head">
       <button class="sheet__back" type="button" id="profileBack">
         <svg class="sheet__backmark" viewBox="0 0 24 24" width="15" height="15" fill="none"
              stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
@@ -363,102 +363,162 @@
         </svg>
         <span class="visually-hidden" id="profileBackLabel"></span>
       </button>
-      <h2 id="profileTitle"></h2>
+      <div class="profile__headtext">
+        <h2 id="profileTitle"></h2>
+      </div>
     </header>
     <div class="profile__body">
-      <p class="profile__name" id="profileName"></p>
-      <p class="profile__role" id="profileRole"></p>
-      <div class="profile__group">
-        <p class="profile__grouplabel" id="profileLanguageLabel"></p>
-        <div class="langbar langbar--dark" id="profileLangbar" role="group" aria-label="Language"></div>
-      </div>
-      <div class="profile__group">
-        <button class="sw" type="button" id="chimeSw" aria-pressed="false">
-          <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
-          <span class="sw__label" id="chimeSwLabel"></span>
-        </button>
-        <button class="plate" type="button" id="testSoundBtn"></button>
-      </div>
-      <!--
-        Change your own password. Every role gets this, including the owner:
-        it is the only write the owner account has. The current password is
-        required, so somebody holding an unlocked phone cannot take the account.
-      -->
-      <div class="profile__group profile__group--stack">
-        <p class="profile__grouplabel" id="passwordLabel"></p>
-        <form class="profile__form" id="passwordForm" autocomplete="off">
-          <div class="profile__field">
-            <label class="profile__fieldlabel" for="currentPassword">
-              <span id="currentPasswordLabel"></span>
-            </label>
-            <div class="profile__control field__control field__control--reveal">
-              <input class="profile__input" type="password" id="currentPassword"
-                     autocomplete="current-password" required>
-              <button class="field__reveal" type="button" id="currentPasswordReveal"
-                      data-reveal-password="currentPassword" aria-pressed="false">
-                <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-                     aria-hidden="true" focusable="false">
-                  <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
-                  <circle cx="12" cy="12" r="2.75"></circle>
-                  <path data-slash d="M3.2 3.2 20.8 20.8"></path>
-                </svg>
-              </button>
+      <nav class="profile__nav" id="profileNav" aria-label="">
+        <button class="profile__navbtn" type="button" data-profile-section="profile"
+                id="profileNavProfile" aria-controls="profilePanelProfile" aria-current="true"></button>
+        <button class="profile__navbtn" type="button" data-profile-section="preferences"
+                id="profileNavPreferences" aria-controls="profilePanelPreferences"></button>
+        <button class="profile__navbtn" type="button" data-profile-section="security"
+                id="profileNavSecurity" aria-controls="profilePanelSecurity"></button>
+        <button class="profile__navbtn" type="button" data-profile-section="staff"
+                id="profileNavStaff" aria-controls="staffAdmin" hidden></button>
+        <button class="profile__navbtn" type="button" data-profile-section="access"
+                id="profileNavAccess" aria-controls="profilePanelAccess"></button>
+      </nav>
+      <div class="profile__content" id="profileContent">
+        <section class="profile__panel" data-profile-panel="profile" id="profilePanelProfile"
+                 aria-labelledby="profileTitle">
+          <h3 class="profile__sectiontitle" id="profileSectionTitle"></h3>
+          <div class="profile__identity">
+            <span class="profile__avatar" id="profileAvatar" aria-hidden="true"></span>
+            <div class="profile__identitytext">
+              <p class="profile__name" id="profileName"></p>
+              <p class="profile__username">
+                <span class="profile__usernamelabel" id="profileUsernameLabel"></span>
+                <span id="profileUsername"></span>
+              </p>
             </div>
           </div>
-          <div class="profile__field">
-            <label class="profile__fieldlabel" for="newPassword">
-              <span id="newPasswordLabel"></span>
-            </label>
-            <div class="profile__control field__control field__control--reveal">
-              <input class="profile__input" type="password" id="newPassword"
-                     autocomplete="new-password" minlength="8" required>
-              <button class="field__reveal" type="button" id="newPasswordReveal"
-                      data-reveal-password="newPassword" aria-pressed="false">
-                <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-                     aria-hidden="true" focusable="false">
-                  <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
-                  <circle cx="12" cy="12" r="2.75"></circle>
-                  <path data-slash d="M3.2 3.2 20.8 20.8"></path>
-                </svg>
-              </button>
+          <div class="profile__rolerow">
+            <span class="profile__grouplabel" id="profileRoleLabel"></span>
+            <p class="profile__role rolebadge" id="profileRole"></p>
+          </div>
+        </section>
+
+        <section class="profile__panel" data-profile-panel="preferences" id="profilePanelPreferences"
+                 aria-labelledby="profilePrefsTitle" hidden>
+          <h3 class="profile__sectiontitle" id="profilePrefsTitle"></h3>
+          <div class="profile__group">
+            <p class="profile__grouplabel" id="profileLanguageLabel"></p>
+            <div class="langbar langbar--dark profile__langbar" id="profileLangbar"
+                 role="group" aria-label="Language"></div>
+          </div>
+          <div class="profile__group profile__group--sound">
+            <button class="sw profile__switch" type="button" id="chimeSw" aria-pressed="false">
+              <span class="sw__track" aria-hidden="true"><span class="sw__knob"></span></span>
+              <span class="sw__label" id="chimeSwLabel"></span>
+            </button>
+            <span class="profile__soundstate" id="chimeState"></span>
+            <button class="plate plate--quiet profile__testbtn" type="button" id="testSoundBtn"></button>
+          </div>
+        </section>
+
+        <!--
+          Change your own password. Every role gets this, including the owner:
+          it is the only write the owner account has. The current password is
+          required, so somebody holding an unlocked phone cannot take the account.
+        -->
+        <section class="profile__panel" data-profile-panel="security" id="profilePanelSecurity"
+                 aria-labelledby="passwordLabel" hidden>
+          <h3 class="profile__sectiontitle" id="passwordLabel"></h3>
+          <p class="profile__notice" id="forcedPasswordNote" role="status" hidden></p>
+          <form class="profile__form" id="passwordForm" autocomplete="off">
+            <div class="profile__field">
+              <label class="profile__fieldlabel" for="currentPassword">
+                <span id="currentPasswordLabel"></span>
+              </label>
+              <div class="profile__control field__control field__control--reveal">
+                <input class="profile__input" type="password" id="currentPassword"
+                       autocomplete="current-password" required>
+                <button class="field__reveal" type="button" id="currentPasswordReveal"
+                        data-reveal-password="currentPassword" aria-pressed="false">
+                  <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+                       stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+                       aria-hidden="true" focusable="false">
+                    <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+                    <circle cx="12" cy="12" r="2.75"></circle>
+                    <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="profile__field">
+              <label class="profile__fieldlabel" for="newPassword">
+                <span id="newPasswordLabel"></span>
+              </label>
+              <div class="profile__control field__control field__control--reveal">
+                <input class="profile__input" type="password" id="newPassword"
+                       autocomplete="new-password" minlength="8" required>
+                <button class="field__reveal" type="button" id="newPasswordReveal"
+                        data-reveal-password="newPassword" aria-pressed="false">
+                  <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+                       stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+                       aria-hidden="true" focusable="false">
+                    <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+                    <circle cx="12" cy="12" r="2.75"></circle>
+                    <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="profile__field">
+              <label class="profile__fieldlabel" for="confirmPassword">
+                <span id="confirmPasswordLabel"></span>
+              </label>
+              <div class="profile__control field__control field__control--reveal">
+                <input class="profile__input" type="password" id="confirmPassword"
+                       autocomplete="new-password" minlength="8" required>
+                <button class="field__reveal" type="button" id="confirmPasswordReveal"
+                        data-reveal-password="confirmPassword" aria-pressed="false">
+                  <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
+                       stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+                       aria-hidden="true" focusable="false">
+                    <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
+                    <circle cx="12" cy="12" r="2.75"></circle>
+                    <path data-slash d="M3.2 3.2 20.8 20.8"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <p class="profile__msg" id="passwordMsg" hidden></p>
+            <button class="plate plate--brass plate--block" type="submit" id="passwordBtn"></button>
+          </form>
+        </section>
+
+        <!--
+          Manager-only staff controls. The server refuses every other role and
+          refuses a manager resetting another manager, the owner, or themselves.
+        -->
+        <section class="profile__panel profile__panel--staff" data-profile-panel="staff"
+                 id="staffAdmin" aria-labelledby="staffAdminLabel" hidden>
+          <h3 class="profile__sectiontitle" id="staffAdminLabel"></h3>
+          <p class="profile__hint" id="staffAdminHint"></p>
+          <div class="staffadmin">
+            <div class="staffadmin__head" id="staffTableHead" aria-hidden="true">
+              <span id="staffColWho"></span>
+              <span id="staffColRole"></span>
+              <span id="staffColStatus"></span>
+              <span id="staffColActions"></span>
+            </div>
+            <ul class="stafflist" id="staffList"></ul>
+            <div class="staffadmin__errorbox" id="staffListErrorBox" hidden>
+              <p class="stafflist__error" id="staffListError" role="alert"></p>
+              <button class="plate plate--quiet stafflist__retry" type="button" id="staffRetry"></button>
             </div>
           </div>
-          <div class="profile__field">
-            <label class="profile__fieldlabel" for="confirmPassword">
-              <span id="confirmPasswordLabel"></span>
-            </label>
-            <div class="profile__control field__control field__control--reveal">
-              <input class="profile__input" type="password" id="confirmPassword"
-                     autocomplete="new-password" minlength="8" required>
-              <button class="field__reveal" type="button" id="confirmPasswordReveal"
-                      data-reveal-password="confirmPassword" aria-pressed="false">
-                <svg class="field__eye" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-                     aria-hidden="true" focusable="false">
-                  <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"></path>
-                  <circle cx="12" cy="12" r="2.75"></circle>
-                  <path data-slash d="M3.2 3.2 20.8 20.8"></path>
-                </svg>
-              </button>
-            </div>
-          </div>
-          <p class="profile__msg" id="passwordMsg" hidden></p>
-          <button class="plate plate--brass plate--block" type="submit" id="passwordBtn"></button>
-        </form>
-      </div>
-      <!--
-        Manager-only staff controls. The server refuses every other role and
-        refuses a manager resetting another manager, the owner, or themselves.
-      -->
-      <div class="profile__group profile__group--stack" id="staffAdmin" hidden>
-        <p class="profile__grouplabel" id="staffAdminLabel"></p>
-        <p class="profile__hint" id="staffAdminHint"></p>
-        <ul class="stafflist" id="staffList"></ul>
-      </div>
-      <div class="profile__group">
-        <button class="plate plate--block plate--quiet" type="button" id="signOutBtn"></button>
+        </section>
+
+        <section class="profile__panel" data-profile-panel="access" id="profilePanelAccess"
+                 aria-labelledby="profileAccessTitle" hidden>
+          <h3 class="profile__sectiontitle" id="profileAccessTitle"></h3>
+          <p class="profile__hint" id="profileAccessHint"></p>
+          <button class="plate plate--block plate--quiet profile__signout" type="button" id="signOutBtn"></button>
+        </section>
       </div>
     </div>
   </div>

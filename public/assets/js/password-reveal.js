@@ -19,24 +19,31 @@ export function setPasswordShown(input, button, shown) {
   if (!input || !button) return;
   const next = shown === true;
   const inputFocused = typeof document !== 'undefined' && document.activeElement === input;
-  let start = 0;
-  let end = 0;
-  let scroll = 0;
-  if (inputFocused) {
-    try {
-      start = input.selectionStart ?? 0;
-      end = input.selectionEnd ?? 0;
-      scroll = input.scrollLeft;
-    } catch { /* not a selectable field in this environment */ }
-  }
+  let start = null;
+  let end = null;
+  let scroll = null;
+  try {
+    if (typeof input.selectionStart === 'number' && typeof input.selectionEnd === 'number') {
+      start = input.selectionStart;
+      end = input.selectionEnd;
+    }
+    if (typeof input.scrollLeft === 'number') scroll = input.scrollLeft;
+  } catch { /* not a selectable field in this environment */ }
   input.type = next ? 'text' : 'password';
   button.setAttribute('aria-pressed', String(next));
   button.setAttribute('aria-label', next ? PASSWORD_TEXT.hide : PASSWORD_TEXT.show);
-  if (inputFocused) {
-    input.focus({ preventScroll: true });
-    try { input.setSelectionRange(start, end); } catch { /* ignore */ }
-    input.scrollLeft = scroll;
-  }
+  /*
+   * Keep the caret/selection and horizontal scroll across the type change,
+   * whoever holds focus. Only refocus when the input already had it, so a
+   * press on the eye button does not pull focus out of the button.
+   */
+  if (inputFocused) input.focus({ preventScroll: true });
+  try {
+    if (start !== null && typeof input.setSelectionRange === 'function') {
+      input.setSelectionRange(start, end);
+    }
+  } catch { /* ignore */ }
+  if (scroll !== null) input.scrollLeft = scroll;
 }
 
 export function initPasswordReveals(root = document) {

@@ -270,6 +270,47 @@ const QR_TEXT = Object.freeze({
   privateBase: 'The configured QR base URL is a local or private address, so printed codes would only open on this machine. Set qr.baseUrl in the venue config or QR_BASE_URL to the public menu address, then reload.'
 });
 
+/*
+ * Phase 6 profile, staff-account and sign-in labels. English only for the same
+ * recorded V1 exception; existing labels keep coming from the venue copy tree
+ * and these sit in one frozen block so translating the new chrome later is one
+ * edit.
+ */
+const PROFILE_TEXT = Object.freeze({
+  settingsTitle: 'Profile and settings',
+  sectionsLabel: 'Profile sections',
+  preferences: 'Preferences',
+  security: 'Password and security',
+  access: 'Account access',
+  role: 'Role',
+  active: 'Active',
+  resetPassword: 'Reset password',
+  resetFor: 'Reset password for {name}',
+  unlockFor: 'Unlock account for {name}',
+  you: 'You',
+  viewOnly: 'View only',
+  loadingStaff: 'Loading staff accounts…',
+  loadStaffError: 'Could not load staff accounts.',
+  retry: 'Try again',
+  on: 'On',
+  off: 'Off',
+  forcedPassword: 'You must set a new password to continue.',
+  signOutHint: 'End this session on this device. You will need your password to sign in again.',
+  signingIn: 'Signing in…',
+  updating: 'Updating…',
+  colWho: 'Staff',
+  colRole: 'Role',
+  colStatus: 'Status',
+  colActions: 'Actions'
+});
+
+const ROLE_LABELS = Object.freeze({
+  waiter: 'Waiter',
+  kitchen: 'Kitchen',
+  manager: 'Manager',
+  owner: 'Owner'
+});
+
 const POLL_MS = 4000;
 const POLL_TIMEOUT_MS = 8000;
 /* Back off 4 -> 8 -> 16 -> 30 s after consecutive poll failures, reset on success. */
@@ -320,6 +361,7 @@ const state = {
   /* A temporary password opens a restricted session: password or sign out only. */
   forcedPassword: false,
   staffRows: [],
+  profileSection: 'profile',
   /* Filled on sign-in from ROLE_TABS; empty means "no board for this role". */
   tabs: [],
   /* Filled on sign-in from the session's allowedMoves: the server owns the matrix. */
@@ -554,6 +596,20 @@ function showLogin() {
   if ($('tempDialog').open) closeTempDialog();
   if ($('photoDialog').open) closePhotoEditor(true);
   if ($('historyDetail')?.open) $('historyDetail').close();
+  state.profileSection = 'profile';
+  const err = $('loginError');
+  if (err) {
+    err.hidden = true;
+    err.textContent = '';
+  }
+  const pw = $('password');
+  if (pw) pw.value = '';
+  const loginBtn = $('loginBtn');
+  if (loginBtn) {
+    loginBtn.disabled = false;
+    loginBtn.removeAttribute('aria-busy');
+    loginBtn.textContent = state.i18n.t('staff.signIn');
+  }
   $('login').hidden = false;
   $('app').hidden = true;
 }
@@ -634,29 +690,114 @@ function openComposerFromQuery() {
 }
 
 /*
- * Profile sheet copy. Set once at sign-in and repainted whenever the language
- * changes, so every label and button is readable in the venue's language.
+ * Profile sheet copy and navigation. Set once at sign-in and repainted
+ * whenever the language changes, so every label and button is readable in the
+ * venue's language. New Phase 6 chrome text lives in PROFILE_TEXT; existing
+ * copy keys keep their translations from config.json.
  */
+function profileSections() {
+  const sections = ['profile', 'preferences', 'security'];
+  if (state.staff?.role === 'manager' && !state.forcedPassword) sections.push('staff');
+  sections.push('access');
+  return state.forcedPassword ? ['security', 'access'] : sections;
+}
+
+function profileInitial(name) {
+  const chars = [...String(name ?? '').trim()];
+  return chars.length ? chars[0].toLocaleUpperCase() : '?';
+}
+
+function setProfileSection(section) {
+  const allowed = profileSections();
+  const next = allowed.includes(section) ? section : allowed[0];
+  state.profileSection = next;
+  for (const button of document.querySelectorAll('[data-profile-section]')) {
+    const visible = allowed.includes(button.dataset.profileSection);
+    button.hidden = !visible;
+    button.setAttribute('aria-current', String(button.dataset.profileSection === next));
+  }
+  for (const panel of document.querySelectorAll('[data-profile-panel]')) {
+    const visible = allowed.includes(panel.dataset.profilePanel);
+    panel.hidden = !visible || panel.dataset.profilePanel !== next;
+  }
+  $('staffAdmin').hidden = !allowed.includes('staff') || next !== 'staff';
+  const content = $('profileContent');
+  if (content) content.scrollTop = 0;
+}
+
+function paintSoundState() {
+  const stateEl = $('chimeState');
+  const sw = $('chimeSw');
+  if (stateEl) stateEl.textContent = state.soundOn ? PROFILE_TEXT.on : PROFILE_TEXT.off;
+  if (sw) {
+    const label = $('chimeSwLabel')?.textContent ?? '';
+    sw.setAttribute('aria-label', `${label}: ${stateEl?.textContent ?? ''}`.trim());
+  }
+}
+
 function paintProfile() {
   const { i18n } = state;
+  const staff = state.staff;
+  const role = staff?.role ?? '';
+  const forced = !!state.forcedPassword;
+
+  $('profileTitle').textContent = forced
+    ? copyText('staff.setPasswordTitle', 'Set a new password')
+    : PROFILE_TEXT.settingsTitle;
+  $('profileBackLabel').textContent = copyText('staff.close', 'Close');
+  $('profileNav').setAttribute('aria-label', PROFILE_TEXT.sectionsLabel);
+  $('profileNavProfile').textContent = i18n.t('staff.profile');
+  $('profileNavPreferences').textContent = PROFILE_TEXT.preferences;
+  $('profileNavSecurity').textContent = PROFILE_TEXT.security;
+  $('profileNavStaff').textContent = copyText('staff.staffAccounts', 'Staff accounts');
+  $('profileNavAccess').textContent = PROFILE_TEXT.access;
+
+  $('profileSectionTitle').textContent = i18n.t('staff.profile');
+  $('profilePrefsTitle').textContent = PROFILE_TEXT.preferences;
+  $('profileAccessTitle').textContent = PROFILE_TEXT.access;
+  $('profileRoleLabel').textContent = PROFILE_TEXT.role;
+  $('profileUsernameLabel').textContent = i18n.t('staff.username');
+
+  $('profileName').textContent = staff?.name ?? '';
+  $('profileUsername').textContent = staff?.username ?? '';
+  $('profileAvatar').textContent = profileInitial(staff?.name || staff?.username || '');
+  const roleText = roleLabel(role);
+  $('profileRole').textContent = role === 'owner' ? `${roleText} · ${PROFILE_TEXT.viewOnly}` : roleText;
+  $('profileRole').dataset.role = role || 'unknown';
+
   $('profileLanguageLabel').textContent = i18n.t('staff.language');
   $('chimeSwLabel').textContent = i18n.t('staff.chime');
   $('testSoundBtn').textContent = i18n.t('staff.testSound');
-  $('signOutBtn').textContent = i18n.t('staff.signOut');
-  paintSignOutDialog();
+  paintSoundState();
 
   $('passwordLabel').textContent = copyText('staff.changePassword', 'Change password');
   $('currentPasswordLabel').textContent = copyText('staff.currentPassword', 'Current password');
   $('newPasswordLabel').textContent = copyText('staff.newPassword', 'New password');
   $('confirmPasswordLabel').textContent = copyText('staff.confirmPassword', 'Confirm new password');
   $('passwordBtn').textContent = copyText('staff.updatePassword', 'Update password');
+  const forcedNote = $('forcedPasswordNote');
+  forcedNote.textContent = forced ? PROFILE_TEXT.forcedPassword : '';
+  forcedNote.hidden = !forced;
 
   $('staffAdminLabel').textContent = copyText('staff.staffAccounts', 'Staff accounts');
   $('staffAdminHint').textContent = copyText(
     'staff.staffAdminHint',
     'Reset a waiter or kitchen password, or unlock a locked account. A temporary password is shown once.'
   );
-  $('staffAdmin').hidden = state.staff?.role !== 'manager' || state.forcedPassword;
+  $('staffColWho').textContent = PROFILE_TEXT.colWho;
+  $('staffColRole').textContent = PROFILE_TEXT.colRole;
+  $('staffColStatus').textContent = PROFILE_TEXT.colStatus;
+  $('staffColActions').textContent = PROFILE_TEXT.colActions;
+  $('staffRetry').textContent = PROFILE_TEXT.retry;
+
+  $('profileAccessHint').textContent = PROFILE_TEXT.signOutHint;
+  $('signOutBtn').textContent = i18n.t('staff.signOut');
+  paintSignOutDialog();
+
+  if (forced) state.profileSection = 'security';
+  const allowed = profileSections();
+  if (!allowed.includes(state.profileSection)) state.profileSection = allowed[0];
+  setProfileSection(state.profileSection);
 }
 
 /*
@@ -723,6 +864,7 @@ function renderLangbar() {
   if (!bars.length) return;
   for (const bar of bars) {
     bar.innerHTML = '';
+    bar.setAttribute('aria-label', state.i18n.t('staff.language'));
     for (const lang of state.i18n.languages) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -1375,6 +1517,7 @@ function paintSwitches() {
   const chimeSw = $('chimeSw');
   if (pauseSw) pauseSw.setAttribute('aria-pressed', String(state.settings.orderingPaused));
   if (chimeSw) chimeSw.setAttribute('aria-pressed', String(state.soundOn));
+  paintSoundState();
   paintPauseBar();
   paintMenuStatus();
   paintOffline();
@@ -3033,6 +3176,8 @@ document.addEventListener('visibilitychange', () => {
 /* ------------------------------------------------------ profile & sign out */
 
 function openProfile() {
+  passwordReveal.reset();
+  state.profileSection = state.forcedPassword ? 'security' : 'profile';
   $('profileSheet').hidden = false;
   $('profileBack').focus({ preventScroll: true });
   paintSwitches();
@@ -3067,6 +3212,8 @@ async function changeOwnPassword(event) {
     return;
   }
   btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  btn.textContent = PROFILE_TEXT.updating;
   paintPasswordMessage('');
   try {
     await apiJson('/api/auth/change-password', {
@@ -3097,55 +3244,92 @@ async function changeOwnPassword(event) {
     paintPasswordMessage(message, 'bad');
   } finally {
     btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    btn.textContent = copyText('staff.updatePassword', 'Update password');
   }
 }
 
 /* ------------------------------------------------------- staff controls */
 
 function roleLabel(role) {
-  return role ?? 'no access';
+  if (!role) return 'No access';
+  return ROLE_LABELS[role] ?? String(role);
 }
 
 function staffBadges(row, locked) {
   const bits = [];
   if (locked) bits.push(`<span class="badge badge--locked">${escapeHtml(copyText('staff.locked', 'Locked'))}</span>`);
+  else bits.push(`<span class="badge badge--active">${escapeHtml(PROFILE_TEXT.active)}</span>`);
   if (row.mustChangePassword) {
     bits.push(`<span class="badge badge--temp">${escapeHtml(copyText('staff.mustChangePassword', 'Must change password'))}</span>`);
   }
-  return bits.length ? `<span class="staffrow__badges">${bits.join('')}</span>` : '';
+  return `<span class="staffrow__badges">${bits.join('')}</span>`;
 }
 
 function renderStaffList(rows) {
   const list = $('staffList');
+  list.removeAttribute('aria-busy');
+  $('staffListErrorBox').hidden = true;
   list.innerHTML = '';
   if (!Array.isArray(rows) || rows.length === 0) {
     list.innerHTML = `<li class="stafflist__empty">${escapeHtml(copyText('staff.noStaff', 'No staff accounts.'))}</li>`;
     return;
   }
-  const resetLabel = copyText('staff.resetPassword', 'Reset');
+  const self = state.staff?.username;
   const unlockLabel = copyText('staff.unlock', 'Unlock');
   for (const row of rows) {
     const locked = row.lockedUntil && Date.parse(row.lockedUntil) > Date.now();
     const manageable = row.role === 'waiter' || row.role === 'kitchen';
+    const displayName = row.name || row.username;
+    const role = row.role ?? '';
+    const roleKey = ROLE_LABELS[role] ? role : 'unknown';
+    const extras = [];
+    if (row.username === self) extras.push(`<span class="badge badge--you">${escapeHtml(PROFILE_TEXT.you)}</span>`);
+    if (role === 'owner') extras.push(`<span class="badge badge--viewonly">${escapeHtml(PROFILE_TEXT.viewOnly)}</span>`);
     const li = document.createElement('li');
     li.className = 'staffrow';
+    li.dataset.role = roleKey;
     li.innerHTML = `
       <span class="staffrow__who">
-        <span class="staffrow__name">${escapeHtml(row.name || row.username)}</span>
-        <span class="staffrow__meta">${escapeHtml(row.username)} · ${escapeHtml(roleLabel(row.role))}</span>
-        ${staffBadges(row, locked)}
+        <span class="staffrow__avatar" aria-hidden="true">${escapeHtml(profileInitial(displayName))}</span>
+        <span class="staffrow__nametext">
+          <span class="staffrow__name">${escapeHtml(displayName)}</span>
+          <span class="staffrow__meta">${escapeHtml(row.username)}</span>
+        </span>
       </span>
-      ${manageable ? `
-        <span class="staffrow__actions">
-          <button class="plate" type="button" data-reset="${escapeHtml(row.username)}">${escapeHtml(resetLabel)}</button>
-          ${locked ? `<button class="plate plate--quiet" type="button" data-unlock="${escapeHtml(row.username)}">${escapeHtml(unlockLabel)}</button>` : ''}
-        </span>` : ''}
+      <span class="staffrow__rolecell">
+        <span class="staffrow__role rolebadge rolebadge--${roleKey}">${escapeHtml(roleLabel(role))}</span>
+        ${extras.join('')}
+      </span>
+      <span class="staffrow__statuscell">${staffBadges(row, locked)}</span>
+      <span class="staffrow__actions">${manageable ? `
+        <button class="plate staffrow__reset" type="button" data-reset="${escapeHtml(row.username)}"
+          aria-label="${escapeHtml(PROFILE_TEXT.resetFor.replace('{name}', displayName))}">${escapeHtml(PROFILE_TEXT.resetPassword)}</button>
+        ${locked ? `<button class="plate plate--quiet staffrow__unlock" type="button" data-unlock="${escapeHtml(row.username)}"
+          aria-label="${escapeHtml(PROFILE_TEXT.unlockFor.replace('{name}', displayName))}">${escapeHtml(unlockLabel)}</button>` : ''}` : ''}</span>
     `;
     list.append(li);
   }
 }
 
+function renderStaffLoading() {
+  const list = $('staffList');
+  $('staffListErrorBox').hidden = true;
+  list.setAttribute('aria-busy', 'true');
+  list.innerHTML = `<li class="stafflist__empty stafflist__empty--loading" role="status">${escapeHtml(PROFILE_TEXT.loadingStaff)}</li>`;
+}
+
+function renderStaffError() {
+  const list = $('staffList');
+  list.removeAttribute('aria-busy');
+  list.innerHTML = '';
+  $('staffListError').textContent = PROFILE_TEXT.loadStaffError;
+  $('staffRetry').textContent = PROFILE_TEXT.retry;
+  $('staffListErrorBox').hidden = false;
+}
+
 async function loadStaffList() {
+  renderStaffLoading();
   try {
     const { staff } = await apiJson('/api/staff');
     state.staffRows = staff;
@@ -3156,7 +3340,7 @@ async function loadStaffList() {
       return;
     }
     state.staffRows = [];
-    renderStaffList([]);
+    renderStaffError();
   }
 }
 
@@ -3673,8 +3857,12 @@ function wire() {
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const err = $('loginError');
+    const btn = $('loginBtn');
     err.hidden = true;
-    $('loginBtn').disabled = true;
+    err.textContent = '';
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = PROFILE_TEXT.signingIn;
     passwordReveal.reset();
     try {
       const { staff, allowedMoves } = await apiJson('/api/auth/login', {
@@ -3688,8 +3876,11 @@ function wire() {
     } catch (ex) {
       err.textContent = ex.message;
       err.hidden = false;
+      passwordReveal.reset();
     } finally {
-      $('loginBtn').disabled = false;
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      btn.textContent = state.i18n.t('staff.signIn');
     }
   });
 
@@ -3828,6 +4019,15 @@ function wire() {
 
   $('profileBtn').addEventListener('click', openProfile);
   $('profileBack').addEventListener('click', closeProfile);
+  $('profileSheet').addEventListener('click', (e) => {
+    if (e.target === $('profileSheet')) closeProfile();
+  });
+  $('profileNav').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-profile-section]');
+    if (!button || button.hidden) return;
+    passwordReveal.reset();
+    setProfileSection(button.dataset.profileSection);
+  });
   $('passwordForm').addEventListener('submit', changeOwnPassword);
 
   /*
@@ -3842,6 +4042,7 @@ function wire() {
     const unlock = e.target.closest('[data-unlock]');
     if (unlock) return unlockStaff(unlock.dataset.unlock);
   });
+  $('staffRetry').addEventListener('click', loadStaffList);
 
   $('tempCopy').addEventListener('click', copyTempPassword);
   $('tempClose').addEventListener('click', closeTempDialog);
@@ -3859,9 +4060,14 @@ function wire() {
     soundBanner();
   });
   $('signOutBtn').addEventListener('click', () => {
+    passwordReveal.reset();
     const d = $('signoutDialog');
-    if (typeof d.showModal === 'function') d.showModal();
-    else d.hidden = false;
+    if (typeof d.showModal === 'function') {
+      d.showModal();
+      $('signoutStay').focus();
+    } else {
+      d.hidden = false;
+    }
   });
   $('signoutStay').addEventListener('click', () => {
     const d = $('signoutDialog');
