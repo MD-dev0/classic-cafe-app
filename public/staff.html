@@ -215,53 +215,61 @@
   </section>
 
   <!-- ============================== history ============================== -->
-  <section class="panel hist" id="panel-history" hidden>
-    <header class="panel__head">
-      <h2 class="panel__title" id="historyTitle"></h2>
-    </header>
-    <div class="panel__summary" id="historySummary" hidden></div>
-    <form class="hist__filters" id="historyFilters">
-      <div class="hist__field">
-        <label class="hist__label" for="hDate" id="hDateLabel"></label>
-        <input type="date" id="hDate" autocomplete="off">
+  <section class="panel hist" id="panel-history" hidden aria-labelledby="historyTitle">
+    <div class="hist__inner">
+      <header class="histhead">
+        <div class="histhead__id">
+          <h2 class="panel__title hist__h1" id="historyTitle"></h2>
+        </div>
+        <div class="hist__summary" id="historySummary" aria-live="polite" hidden></div>
+      </header>
+      <form class="hist__filters" id="historyFilters" role="search">
+        <div class="hist__field hist__field--date">
+          <label class="hist__label" for="hDate" id="hDateLabel"></label>
+          <input type="date" id="hDate" autocomplete="off">
+        </div>
+        <div class="hist__field hist__field--ref">
+          <label class="hist__label" for="hRef" id="hRefLabel"></label>
+          <input type="search" id="hRef" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" spellcheck="false" enterkeyhint="search">
+        </div>
+        <div class="hist__field hist__field--place">
+          <label class="hist__label" for="hPlace" id="hPlaceLabel"></label>
+          <input type="search" id="hPlace" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" spellcheck="false">
+        </div>
+        <div class="hist__field hist__field--status">
+          <span class="hist__label" id="hStatusLabel"></span>
+          <div class="hist__statusfilter" id="historyStatusFilter" role="group" aria-labelledby="hStatusLabel"></div>
+        </div>
+        <div class="hist__filteractions">
+          <button class="plate plate--quiet" type="button" id="hClearBtn"></button>
+          <button class="plate plate--brass" type="submit" id="hFindBtn"></button>
+        </div>
+      </form>
+      <div class="hist__meta">
+        <p class="hist__count" id="hCount" aria-live="polite"></p>
+        <p class="hist__more" id="hMore" hidden></p>
       </div>
-      <div class="hist__field">
-        <label class="hist__label" for="hRef" id="hRefLabel"></label>
-        <input type="search" id="hRef" autocomplete="off" autocapitalize="none"
-               autocorrect="off" spellcheck="false">
+      <div class="hist__tablewrap">
+        <table class="hist__table">
+          <thead>
+            <tr>
+              <th scope="col" id="hhRef"></th>
+              <th scope="col" id="hhWhen"></th>
+              <th scope="col" id="hhPlace"></th>
+              <th scope="col" id="hhStaff"></th>
+              <th scope="col" id="hhItems"></th>
+              <th scope="col" id="hhWait"></th>
+              <th scope="col" class="hist__th--total" id="hhTotal"></th>
+              <th scope="col" class="hist__th--status" id="hhStatus"></th>
+            </tr>
+          </thead>
+          <tbody id="hRows"></tbody>
+        </table>
       </div>
-      <div class="hist__field">
-        <label class="hist__label" for="hPlace" id="hPlaceLabel"></label>
-        <input type="search" id="hPlace" autocomplete="off" autocapitalize="none"
-               autocorrect="off" spellcheck="false">
-      </div>
-      <div class="hist__statusfilter" id="historyStatusFilter" role="group" aria-label="Status filter"></div>
-      <div class="hist__filteractions">
-        <button class="plate" type="button" id="hClearBtn"></button>
-        <button class="plate plate--brass" type="button" id="hFindBtn"></button>
-      </div>
-    </form>
-    <p class="hist__count" id="hCount" aria-live="polite"></p>
-    <p class="hist__more" id="hMore" hidden></p>
-    <div class="hist__tablewrap">
-      <table class="hist__table">
-        <thead>
-          <tr>
-            <th scope="col" id="hhRef"></th>
-            <th scope="col" id="hhDate"></th>
-            <th scope="col" id="hhCreated"></th>
-            <th scope="col" id="hhDelivered"></th>
-            <th scope="col" id="hhTook"></th>
-            <th scope="col" id="hhWait"></th>
-            <th scope="col" id="hhPlace"></th>
-            <th scope="col" id="hhItems"></th>
-            <th scope="col" id="hhStatus"></th>
-          </tr>
-        </thead>
-        <tbody id="hRows"></tbody>
-      </table>
+      <p class="hist__empty" id="hEmpty" hidden></p>
     </div>
-    <p class="hist__empty" id="hEmpty" hidden></p>
   </section>
 
   <!-- ============================== codes (QR sheet) ============================== -->
@@ -282,6 +290,23 @@
     </header>
     <p class="panel__note" id="summaryNote"></p>
   </section>
+
+  <!-- ============================== history detail ============================== -->
+  <dialog class="hist__detail" id="historyDetail" aria-labelledby="historyDetailTitle">
+    <header class="hist__detailhead">
+      <div class="hist__detailheading">
+        <p class="hist__detailkicker" id="historyDetailKicker"></p>
+        <h2 class="hist__detailtitle" id="historyDetailTitle"></h2>
+      </div>
+      <button class="hist__detailclose" type="button" id="historyDetailClose">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false">
+          <path d="M6 6l12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </header>
+    <div class="hist__detailbody" id="historyDetailBody"></div>
+  </dialog>
 
 </div>
 

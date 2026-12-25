@@ -28,7 +28,7 @@
 
 import { applyTheme, renderLogo, escapeHtml } from './theme.js';
 import {
-  makeI18n, fulfilment, deliveredClock, createdClock, deliveredDate, elapsed
+  makeI18n, makeMoney, fulfilment, deliveredClock, createdClock, deliveredDate, elapsed
 } from './i18n.js';
 import { initPasswordReveals } from './password-reveal.js';
 
@@ -49,7 +49,11 @@ const HISTORY_ROLES = ['waiter', 'kitchen', 'manager'];
 const HISTORY_TEXT = Object.freeze({
   takeaway: 'Takeaway',
   receipt: 'Receipt',
-  receiptFor: 'Receipt for {id}'
+  receiptFor: 'Receipt for {id}',
+  details: 'Order details',
+  staff: 'Staff',
+  sentAt: 'Sent at',
+  openDetails: 'View details for {id}'
 });
 
 /* Only these two roles may read a receipt; the server enforces it too. */
@@ -58,11 +62,13 @@ const RECEIPT_ROLES = ['waiter', 'manager'];
 const state = {
   config: null,
   i18n: null,
+  money: null,
   staff: null,
   orders: [],
   historyFilter: 'all',   // 'all' or 'delivered' - client-side; the API exposes
                           // delivered events (membership by event), and Cancelled
                           // is deliberately not added yet.
+  selectedOrderId: null,
   loading: false
 };
 
@@ -88,6 +94,7 @@ async function boot() {
   }
   state.config = config;
   applyTheme(config);
+  state.money = makeMoney(config);
 
   /*
    * No phone-language guessing here, exactly as on the board: a waiter opening
@@ -127,6 +134,7 @@ async function boot() {
  * offers a way back, so nobody is left on a blank screen or a misleading zero.
  */
 function showDenied() {
+  closeHistoryDetail();
   $('hist').hidden = true;
   $('login').hidden = true;
   const denied = $('denied');
@@ -158,13 +166,14 @@ function paintChrome() {
   $('pageIntro').textContent = i18n.t('staff.historyIntro');
 
   // With no rooms configured the place filter uses the table label from copy.
-  const placeKey = (config.locations?.rooms ?? []).length > 0 ? 'staff.historyFilterPlace' : 'guest.tableLabel';
+  const placeKey = placeFilterKey();
 
   // Filter labels and column headings, all from copy.
   $('fDateLabel').textContent = i18n.t('staff.historyFilterDate');
   $('fRefLabel').textContent = i18n.t('staff.historyFilterRef');
   $('fPlaceLabel').textContent = i18n.t(placeKey);
   $('clearBtn').textContent = i18n.t('staff.historyClear');
+  $('findBtn').textContent = i18n.t('staff.historySearch');
   $('empty').textContent = i18n.t('staff.historyEmpty');
 
   $('histStatusLabel').textContent = i18n.t('staff.historyFilterStatus');
@@ -175,20 +184,27 @@ function paintChrome() {
 
   const head = (id, key) => { $(id).textContent = i18n.t(key); };
   head('hRef', 'staff.historyFilterRef');
-  head('hDate', 'staff.historyFilterDate');
-  head('hCreated', 'staff.sinceSent');
-  head('hDelivered', 'staff.deliveredAt');
-  head('hTook', 'staff.fulfilment');
-  head('hWait', 'staff.waiting');
+  head('hWhen', 'staff.historyFilterDate');
   head('hPlace', placeKey);
+  $('hStaff').textContent = HISTORY_TEXT.staff;
   head('hItems', 'guest.items');
-  head('hStatus', 'staff.delivered');
+  head('hWait', 'staff.waiting');
+  head('hTotal', 'guest.total');
+  head('hStatus', 'staff.historyFilterStatus');
+
+  $('historyDetailKicker').textContent = HISTORY_TEXT.details;
+  $('historyDetailClose').setAttribute('aria-label', i18n.t('staff.close'));
 
   renderLangbar();
   i18n.onChange(() => {
     paintChrome();
     renderRows();   // the rows carry language, so they are rebuilt on a switch
   });
+}
+
+/* With no rooms configured the place label says "Table", never "Table or room". */
+function placeFilterKey() {
+  return (state.config?.locations?.rooms ?? []).length > 0 ? 'staff.historyFilterPlace' : 'guest.tableLabel';
 }
 
 function renderLangbar() {
@@ -236,6 +252,7 @@ async function load() {
   } catch (err) {
     if (err.status === 401) {
       state.orders = [];
+      closeHistoryDetail();
       $('hist').hidden = true;
       $('login').hidden = false;
       return;
@@ -280,63 +297,66 @@ function placeLabel(order) {
   return `${i18n.t(key)} ${loc?.number ?? order.table_or_room}`;
 }
 
+function historyMoney(amount) {
+  return state.money ? state.money(amount) : '';
+}
+
+function notRecordedText(i18n) {
+  const text = i18n.t('staff.notRecorded');
+  return text ? text.charAt(0).toLocaleUpperCase(i18n.code) + text.slice(1) : text;
+}
+
+function itemCountText(order, i18n) {
+  const count = Number(order.item_count ?? 0);
+  return `${count} ${i18n.t(count === 1 ? 'guest.item' : 'guest.items')}`;
+}
+
+function historyStaffName(order) {
+  return order.created_by_name || order.created_by || '';
+}
+
 function renderRows() {
   const { i18n } = state;
   let orders = state.orders;
   if (state.historyFilter === 'delivered') orders = orders.filter((o) => !!o.delivered_at);
   const body = $('rows');
 
+  const delivered = orders.filter((o) => !!o.delivered_at);
+  const tookMs = delivered
+    .map((o) => o.delivered_at && o.created_at
+      ? new Date(o.delivered_at).getTime() - new Date(o.created_at).getTime()
+      : null)
+    .filter((t) => t != null && Number.isFinite(t));
+  const average = tookMs.length ? tookMs.reduce((a, b) => a + b, 0) / tookMs.length : null;
+  const avgText = average === null
+    ? notRecordedText(i18n)
+    : Math.round(average / 60000) + ' min';
+  $('summary').hidden = false;
+  $('summary').innerHTML =
+    `<span class="hist__stat"><strong>${escapeHtml(delivered.length)}</strong> ${escapeHtml(i18n.t('staff.summaryDelivered'))}</span>` +
+    `<span class="hist__stat"><strong>${escapeHtml(avgText)}</strong> ${escapeHtml(i18n.t('staff.summaryAverage'))}</span>`;
+
   $('empty').hidden = orders.length > 0;
   if (!orders.length) {
     body.innerHTML = '';
+    $('count').textContent = '';
+    $('more').hidden = true;
+    closeHistoryDetail();
     return;
   }
 
   body.innerHTML = orders.map((o) => {
-    const took = fulfilment(o, i18n);
-
-    /*
-     * The duration cell. A dash-with-caption when there is no recorded delivery
-     * time, because that order genuinely has no honest fulfilment figure and a
-     * number here would be a guess wearing a fact's clothes.
-     */
-    const tookCell = took === null
-      ? `<span class="hist__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`
-      : escapeHtml(took);
-
-    const deliveredCell = o.delivered_at
-      ? `<span class="hist__time">${escapeHtml(deliveredClock(o, i18n))}</span>`
-      : `<span class="hist__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`;
-
-    /*
-     * Current status, kept distinct from the delivery record. An order delivered
-     * and then stepped back to ready shows BOTH "delivered 14:32" and a status of
-     * "ready", which is exactly right: the food went out, and the board now holds
-     * the order again.
-     */
-    const statusKey = `staff.${o.status}`;
-
-    /*
-     * The wait this guest was quoted, which is a stored column on the order and
-     * not something this page measures.
-     *
-     * It goes through the same shared elapsed() as every other duration here, and
-     * is given a fixed span instead of a start time - that is the difference
-     * between "how long ago" and "how long", and elapsed() already takes one.
-     * So the quoted wait, the fulfilment figure and the board's own timers cannot
-     * end up spelling a minute two different ways on two different screens.
-     */
+    const waitText = Number(o.wait_minutes) > 0
+      ? elapsed(o.created_at, i18n.code, o.wait_minutes * 60000)
+      : notRecordedText(i18n);
     const waitCell = Number(o.wait_minutes) > 0
-      ? `<span class="hist__time">${escapeHtml(elapsed(o.created_at, i18n.code, o.wait_minutes * 60000))}</span>`
-      : `<span class="hist__none">${escapeHtml(i18n.t('staff.notRecorded'))}</span>`;
-
-    const items = o.items
-      .map((l) => `<li><span class="hist__q">${l.quantity}</span><span>${escapeHtml(i18n.pick(l.name))}</span></li>`)
-      .join('');
-
-    const note = o.note
-      ? `<p class="hist__note"><b>${escapeHtml(i18n.t('staff.guestNote'))}:</b> ${escapeHtml(o.note)}</p>`
-      : '';
+      ? `<span class="hist__time">${escapeHtml(waitText)}</span>`
+      : `<span class="hist__none">${escapeHtml(waitText)}</span>`;
+    const dateText = deliveredDate(o) || notRecordedText(i18n);
+    const clockText = o.delivered_at ? deliveredClock(o, i18n) : notRecordedText(i18n);
+    const statusKey = `staff.${o.status}`;
+    const staffName = historyStaffName(o);
+    const selected = state.selectedOrderId === o.id;
 
     /* A receipt exists only for a staff-created order, and only these two roles
        may open one. The server refuses the rest regardless of this link. */
@@ -346,28 +366,43 @@ function renderRows() {
       : '';
 
     /*
-     * data-label on every cell so the phone layout can restyle the table into
-     * stacked records without a second set of markup or a second render path. The
-     * label text is the same copy the column headings use.
+     * data-label on every cell so the tablet/phone card layout rests on the same
+     * cells, not a second table or a second wording; the labels are the column
+     * headings' copy.
      */
-    /*
-     * The cell order here and the phone card in history.css are one decision, not
-     * two: nth-child 1..9 is what that layout places, so the quoted wait sits at 6
-     * and the status last. A comment in the stylesheet says the same thing.
-     */
-    return `<tr class="hist__row">
-      <td data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}"><span class="hist__ref">${escapeHtml(o.id)}</span>${receipt}</td>
-      <td data-label="${escapeHtml(i18n.t('staff.historyFilterDate'))}">${escapeHtml(deliveredDate(o) || i18n.t('staff.notRecorded'))}</td>
-      <td data-label="${escapeHtml(i18n.t('staff.sinceSent'))}"><span class="hist__time">${escapeHtml(createdClock(o, i18n))}</span></td>
-      <td data-label="${escapeHtml(i18n.t('staff.deliveredAt'))}">${deliveredCell}</td>
-      <td data-label="${escapeHtml(i18n.t('staff.fulfilment'))}">${tookCell}</td>
-      <td data-label="${escapeHtml(i18n.t('staff.waiting'))}">${waitCell}</td>
-      <td data-label="${escapeHtml(i18n.t('staff.historyFilterPlace'))}">${escapeHtml(placeLabel(o))}</td>
-      <td data-label="${escapeHtml(i18n.t('guest.items'))}" class="hist__cellitems">
-        <ul class="hist__items">${items}</ul>
-        ${note}
+    return `<tr class="hist__row${selected ? ' hist__row--selected' : ''}" data-order-id="${escapeHtml(o.id)}">
+      <td class="hist__cell hist__cell--ref" data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}">
+        <span class="hist__refwrap">
+          <button class="hist__refbtn" type="button" data-detail-id="${escapeHtml(o.id)}"
+                  aria-haspopup="dialog" aria-label="${escapeHtml(HISTORY_TEXT.openDetails.replace('{id}', o.id))}">
+            <span class="hist__ref">${escapeHtml(o.id)}</span>
+          </button>${receipt}
+        </span>
       </td>
-      <td data-label="${escapeHtml(i18n.t('staff.delivered'))}"><span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span></td>
+      <td class="hist__cell hist__cell--when" data-label="${escapeHtml(i18n.t('staff.historyFilterDate'))}">
+        <span class="hist__date">${escapeHtml(dateText)}</span>
+        <span class="hist__time">${escapeHtml(clockText)}</span>
+      </td>
+      <td class="hist__cell hist__cell--place" data-label="${escapeHtml(i18n.t(placeFilterKey()))}">
+        <span class="hist__place">${escapeHtml(placeLabel(o))}</span>
+      </td>
+      <td class="hist__cell hist__cell--staff" data-label="${escapeHtml(HISTORY_TEXT.staff)}">
+        ${staffName
+          ? `<span class="hist__staffname">${escapeHtml(staffName)}</span>`
+          : `<span class="hist__none">${escapeHtml(notRecordedText(i18n))}</span>`}
+      </td>
+      <td class="hist__cell hist__cell--items" data-label="${escapeHtml(i18n.t('guest.items'))}">
+        <span class="hist__itemcount">${escapeHtml(itemCountText(o, i18n))}</span>
+      </td>
+      <td class="hist__cell hist__cell--wait" data-label="${escapeHtml(i18n.t('staff.waiting'))}">
+        ${waitCell}
+      </td>
+      <td class="hist__cell hist__cell--total" data-label="${escapeHtml(i18n.t('guest.total'))}">
+        <span class="hist__total">${escapeHtml(historyMoney(o.total))}</span>
+      </td>
+      <td class="hist__cell hist__cell--status" data-label="${escapeHtml(i18n.t('staff.historyFilterStatus'))}">
+        <span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span>
+      </td>
     </tr>`;
   }).join('');
 
@@ -388,18 +423,118 @@ function renderRows() {
       .replace('{total}', `+${PAGE_LIMIT}`);
   }
 
-  /* Day summary: orders delivered and their average fulfilment time. */
-  const delivered = orders.filter((o) => !!o.delivered_at);
-  const tooks = delivered.map((o) => fulfilment(o, i18n)).filter((t) => t !== null);
-  const average = tooks.length ? tooks.reduce((a, b) => a + b, 0) / tooks.length : null;
-  const noun = delivered.length === 1 ? i18n.t('guest.item') : i18n.t('guest.items');
-  const avgText = average === null
-    ? i18n.t('staff.notRecorded')
-    : Math.round(average / 60000) + ' min';
-  $('summary').hidden = false;
-  $('summary').textContent =
-    `${escapeHtml(delivered.length)} ${escapeHtml(noun)} ${escapeHtml(i18n.t('staff.summaryDelivered'))}  •  ` +
-    `<strong>${escapeHtml(avgText)}</strong> ${escapeHtml(i18n.t('staff.summaryAverage'))}`;
+  syncHistoryDetail(orders);
+}
+
+/* ------------------------------------------------------- order detail panel */
+
+function historyDetailHtml(o) {
+  const { i18n } = state;
+  const statusKey = `staff.${o.status}`;
+  const staffName = historyStaffName(o);
+  const dateText = deliveredDate(o) || notRecordedText(i18n);
+  const deliveredText = o.delivered_at ? deliveredClock(o, i18n) : notRecordedText(i18n);
+  const sentText = createdClock(o, i18n);
+  const took = fulfilment(o, i18n);
+  const tookText = took === null ? notRecordedText(i18n) : took;
+  const waitText = Number(o.wait_minutes) > 0
+    ? elapsed(o.created_at, i18n.code, o.wait_minutes * 60000)
+    : notRecordedText(i18n);
+  const items = (o.items ?? []).map((l) => `<li class="hist__detailitem">
+        <span class="hist__detailqty">${escapeHtml(l.quantity)} ×</span>
+        <span class="hist__detailname">${escapeHtml(i18n.pick(l.name))}</span>
+        <span class="hist__detailprice">${escapeHtml(historyMoney(l.line_total))}</span>
+      </li>`).join('');
+  const note = o.note
+    ? `<section class="hist__detailnote">
+        <h3 class="hist__detailsection">${escapeHtml(i18n.t('staff.guestNote'))}</h3>
+        <p>${escapeHtml(o.note)}</p>
+      </section>`
+    : '';
+  const receipt = RECEIPT_ROLES.includes(state.staff?.role) && o.created_by
+    ? `<div class="hist__detailactions">
+        <a class="plate plate--quiet hist__detailreceipt" href="/staff/receipt?id=${encodeURIComponent(o.id)}"
+           aria-label="${escapeHtml(HISTORY_TEXT.receiptFor.replace('{id}', o.id))}">${escapeHtml(HISTORY_TEXT.receipt)}</a>
+      </div>`
+    : '';
+
+  return `
+    <div class="hist__detailsummary">
+      <span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span>
+      <strong class="hist__detailtotal">${escapeHtml(historyMoney(o.total))}</strong>
+    </div>
+    <dl class="hist__detaillist">
+      <div class="hist__detailrow"><dt>${escapeHtml(i18n.t('staff.historyFilterDate'))}</dt><dd>${escapeHtml(dateText)}</dd></div>
+      <div class="hist__detailrow"><dt>${escapeHtml(i18n.t('staff.deliveredAt'))}</dt><dd>${escapeHtml(deliveredText)}</dd></div>
+      <div class="hist__detailrow"><dt>${escapeHtml(HISTORY_TEXT.sentAt)}</dt><dd>${escapeHtml(sentText)}</dd></div>
+      <div class="hist__detailrow"><dt>${escapeHtml(i18n.t('staff.fulfilment'))}</dt><dd>${escapeHtml(tookText)}</dd></div>
+      <div class="hist__detailrow"><dt>${escapeHtml(i18n.t('staff.waiting'))}</dt><dd>${escapeHtml(waitText)}</dd></div>
+      <div class="hist__detailrow"><dt>${escapeHtml(i18n.t(placeFilterKey()))}</dt><dd>${escapeHtml(placeLabel(o))}</dd></div>
+      <div class="hist__detailrow"><dt>${escapeHtml(HISTORY_TEXT.staff)}</dt><dd>${escapeHtml(staffName || notRecordedText(i18n))}</dd></div>
+    </dl>
+    <section class="hist__detailitems">
+      <h3 class="hist__detailsection">${escapeHtml(i18n.t('guest.items'))}</h3>
+      <ul class="hist__detailitemlist">${items}</ul>
+      <p class="hist__detailgrand"><span>${escapeHtml(i18n.t('guest.total'))}</span><span>${escapeHtml(historyMoney(o.total))}</span></p>
+    </section>
+    ${note}
+    ${receipt}`;
+}
+
+function paintHistoryDetail(order) {
+  const dialog = $('historyDetail');
+  if (!dialog) return;
+  $('historyDetailTitle').textContent = order.id;
+  const body = $('historyDetailBody');
+  const html = historyDetailHtml(order);
+  if (body.innerHTML !== html) body.innerHTML = html;
+}
+
+function syncHistoryDetail(orders) {
+  const dialog = $('historyDetail');
+  if (!state.selectedOrderId) return;
+  const order = orders.find((o) => o.id === state.selectedOrderId);
+  if (!order) {
+    closeHistoryDetail();
+    return;
+  }
+  paintHistoryDetail(order);
+  if (dialog && !dialog.open) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+}
+
+function openHistoryDetail(id) {
+  const orders = state.orders.filter((o) => state.historyFilter !== 'delivered' || !!o.delivered_at);
+  const order = orders.find((o) => o.id === id);
+  if (!order) return;
+  state.selectedOrderId = id;
+  syncHistorySelection();
+  paintHistoryDetail(order);
+  const dialog = $('historyDetail');
+  if (dialog && !dialog.open) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+}
+
+function closeHistoryDetail() {
+  state.selectedOrderId = null;
+  const dialog = $('historyDetail');
+  if (dialog?.open) {
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+  }
+  syncHistorySelection();
+}
+
+function syncHistorySelection() {
+  const body = $('rows');
+  if (!body?.querySelectorAll) return;
+  for (const row of body.querySelectorAll('.hist__row')) {
+    row.classList.toggle('hist__row--selected', row.dataset.orderId === state.selectedOrderId);
+  }
 }
 
 /* ------------------------------------------------------------------ wire */
@@ -459,6 +594,24 @@ function wire() {
     $('histStatusDelivered').setAttribute('aria-pressed', 'true');
     $('histStatusAll').setAttribute('aria-pressed', 'false');
     load();
+  });
+
+  /* Selecting a row or its ticket opens the detail panel; links keep working. */
+  $('rows').addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;
+    const row = e.target.closest('.hist__row');
+    if (!row) return;
+    const trigger = e.target.closest('[data-detail-id]');
+    openHistoryDetail(trigger ? trigger.dataset.detailId : row.dataset.orderId);
+  });
+  const detail = $('historyDetail');
+  $('historyDetailClose').addEventListener('click', closeHistoryDetail);
+  detail.addEventListener('click', (e) => {
+    if (e.target === detail) closeHistoryDetail();
+  });
+  detail.addEventListener('close', () => {
+    state.selectedOrderId = null;
+    syncHistorySelection();
   });
 
   $('logoutBtn').addEventListener('click', async () => {

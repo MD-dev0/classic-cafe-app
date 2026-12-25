@@ -109,67 +109,97 @@
   </header>
 
   <main class="hist__main">
-    <h1 class="hist__h1" id="pageTitle"></h1>
-    <p class="hist__intro" id="pageIntro"></p>
+    <div class="hist__inner">
+      <header class="histhead">
+        <div class="histhead__id">
+          <h1 class="hist__h1" id="pageTitle"></h1>
+          <p class="hist__intro" id="pageIntro"></p>
+        </div>
+        <div class="hist__summary" id="summary" aria-live="polite" hidden></div>
+      </header>
 
-    <!--
-      Three filters and nothing else. Deliberately not analytics: this page answers
-      "find me that order", not "how are we doing". The date is a native
-      <input type="date"> so it arrives as YYYY-MM-DD and needs no parsing here, and
-      it is sent to the server as a real date range rather than a string prefix.
-    -->
-    <form class="hist__filters" id="filters">
-      <div class="hist__field">
-        <label class="hist__label" for="fDate" id="fDateLabel"></label>
-        <input type="date" id="fDate" autocomplete="off">
-      </div>
-      <div class="hist__field">
-        <label class="hist__label" for="fRef" id="fRefLabel"></label>
-        <input type="search" id="fRef" autocomplete="off" autocapitalize="none"
-               autocorrect="off" spellcheck="false">
-      </div>
-      <div class="hist__field">
-        <label class="hist__label" for="fPlace" id="fPlaceLabel"></label>
-        <input type="search" id="fPlace" autocomplete="off" autocapitalize="none"
-               autocorrect="off" spellcheck="false">
-      </div>
-      <div class="hist__field hist__statusfilter" role="group" aria-label="Status filter">
-        <span class="hist__label" id="histStatusLabel"></span>
-        <button class="plate plate--quiet" type="button" id="histStatusAll" aria-pressed="true"></button>
-        <button class="plate plate--quiet" type="button" id="histStatusDelivered" aria-pressed="false"></button>
-      </div>
-      <div class="hist__filteractions">
-        <button class="plate" type="button" id="clearBtn"></button>
-      </div>
-    </form>
+      <!--
+        Four filters and two actions. Deliberately not analytics: this page
+        answers "find me that order", not "how are we doing". The date is a
+        native <input type="date"> so it arrives as YYYY-MM-DD and needs no
+        parsing here, and it is sent to the server as a real date range rather
+        than a string prefix.
+      -->
+      <form class="hist__filters" id="filters" role="search">
+        <div class="hist__field hist__field--date">
+          <label class="hist__label" for="fDate" id="fDateLabel"></label>
+          <input type="date" id="fDate" autocomplete="off">
+        </div>
+        <div class="hist__field hist__field--ref">
+          <label class="hist__label" for="fRef" id="fRefLabel"></label>
+          <input type="search" id="fRef" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" spellcheck="false" enterkeyhint="search">
+        </div>
+        <div class="hist__field hist__field--place">
+          <label class="hist__label" for="fPlace" id="fPlaceLabel"></label>
+          <input type="search" id="fPlace" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" spellcheck="false">
+        </div>
+        <div class="hist__field hist__field--status">
+          <span class="hist__label" id="histStatusLabel"></span>
+          <div class="hist__statusfilter" id="histStatusButtons" role="group" aria-labelledby="histStatusLabel">
+            <button class="hist__statusbtn" type="button" id="histStatusAll" aria-pressed="true"></button>
+            <button class="hist__statusbtn" type="button" id="histStatusDelivered" aria-pressed="false"></button>
+          </div>
+        </div>
+        <div class="hist__filteractions">
+          <button class="plate plate--quiet" type="button" id="clearBtn"></button>
+          <button class="plate plate--brass" type="submit" id="findBtn"></button>
+        </div>
+      </form>
 
-    <p class="hist__count" id="count" aria-live="polite"></p>
-    <p class="hist__summary" id="summary" aria-live="polite"></p>
-    <p class="hist__more" id="more" hidden></p>
+      <div class="hist__meta">
+        <p class="hist__count" id="count" aria-live="polite"></p>
+        <p class="hist__more" id="more" hidden></p>
+      </div>
 
-    <!-- Desktop: a real table. Phone: the same rows reflowed, because a table with
-         seven columns on a 390px screen is a table nobody can read. -->
-    <div class="hist__tablewrap">
-      <table class="hist__table">
-        <thead>
-          <tr>
-            <th scope="col" id="hRef"></th>
-            <th scope="col" id="hDate"></th>
-            <th scope="col" id="hCreated"></th>
-            <th scope="col" id="hDelivered"></th>
-            <th scope="col" id="hTook"></th>
-            <th scope="col" id="hWait"></th>
-            <th scope="col" id="hPlace"></th>
-            <th scope="col" id="hItems"></th>
-            <th scope="col" id="hStatus"></th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
+      <!--
+        One table at every width. Desktop shows the compact history columns;
+        under 1024px the same rows reflow into labelled cards by CSS rather than
+        a second table, and selecting an order opens the detail drawer.
+      -->
+      <div class="hist__tablewrap">
+        <table class="hist__table">
+          <thead>
+            <tr>
+              <th scope="col" id="hRef"></th>
+              <th scope="col" id="hWhen"></th>
+              <th scope="col" id="hPlace"></th>
+              <th scope="col" id="hStaff"></th>
+              <th scope="col" id="hItems"></th>
+              <th scope="col" id="hWait"></th>
+              <th scope="col" class="hist__th--total" id="hTotal"></th>
+              <th scope="col" class="hist__th--status" id="hStatus"></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+
+      <p class="hist__empty" id="empty" hidden></p>
     </div>
-
-    <p class="hist__empty" id="empty" hidden></p>
   </main>
+
+  <dialog class="hist__detail" id="historyDetail" aria-labelledby="historyDetailTitle">
+    <header class="hist__detailhead">
+      <div class="hist__detailheading">
+        <p class="hist__detailkicker" id="historyDetailKicker"></p>
+        <h2 class="hist__detailtitle" id="historyDetailTitle"></h2>
+      </div>
+      <button class="hist__detailclose" type="button" id="historyDetailClose">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false">
+          <path d="M6 6l12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </header>
+    <div class="hist__detailbody" id="historyDetailBody"></div>
+  </dialog>
 </div>
 
 <script type="module" src="/assets/js/history.js"></script>
