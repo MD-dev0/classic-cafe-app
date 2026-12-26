@@ -19,6 +19,23 @@
   var REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
   var LOW_END = (navigator.hardwareConcurrency <= 4) || (navigator.connection && navigator.connection.saveData);
 
+  // Slice 7C: customer ordering stays off in V1. One English block, matching
+  // the recorded exception for the Slice 2/3A labels.
+  var ORDERING_OFF_COPY = {
+    note: 'Menu only — please order with staff.'
+  };
+
+  // Fallback wording for the unknown-code screen when venue copy is not
+  // available (offline snapshot or failed config request).
+  var LOCATION_COPY = {
+    bannerPrefix: 'You are at ',
+    unknownTableTitle: "We can't find that table",
+    unknownRoomTitle: "We can't find that room",
+    unknownBody: "That number is not one of ours. Ask your waiter and they will bring you a code that works.",
+    unavailableTitle: "We can't verify that code right now",
+    unavailableBody: "We couldn't check your table or room code. Please scan it again or ask a staff member."
+  };
+
   // Config helpers: currency label and Amharic-subtitle language come from the
   // per-client config. Defaults keep legacy data files working.
   function currencyLabelFor(config) {
@@ -36,9 +53,12 @@
 
   var els = {
     themeToggle: document.getElementById('themeToggle'),
-    themeIcon: document.getElementById('themeIcon'),
     header: document.getElementById('header'),
     tableBanner: document.getElementById('tableBanner'),
+    menuOnlyNote: document.getElementById('menuOnlyNote'),
+    unknownCode: document.getElementById('unknownCode'),
+    unknownCodeTitle: document.getElementById('unknownCodeTitle'),
+    unknownCodeBody: document.getElementById('unknownCodeBody'),
     chipWrap: document.querySelector('.chip-wrap'),
     menuGrid: document.getElementById('menuGrid'),
     searchInput: document.getElementById('searchInput'),
@@ -69,7 +89,7 @@
     ROOT.classList.toggle('dark', dark);
     ROOT.classList.toggle('light', !dark);
     ROOT.setAttribute('data-theme', dark ? 'dark' : 'light');
-    if (els.themeIcon) els.themeIcon.textContent = dark ? '☀️' : '🌙';
+    if (els.themeToggle) els.themeToggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
     try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch(e){ /* ignore */ }
   }
 
@@ -107,37 +127,113 @@
     ROOT.classList.toggle('perf-mode', perf);
   }
 
-  // ---------- Table / room banner ----------
-  // ?t=T7 -> "Table 7", ?t=R12 -> "Room 12". Anything else shows no banner.
-  function tableLabelFromSearch(search) {
-    var value = '';
+  // ---------- Table / room banner and unknown-code state ----------
+  // The code is validated against the venue's configured locations from
+  // /api/config. A code that is missing leaves the menu normal; a code that is
+  // not configured, or cannot be checked because configuration is unavailable,
+  // gets the unknown-code screen instead of an invented banner.
+  function locationRequestFromSearch(search) {
+    var params;
     try {
-      if (typeof URLSearchParams !== 'undefined') {
-        value = new URLSearchParams(String(search || '')).get('t') || '';
-      } else {
-        var q = String(search || '').match(/[?&]t=([^&]*)/);
-        value = q ? decodeURIComponent(q[1].replace(/\+/g, ' ')) : '';
-      }
+      if (typeof URLSearchParams === 'undefined') return null;
+      params = new URLSearchParams(String(search || ''));
     } catch (e) {
-      value = '';
+      return null;
     }
-    var m = /^([TR])([0-9]{1,3})$/.exec(value);
-    if (!m) return '';
-    var number = parseInt(m[2], 10);
-    if (!number) return '';
-    return (m[1] === 'T' ? 'Table ' : 'Room ') + number;
+    var sources = [['t', 'table'], ['table', 'table'], ['room', 'room']];
+    for (var i = 0; i < sources.length; i++) {
+      var key = sources[i][0];
+      if (!params.has(key)) continue;
+      var value = String(params.get(key) || '').trim();
+      if (value) return { kind: sources[i][1], id: value };
+    }
+    return null;
   }
 
-  function renderTableBanner() {
-    if (!els.tableBanner) return;
-    var label = tableLabelFromSearch(location.search);
-    if (label) {
-      els.tableBanner.textContent = 'You are at ' + label;
-      els.tableBanner.hidden = false;
-    } else {
-      els.tableBanner.textContent = '';
-      els.tableBanner.hidden = true;
+  function findConfiguredLocation(configured, kind, id) {
+    if (!configured || typeof configured !== 'object') return null;
+    var list = kind === 'room' ? configured.rooms : configured.tables;
+    if (!Array.isArray(list)) return null;
+    var wanted = String(id || '').trim().toLowerCase();
+    if (!wanted) return null;
+    for (var i = 0; i < list.length; i++) {
+      var loc = list[i];
+      if (loc && String(loc.id || '').trim().toLowerCase() === wanted) return loc;
     }
+    return null;
+  }
+
+  function locationLabel(loc, kind) {
+    if (loc && loc.label) return String(loc.label);
+    var word = kind === 'room' ? 'Room ' : 'Table ';
+    if (loc && loc.number !== undefined && loc.number !== null && String(loc.number).trim() !== '') {
+      return word + String(loc.number).trim();
+    }
+    return word + String((loc && loc.id) || '');
+  }
+
+  function resolveLocationRequest(request, configured) {
+    if (!request) return { status: 'none' };
+    if (!configured || typeof configured !== 'object') {
+      return { status: 'unavailable', kind: request.kind };
+    }
+    var loc = findConfiguredLocation(configured, request.kind, request.id);
+    if (!loc) return { status: 'unknown', kind: request.kind };
+    return {
+      status: 'valid',
+      kind: request.kind,
+      id: String(loc.id),
+      location: loc,
+      label: locationLabel(loc, request.kind)
+    };
+  }
+
+  function copyText(config, key, fallback) {
+    var guest = config && config.copy && config.copy.guest;
+    var value = guest && guest[key];
+    if (typeof value === 'string' && value.trim()) return value;
+    if (value && typeof value === 'object' && typeof value.en === 'string' && value.en.trim()) {
+      return value.en;
+    }
+    return fallback;
+  }
+
+  function applyLocation(configured, config) {
+    var request = locationRequestFromSearch(location.search);
+    var result = resolveLocationRequest(request, configured);
+    var banner = els.tableBanner;
+    if (result.status === 'valid') {
+      if (banner) {
+        banner.textContent = LOCATION_COPY.bannerPrefix + result.label;
+        banner.hidden = false;
+      }
+      ROOT.classList.remove('location-unknown');
+      if (els.unknownCode) els.unknownCode.hidden = true;
+      return result;
+    }
+
+    if (banner) {
+      banner.textContent = '';
+      banner.hidden = true;
+    }
+    if (result.status === 'unknown' || result.status === 'unavailable') {
+      var room = result.kind === 'room';
+      var title = result.status === 'unavailable'
+        ? LOCATION_COPY.unavailableTitle
+        : copyText(config, room ? 'locationUnknownRoomTitle' : 'locationUnknownTitle',
+            room ? LOCATION_COPY.unknownRoomTitle : LOCATION_COPY.unknownTableTitle);
+      var body = result.status === 'unavailable'
+        ? LOCATION_COPY.unavailableBody
+        : copyText(config, 'locationUnknownBody', LOCATION_COPY.unknownBody);
+      if (els.unknownCodeTitle) els.unknownCodeTitle.textContent = title;
+      if (els.unknownCodeBody) els.unknownCodeBody.textContent = body;
+      ROOT.classList.add('location-unknown');
+      if (els.unknownCode) els.unknownCode.hidden = false;
+    } else {
+      ROOT.classList.remove('location-unknown');
+      if (els.unknownCode) els.unknownCode.hidden = true;
+    }
+    return result;
   }
 
   // ---------- Slug / price helpers ----------
@@ -346,6 +442,79 @@
 
   function isApiMenuShape(json) {
     return !!(json && typeof json === 'object' && Array.isArray(json.categories) && Array.isArray(json.items));
+  }
+
+  // Fetch /api/config for the configured locations with the same 3-second
+  // timeout. Resolves null on any failure, which leaves a supplied code
+  // unverified rather than silently accepting it.
+  function fetchApiConfig() {
+    return new Promise(function(resolve){
+      var settled = false;
+      var timer = null;
+      var controller = null;
+      function finish(ok, payload) {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (!ok && controller) {
+          try { controller.abort(); } catch (e) { /* ignore */ }
+        }
+        resolve(ok ? payload : null);
+      }
+      timer = setTimeout(function(){
+        timer = null;
+        finish(false, null);
+      }, 3000);
+      if (typeof fetch !== 'function') {
+        finish(false, null);
+        return;
+      }
+      var opts = { method: 'GET', headers: { Accept: 'application/json' } };
+      try {
+        if (typeof AbortController === 'function') {
+          controller = new AbortController();
+          opts.signal = controller.signal;
+        }
+      } catch (e) {
+        controller = null;
+      }
+      var request;
+      try {
+        request = fetch('/api/config', opts);
+      } catch (e) {
+        finish(false, null);
+        return;
+      }
+      Promise.resolve(request).then(function(response){
+        if (!response || response.ok === false || (typeof response.status === 'number' && response.status >= 400)) {
+          throw new Error('Config API request failed');
+        }
+        return response.json();
+      }).then(function(json){
+        if (!json || typeof json !== 'object' || !json.locations || typeof json.locations !== 'object') {
+          throw new Error('Invalid config API response');
+        }
+        finish(true, json);
+      }).catch(function(){
+        finish(false, null);
+      });
+    });
+  }
+
+  // Choose between the live API menu and the built snapshot. The fallback
+  // strips floor stock so an offline menu never shows a stale badge.
+  function resolveMenuData(api, snapshot) {
+    if (api) {
+      try {
+        return mapApiToMenuData(api, snapshot);
+      } catch (e) {
+        return copyBuiltForFallback();
+      }
+    }
+    return copyBuiltForFallback();
   }
 
   // Fetch /api/public/menu with a hard 3-second timeout. Resolves null on any failure.
@@ -816,7 +985,11 @@
     return Object.prototype.hasOwnProperty.call(it, 'largeImage') ? it.largeImage : it.image;
   }
 
+  var sheetTrigger = null;
+
   function openBottomSheet(it) {
+    sheetTrigger = document.activeElement && document.activeElement !== document.body
+      ? document.activeElement : null;
     var sheetImg = sheetImageFor(it);
     var hasImg = !!sheetImg;
     var imgHtml = '';
@@ -845,12 +1018,20 @@
     // lazy load sheet image
     var img = els.bottomSheetContent.querySelector('.sheet-img');
     if (img) loadLazy(img);
+    if (els.bottomSheetClose) {
+      try { els.bottomSheetClose.focus(); } catch (e) { /* ignore */ }
+    }
   }
 
   function closeBottomSheet() {
     if (els.bottomSheet) {
+      var wasOpen = !els.bottomSheet.hidden;
       els.bottomSheet.hidden = true;
       ROOT.classList.remove('sheet-open');
+      if (wasOpen && sheetTrigger && typeof sheetTrigger.focus === 'function') {
+        try { sheetTrigger.focus(); } catch (e) { /* ignore */ }
+      }
+      sheetTrigger = null;
     }
   }
 
@@ -912,6 +1093,11 @@
     els.bottomSheetClose.addEventListener('click', closeBottomSheet);
     els.bottomSheet.addEventListener('click', function(e){
       if (e.target === els.bottomSheet) closeBottomSheet();
+    });
+    document.addEventListener('keydown', function(e){
+      if ((e.key === 'Escape' || e.key === 'Esc') && els.bottomSheet && !els.bottomSheet.hidden) {
+        closeBottomSheet();
+      }
     });
   }
 
@@ -1378,13 +1564,15 @@
   }
 
   // ---------- Init ----------
+  if (els.menuOnlyNote) els.menuOnlyNote.textContent = ORDERING_OFF_COPY.note;
   initTheme();
   setBrandColors();
 
   if (!API_MODE) {
-    // No meta tag: unchanged synchronous built-data path.
+    // No meta tag: built-data path. Location configuration is unavailable here,
+    // so a code parameter is never trusted just because the snapshot loaded.
     renderLogo();
-    renderTableBanner();
+    applyLocation(null, BUILT_SNAPSHOT && BUILT_SNAPSHOT.config);
     buildChips();
     renderAll();
     renderPicks();
@@ -1394,21 +1582,20 @@
     return;
   }
 
-  renderTableBanner();
   swReloadGuard();
-  fetchApiMenu().then(function(api){
-    if (api) {
-      try {
-        data = mapApiToMenuData(api, BUILT_SNAPSHOT);
-        cfg = (data && data.config) || {};
-      } catch (e) {
-        data = copyBuiltForFallback();
-        cfg = (data && data.config) || {};
-      }
-    } else {
-      data = copyBuiltForFallback();
-      cfg = (data && data.config) || {};
+  Promise.all([fetchApiConfig(), fetchApiMenu()]).then(function(results){
+    var apiConfig = results[0];
+    var apiMenu = results[1];
+    var configured = null;
+    if (apiConfig && apiConfig.locations && typeof apiConfig.locations === 'object') {
+      configured = {
+        tables: Array.isArray(apiConfig.locations.tables) ? apiConfig.locations.tables : [],
+        rooms: Array.isArray(apiConfig.locations.rooms) ? apiConfig.locations.rooms : []
+      };
     }
+    data = resolveMenuData(apiMenu, BUILT_SNAPSHOT);
+    cfg = (data && data.config) || {};
+    applyLocation(configured, apiConfig);
     try {
       renderLogo();
       buildChips();

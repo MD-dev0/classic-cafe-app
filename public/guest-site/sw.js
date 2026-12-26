@@ -3,14 +3,14 @@
 // Install caches each file separately with Promise.allSettled so one missing file cannot break the install.
 // Activate reloads once, guarded against loops.
 
-const CACHE_NAME = 'cc-menu-v1efc11b8aeb663de'; // stamped by build.js
+const CACHE_NAME = 'cc-menu-v7c20261226b'; // bumped with the Slice 7C guest-menu fixes
 
 // Each file cached separately so a missing file never fails the whole install.
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=c4253b47761a',
-  './app.js?v=c8da0fca47fb',
+  './styles.css?v=3e1f9d1facdc',
+  './app.js?v=77d808e3b4ba',
   './menu-data.js?v=51d716db5588',
   './logo.png?v=bb653c272690',
 ];

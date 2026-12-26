@@ -12,7 +12,7 @@
   <meta property="og:description" content="Menu from Classic Cafe &amp; Burger Zone, Dire Dawa, Ethiopia.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://classic-cafe-menu.synctect.com/logo-512.png">
-  <link rel="stylesheet" href="styles.css?v=c4253b47761a">
+  <link rel="stylesheet" href="styles.css?v=3e1f9d1facdc">
   <style id="client-theme">
 :root {
   --bg: #120b0a;
@@ -101,15 +101,48 @@
         <span class="brand-short">Classic Cafe</span>
         <span class="logo-wordmark">Classic Cafe &amp; Burger Zone</span>
       </a>
-      <button class="theme-toggle" id="themeToggle" aria-label="Switch theme" title="Switch theme">
-        <span class="theme-icon" id="themeIcon">🌙</span>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme" aria-pressed="false">
+        <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+        <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="5"></circle>
+          <line x1="12" y1="1" x2="12" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="23"></line>
+          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+          <line x1="1" y1="12" x2="3" y2="12"></line>
+          <line x1="21" y1="12" x2="23" y2="12"></line>
+          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+        </svg>
         <span class="visually-hidden">Toggle dark mode</span>
       </button>
     </div>
   </header>
 
-  <!-- Table / room banner. Shown only for ?t=T7 or ?t=R12; hidden otherwise. -->
+  <!-- Table / room banner. Shown only for a configured location id. -->
   <div class="table-banner" id="tableBanner" role="status" aria-live="polite" hidden></div>
+
+  <!-- Slice 7C: customer ordering is off, so the menu says so plainly. -->
+  <p class="menu-only-note" id="menuOnlyNote" role="note">Menu only — please order with staff.</p>
+
+  <!-- Unknown or unverifiable table/room code. Shown instead of the menu. -->
+  <section class="unknown-code" id="unknownCode" hidden aria-labelledby="unknownCodeTitle">
+    <div class="unknown-code-inner">
+      <span class="unknown-code-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+          <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+          <path d="M14 14h3v3h-3z"></path>
+          <path d="M20 14v.01M14 20v.01M20 20v.01"></path>
+        </svg>
+      </span>
+      <h1 class="unknown-code-title" id="unknownCodeTitle"></h1>
+      <p class="unknown-code-body" id="unknownCodeBody"></p>
+    </div>
+  </section>
 
   <section class="hero">
     <div class="hero-inner">
@@ -185,7 +218,7 @@
   </footer>
 
   <script src="menu-data.js?v=51d716db5588"></script>
-  <script src="app.js?v=c8da0fca47fb"></script>
+  <script src="app.js?v=77d808e3b4ba"></script>
   <!-- Service worker -->
   <script id="sw-init">
     if ('serviceWorker' in navigator) {

@@ -216,6 +216,12 @@ const LOCATIONS = [
  */
 const BASE_URL = String(process.env.QR_BASE_URL ?? CONFIG.qr?.baseUrl ?? '').trim();
 const ALL_LANGS = ['en', 'am', 'af', 'so'];
+const EXAMPLE_PHONE = 'PHONE: [fill in]';
+const CLASSIC_CAFE_PHONE = '+251910888786';
+const FIXTURE =
+  CONFIG.brand?.phone === CLASSIC_CAFE_PHONE ? 'classic-cafe'
+    : CONFIG.brand?.phone === EXAMPLE_PHONE ? 'example'
+      : 'custom';
 
 /* 1. The QR link. The table number has to arrive in the URL, not be typed. */
 group('1. The scanned code carries the location');
@@ -250,11 +256,16 @@ group('2. Branding and menu come from data');
   const offered = cfg_offer();
 
   const cfg = await call('/api/config');
+  const configuredLangs = Object.keys(CONFIG.brand?.name ?? {});
   check('GET /api/config', cfg.status === 200);
-  check('  ...carries the brand name', cfg.json?.brand?.name?.en === 'Classic Café & Burger Zone', cfg.json?.brand?.name?.en);
-  check('  ...in every language on file', langs.every((l) => cfg.json?.brand?.name?.[l]));
+  check('  ...carries the configured brand name', cfg.json?.brand?.name?.en === CONFIG.brand?.name?.en, cfg.json?.brand?.name?.en);
+  check('  ...in every language on file',
+    configuredLangs.length > 0 &&
+    configuredLangs.every((l) => cfg.json?.brand?.name?.[l] === CONFIG.brand.name[l]));
   check('  ...carries the palette', typeof cfg.json?.colours?.petrol === 'string');
-  check('  ...and the UI languages', cfg.json?.copy?.languages?.length === 4);
+  check('  ...and the configured UI languages',
+    cfg.json?.copy?.languages?.length === (CONFIG.copy?.languages ?? []).length,
+    `${cfg.json?.copy?.languages?.length} of ${(CONFIG.copy?.languages ?? []).length}`);
   check('  ...but never the staff list', cfg.json?.staff === undefined);
 
   const menu = await call('/api/menu');
@@ -293,9 +304,20 @@ group('2. Branding and menu come from data');
    * sentence fit; pinning it here keeps the two changes from drifting apart.
    */
   const shawarma = items.find((i) => i.name?.en === 'Beef Shawarma');
-  check('  ...the Beef Shawarma description is the requested sentence',
-    shawarma?.description?.en === 'Beef, vegetables and garlic sauce',
-    shawarma?.description?.en ?? 'Beef Shawarma not on the menu');
+  const shawarmaFile = data.items.find((i) => (typeof i.name === 'string' ? i.name : i.name?.en) === 'Beef Shawarma');
+  const nonEmpty = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const shawarmaDesc = nonEmpty(shawarma?.description?.en);
+  const shawarmaFileDesc = nonEmpty(shawarmaFile?.description?.en);
+  if (FIXTURE === 'example') {
+    check('  ...the example fixture Beef Shawarma description is the requested sentence',
+      !!shawarma && shawarmaDesc === 'Beef, vegetables and garlic sauce' &&
+      shawarmaFileDesc === 'Beef, vegetables and garlic sauce',
+      shawarmaDesc ?? 'Beef Shawarma not on the menu');
+  } else {
+    check('  ...the Beef Shawarma description matches the menu file rather than an invented sentence',
+      !!shawarma && shawarmaDesc === shawarmaFileDesc,
+      `${shawarmaDesc ?? 'none'} against ${shawarmaFileDesc ?? 'none'}`);
+  }
   check('  ...category names are plain strings too',
     cats.every((c) => Object.values(c.name).every((v) => typeof v === 'string')));
   check('  ...no section carries an emoji', cats.every((c) => !('emoji' in c)));
@@ -404,6 +426,63 @@ group('2. Branding and menu come from data');
   check('  ...locations carry a display number, so the guest never sees the raw id',
     [...(cfg.json.locations?.tables ?? []), ...(cfg.json.locations?.rooms ?? [])]
       .every((l) => String(l.number ?? '').length > 0 && String(l.id).includes(String(l.number))));
+
+  /* Fixture-specific guarantees, so a Classic Café run proves the real pack
+     and an example run proves the example venue without substituting either. */
+  if (FIXTURE === 'classic-cafe') {
+    check('Classic Café fixture: 20 tables and zero rooms',
+      TABLES.length === 20 && ROOMS.length === 0, `${TABLES.length} tables, ${ROOMS.length} rooms`);
+    check('Classic Café fixture: 116 menu items in 17 sections',
+      expectedItems === 116 && expectedSections === 17, `${expectedItems} items, ${expectedSections} sections`);
+    check('Classic Café fixture: English-only item names',
+      Array.isArray(CONFIG.copy?.itemNameLanguages) &&
+      CONFIG.copy.itemNameLanguages.join() === 'en' &&
+      offered.join() === 'en' &&
+      data.items.every((i) => Object.keys(i.name ?? {}).join() === 'en'),
+      `name languages ${CONFIG.copy?.itemNameLanguages?.join(',')}; offered ${offered.join(',')}`);
+    check('Classic Café fixture: actual configured venue contact details reach the API',
+      cfg.json?.brand?.phone === CLASSIC_CAFE_PHONE &&
+      cfg.json?.brand?.address?.en === CONFIG.brand?.address?.en &&
+      cfg.json?.brand?.hours?.en === CONFIG.brand?.hours?.en &&
+      cfg.json?.brand?.phone !== EXAMPLE_PHONE,
+      `${cfg.json?.brand?.phone} / ${cfg.json?.brand?.address?.en} / ${cfg.json?.brand?.hours?.en}`);
+    check('Classic Café fixture: no descriptions were invented',
+      data.items.every((i) => !i.description || !Object.values(i.description).some((v) => v)));
+  } else if (FIXTURE === 'example') {
+    check('example fixture: 10 tables and 10 rooms',
+      TABLES.length === 10 && ROOMS.length === 10, `${TABLES.length} tables, ${ROOMS.length} rooms`);
+    check('example fixture: 22 menu items in 6 sections',
+      expectedItems === 22 && expectedSections === 6, `${expectedItems} items, ${expectedSections} sections`);
+    check('example fixture: English and Amharic item names offered',
+      CONFIG.copy?.itemNameLanguages?.join() === 'en,am' && offered.join() === 'en,am',
+      `${(CONFIG.copy?.itemNameLanguages ?? []).join(',')} / ${offered.join(',')}`);
+    check('example fixture: placeholder contact details stay placeholders',
+      cfg.json?.brand?.phone === EXAMPLE_PHONE &&
+      String(cfg.json?.brand?.address?.en ?? '').includes('[fill in]') &&
+      String(cfg.json?.brand?.hours?.en ?? '').includes('[fill in]'));
+  }
+
+  /* The integrated guest site's public feed: public menu only, no private data. */
+  const publicMenu = await call('/api/public/menu', { anonymous: true });
+  const publicJson = publicMenu.json ?? {};
+  const publicItems = publicJson.items ?? [];
+  const publicItemKeys = ['id', 'slug', 'categoryId', 'name', 'price', 'cardPhotoUrl', 'largePhotoUrl', 'stock'];
+  check('GET /api/public/menu serves the guest menu feed', publicMenu.status === 200);
+  check('  ...with the configured brand name and hours',
+    publicJson.brand?.name === (CONFIG.brand?.name?.en ?? CONFIG.brand?.name) &&
+    publicJson.brand?.hours?.open === (CONFIG.brand?.openHours?.open ?? '') &&
+    publicJson.brand?.hours?.close === (CONFIG.brand?.openHours?.close ?? ''),
+    `${publicJson.brand?.name} ${publicJson.brand?.hours?.open}-${publicJson.brand?.hours?.close}`);
+  check('  ...with every fixture menu item and category',
+    publicItems.length === expectedItems &&
+    (publicJson.categories ?? []).length === expectedSections,
+    `${publicItems.length} of ${expectedItems} items, ${(publicJson.categories ?? []).length} of ${expectedSections}`);
+  check('  ...each item carrying only the public fields and a valid stock state',
+    publicItems.every((i) => Object.keys(i).every((k) => publicItemKeys.includes(k)) &&
+      ['available', 'low', 'finished'].includes(i.stock)));
+  check('  ...and never any staff, session or private field',
+    !/password|password_hash|"staff"|"session"|created_by|customer_|photoNote|soldOut/i.test(publicMenu.text),
+    (publicMenu.text.match(/password|password_hash|"staff"|"session"|created_by|customer_|photoNote|soldOut/i) ?? [''])[0]);
 }
 
 /* 2b. The locations themselves: 10 tables, 10 rooms, all of them reachable. */
@@ -449,17 +528,25 @@ if (TEMP_PASS) {
   process.exit(1);
 }
 
-group('2b. Ten tables and ten rooms, driven by data');
+group('2b. Configured locations, driven by data');
 {
   const cfg = (await call('/api/config')).json;
   const served = [...(cfg.locations?.tables ?? []), ...(cfg.locations?.rooms ?? [])];
 
-  check('the file has 10 tables', TABLES.length === 10, `${TABLES.length} on file`);
-  check('and 10 rooms', ROOMS.length === 10, `${ROOMS.length} on file`);
+  if (FIXTURE === 'classic-cafe') {
+    check('the Classic Café file has 20 tables and zero rooms',
+      TABLES.length === 20 && ROOMS.length === 0, `${TABLES.length} tables, ${ROOMS.length} rooms`);
+  } else if (FIXTURE === 'example') {
+    check('the example file has 10 tables and 10 rooms',
+      TABLES.length === 10 && ROOMS.length === 10, `${TABLES.length} tables, ${ROOMS.length} rooms`);
+  } else {
+    check('the configured location lists are readable',
+      Array.isArray(cfg.locations?.tables) && Array.isArray(cfg.locations?.rooms));
+  }
   check('the config endpoint serves every one of them, in file order',
     cfg.locations?.tables?.map((t) => t.id).join() === TABLES.map((t) => t.id).join() &&
     cfg.locations?.rooms?.map((r) => r.id).join() === ROOMS.map((r) => r.id).join());
-  check('  ...so the 20 are served, not a subset',
+  check(`  ...so all ${LOCATIONS.length} configured locations are served, not a subset`,
     served.length === LOCATIONS.length, `${served.length} served of ${LOCATIONS.length}`);
 
   /* No id may appear twice across the two lists. resolveLocation searches tables
@@ -477,8 +564,15 @@ group('2b. Ten tables and ten rooms, driven by data');
     if (res.status === 302 && res.location === `/?${key}=${loc.id}`) redirected++;
     else check(`  /${key}/${loc.id} redirects`, false, `got ${res.status} ${res.location ?? ''}`);
   }
-  check('every one of the 20 scans: /t/<id> and /room/<id> redirect correctly',
+  check(`every one of the ${LOCATIONS.length} configured locations: /t/<id> and /room/<id> redirect correctly`,
     redirected === LOCATIONS.length, `${redirected} of ${LOCATIONS.length}`);
+  if (FIXTURE === 'classic-cafe') {
+    for (const id of ['T1', 'T7', 'T20']) {
+      const res = await call(`/t/${id}`);
+      check(`  ...Classic Café table ${id} redirects to /?t=${id}`,
+        res.status === 302 && res.location === `/?t=${id}`, `${res.status} ${res.location ?? ''}`);
+    }
+  }
 
   /*
    * Slice 3A: a staff order is table or takeaway only. Every table must resolve
@@ -505,10 +599,10 @@ group('2b. Ten tables and ten rooms, driven by data');
       roomRefusals.push(`${loc.id}:${res.json?.code ?? res.status}`);
     }
   }
-  check('every one of the 10 tables is accepted as a staff order location',
+  check(`every one of the ${TABLES.length} configured tables is accepted as a staff order location`,
     tablesAccepted === TABLES.length,
     `${tablesAccepted} of ${TABLES.length}${tableRefusals.length ? ` (${tableRefusals.join(' ')})` : ''}`);
-  check('every one of the 10 rooms is refused as a staff order location, as V1 requires',
+  check(`every one of the ${ROOMS.length} configured rooms is refused as a staff order location, as V1 requires`,
     roomsRefused === ROOMS.length,
     `${roomsRefused} of ${ROOMS.length}${roomRefusals.length ? ` (${roomRefusals.join(' ')})` : ''}`);
 }
@@ -618,15 +712,20 @@ let orderId = null;
   check('  ...the total is right', ok.json?.order?.total === expectedTotal,
     `${ok.json?.order?.total} against ${expectedTotal}`);
   check('  ...item count is right', ok.json?.order?.item_count === 3, `${ok.json?.order?.item_count}`);
-  check('  ...and it names the dishes in every menu language',
-    ok.json?.order?.items?.every((l) => typeof l.name?.am === 'string' && l.name.am.length));
+  const requiredNameLangs = CONFIG.copy?.itemNameLanguages ?? ['en'];
+  check('  ...and it names the dishes in every required menu language',
+    requiredNameLangs.length > 0 &&
+    ok.json?.order?.items?.every((l) => requiredNameLangs.every((lang) =>
+      typeof l.name?.[lang] === 'string' && l.name[lang].trim().length)),
+    `languages: ${requiredNameLangs.join(',')}`);
 }
 
 /* 4. Nothing leaves the building, and no emoji reach a guest. */
 group('4. Served pages are self-contained');
 {
   const pages = [
-    ['/', 'guest'],
+    ['/', 'integrated guest menu'],
+    ['/classic-guest', 'legacy guest menu'],
     ['/staff', 'staff board'],
     ['/print', 'QR sheet']
   ];
@@ -651,7 +750,15 @@ group('4. Served pages are self-contained');
   // A plain string, not a language map: it is one word and there is nothing to
   // translate. Either shape would render, so accept the shape that is documented.
   check('  ...the demo note is in the copy', typeof c.copy?.guest?.demoNote === 'string');
-  check('  ...and the phone is an obvious placeholder', c.brand?.phone === 'PHONE: [fill in]', c.brand?.phone);
+  if (FIXTURE === 'example') {
+    check('  ...the example phone is an obvious placeholder', c.brand?.phone === EXAMPLE_PHONE, c.brand?.phone);
+  } else if (FIXTURE === 'classic-cafe') {
+    check('  ...Classic Café carries its actual configured phone number',
+      c.brand?.phone === CLASSIC_CAFE_PHONE, String(c.brand?.phone));
+  } else {
+    check('  ...the configured phone number is present',
+      typeof c.brand?.phone === 'string' && c.brand.phone.trim().length > 0);
+  }
   check('  ...and no date is claimed anywhere in the brand',
     !/"19\d\d"/.test(JSON.stringify(c.brand)));
   /*
@@ -661,10 +768,10 @@ group('4. Served pages are self-contained');
    * dead the moment they leave the laptop.
    */
   const servedScripts = await Promise.all(
-    ['/assets/js/print.js', '/assets/js/guest.js', '/assets/js/staff.js'].map((p) => call(p))
+    ['/assets/js/print.js', '/assets/js/guest.js', '/assets/js/staff.js', '/app.js'].map((p) => call(p))
   );
   const offenders = servedScripts
-    .map((r, i) => ['print', 'guest', 'staff'][i])
+    .map((r, i) => ['print', 'guest', 'staff', 'guest-site app'][i])
     .filter((_, i) => /location\.origin|window\.location\.origin/.test(servedScripts[i].text));
   check('no serving script builds a link from the host it was served from',
     offenders.length === 0, offenders.join(', '));
@@ -690,7 +797,11 @@ group('5. One-page menu contract');
    * search that stops matching prices, or a missing clear button all break the
    * product, and all of them are invisible until this fails.
    */
-  const page = await call('/');
+  const integratedPage = await call('/');
+  const integratedJs = await call('/app.js');
+  const integratedCss = await call('/styles.css');
+  const snapshotJs = await call('/menu-data.js');
+  const legacyPage = await call('/classic-guest');
   const guestJs = await call('/assets/js/guest.js');
   const guestCss = await call('/assets/css/guest.css');
   const baseCss = await call('/assets/css/base.css');
@@ -700,11 +811,393 @@ group('5. One-page menu contract');
   const printPage = await call('/print');
   const guestCfg = (await call('/api/config')).json;
 
-  check('the guest page is one document, not a landing screen', page.status === 200);
-  check('  ...and there is no "open the menu" button to dismiss',
+  /* ============================================================
+   * 5a. The integrated guest menu at / (public/guest-site).
+   * ============================================================ */
+  const liftApp = (name, closure = {}) => {
+    const body = integratedJs.text.match(
+      new RegExp(`function ${name}\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n  \\}`)
+    )?.[0];
+    if (!body) return null;
+    const names = Object.keys(closure);
+    return new Function(...names, `return (${body})`)(...names.map((n) => closure[n]));
+  };
+  const extractConstObject = (name) => {
+    const match = integratedJs.text.match(
+      new RegExp(`var ${name} = \\{[\\s\\S]*?\\n  \\};`)
+    )?.[0];
+    if (!match) return null;
+    try { return new Function(`${match}\nreturn ${name};`)(); } catch { return null; }
+  };
+  const BUILT = new Function(`${snapshotJs.text}\nreturn menuData;`)();
+
+  check('the integrated guest menu is served at /', integratedPage.status === 200);
+  check('  ...from the built guest-site files',
+    ['/styles.css', '/app.js', '/menu-data.js'].every((p) => p === '/app.js'
+      ? integratedJs.status === 200 : p === '/styles.css' ? integratedCss.status === 200 : snapshotJs.status === 200));
+  check('  ...in API mode, carrying the menu-source meta tag',
+    /<meta name="menu-source" content="api">/.test(integratedPage.text));
+  check('  ...and it is not the legacy guest shell',
+    !integratedPage.text.includes('id="startBtn"') &&
+    !integratedPage.text.includes('class="welcome"') &&
+    integratedPage.text.includes('id="menuGrid"'));
+
+  check('the built snapshot has 116 menu items', snapshotJs.status === 200 &&
+    BUILT.itemCount === 116 && BUILT.items.length === 116,
+    `${BUILT.items?.length} items`);
+  check('  ...with 107 mapped photos and nine legitimate no-photo placeholders',
+    BUILT.imageCount === 107 &&
+    BUILT.items.filter((i) => i.image).length === 107 &&
+    BUILT.items.filter((i) => !i.image).length === 9,
+    `${BUILT.items.filter((i) => i.image).length} photos, ${BUILT.items.filter((i) => !i.image).length} no-photo`);
+  check('  ...and no staff or private fields in the snapshot',
+    !/password|password_hash|"staff"|photoNote|soldOut|session/i.test(snapshotJs.text));
+  if (FIXTURE === 'classic-cafe') {
+    check('Classic Café fixture: the built guest menu carries the configured venue phone',
+      BUILT.config?.phone === CONFIG.brand?.phone && BUILT.config?.phone === CLASSIC_CAFE_PHONE,
+      `${BUILT.config?.phone ?? 'missing'} against ${CONFIG.brand?.phone ?? 'missing'}`);
+  }
+
+  /* Menu-only guidance and ordering off. */
+  const orderCopy = extractConstObject('ORDERING_OFF_COPY');
+  const orderingCfg = (await call('/api/config')).json;
+  check('the integrated guest menu shows the menu-only ordering guidance',
+    /<p[^>]*id="menuOnlyNote"[^>]*role="note"[^>]*>Menu only — please order with staff\.<\/p>/.test(integratedPage.text) ||
+    (integratedPage.text.includes('id="menuOnlyNote"') && integratedPage.text.includes('Menu only — please order with staff.')),
+    'the note element and exact wording are served');
+  check('  ...from one English constants block, matching the legacy Slice 3A copy',
+    orderCopy?.note === 'Menu only — please order with staff.' &&
+    /els\.menuOnlyNote\.textContent\s*=\s*ORDERING_OFF_COPY\.note/.test(integratedJs.text));
+  check('  ...styled as a visible, accessible note rather than a button',
+    /\.menu-only-note\s*\{[^}]*background:\s*var\(--surface\)/.test(integratedCss.text) &&
+    /\.menu-only-note\s*\{[^}]*color:\s*var\(--text\)/.test(integratedCss.text) &&
+    !/\.menu-only-note\s*\{[^}]*cursor:\s*pointer/.test(integratedCss.text) &&
+    !/<button[^>]*menuOnlyNote/.test(integratedPage.text));
+  check('  ...with no cart, add or send control on the integrated guest page',
+    !/orderbar|sendBtn|addBtn|submitOrder|\/api\/orders/i.test(integratedPage.text + '\n' + integratedJs.text));
+  check('  ...and customer ordering is off in config and refused at the API',
+    orderingCfg?.service?.customerOrdering === false);
+  const guestOrderAttempt = await call('/api/orders', {
+    method: 'POST',
+    anonymous: true,
+    body: { location: TABLES[0]?.id ?? 'T7', items: [{ menu_item_id: orderFixture.first?.id, quantity: 1 }] }
+  });
+  check('  ...direct POST /api/orders is refused with CUSTOMER_ORDERING_OFF',
+    guestOrderAttempt.status === 403 && guestOrderAttempt.json?.code === 'CUSTOMER_ORDERING_OFF',
+    `got ${guestOrderAttempt.status} ${guestOrderAttempt.json?.code ?? ''}`);
+
+  /* Location validation, table/room banner, and the unknown-code screen. */
+  const reqFrom = liftApp('locationRequestFromSearch');
+  const findConfigured = liftApp('findConfiguredLocation');
+  const labelLoc = liftApp('locationLabel');
+  const resolveLoc = liftApp('resolveLocationRequest', {
+    findConfiguredLocation: findConfigured,
+    locationLabel: labelLoc
+  });
+  const locCopy = extractConstObject('LOCATION_COPY');
+  const configuredLocations = { tables: TABLES, rooms: ROOMS };
+  check('the integrated guest menu validates codes against /api/config locations',
+    !!reqFrom && !!resolveLoc && !!findConfigured &&
+    integratedJs.text.includes("fetch('/api/config'") &&
+    integratedJs.text.includes('apiConfig.locations') &&
+    /findConfiguredLocation\(configured, request\.kind, request\.id\)/.test(integratedJs.text));
+  check('  ...and never invents a table/room from a regex alone',
+    !/tableLabelFromSearch/.test(integratedJs.text) &&
+    !/\^\(\[TR\]\)/.test(integratedJs.text));
+  check('  ...with no table parameter the menu is left normal',
+    resolveLoc(reqFrom(''), configuredLocations)?.status === 'none' &&
+    resolveLoc(reqFrom('?t='), configuredLocations)?.status === 'none');
+  let validTables = 0;
+  for (const t of TABLES) {
+    const got = resolveLoc(reqFrom(`?t=${encodeURIComponent(t.id)}`), configuredLocations);
+    if (got?.status === 'valid' && got.kind === 'table' && got.id === String(t.id) &&
+      got.label === (t.label ?? `Table ${t.number ?? t.id}`)) validTables++;
+  }
+  check(`every configured table in the fixture resolves to its banner (${TABLES.length})`,
+    validTables === TABLES.length, `${validTables} of ${TABLES.length}`);
+  let validRooms = 0;
+  for (const r of ROOMS) {
+    const got = resolveLoc(reqFrom(`?room=${encodeURIComponent(r.id)}`), configuredLocations);
+    if (got?.status === 'valid' && got.kind === 'room' && got.id === String(r.id) &&
+      got.label === (r.label ?? `Room ${r.number ?? r.id}`)) validRooms++;
+  }
+  check(`every configured room in the fixture resolves to its banner (${ROOMS.length})`,
+    validRooms === ROOMS.length, `${validRooms} of ${ROOMS.length}`);
+  for (const id of ['T1', 'T7', 'T20']) {
+    const table = TABLES.find((t) => String(t.id).toLowerCase() === id.toLowerCase());
+    const got = resolveLoc(reqFrom(`?t=${id}`), configuredLocations);
+    if (table) {
+      check(`configured table ?t=${id} displays its configured banner`,
+        got?.status === 'valid' && got.kind === 'table' &&
+        got.label === (table.label ?? `Table ${table.number ?? table.id}`),
+        got?.label ?? 'no label');
+    } else {
+      check(`unconfigured table ?t=${id} is rejected rather than shown as valid`,
+        got?.status === 'unknown' && got.kind === 'table', got?.status ?? 'no result');
+    }
+  }
+  const unknownTable = resolveLoc(reqFrom('?t=T999'), configuredLocations);
+  check('an unknown table code T999 is rejected', unknownTable?.status === 'unknown' && unknownTable.kind === 'table');
+  const unknownRoom = resolveLoc(reqFrom('?room=UNKNOWN-ROOM-999'), configuredLocations);
+  check('an unknown room code is rejected', unknownRoom?.status === 'unknown' && unknownRoom.kind === 'room');
+  if (FIXTURE === 'classic-cafe') {
+    const classicRoom = resolveLoc(reqFrom('?room=201'), configuredLocations);
+    check('Classic Café has zero rooms, so ?room=201 is rejected',
+      classicRoom?.status === 'unknown' && classicRoom.kind === 'room');
+  }
+  const malformedCode = resolveLoc(reqFrom('?t=T7-INVALID'), configuredLocations);
+  check('a malformed table code is rejected', malformedCode?.status === 'unknown' && malformedCode.kind === 'table');
+  const noConfigCode = resolveLoc(reqFrom(`?t=${encodeURIComponent(TABLES[0]?.id ?? 'T1')}`), null);
+  check('a code is never treated as valid when configuration is unavailable',
+    noConfigCode?.status === 'unavailable' && noConfigCode.kind === 'table');
+
+  check('the table banner is a status region, hidden until a code validates',
+    /<div class="table-banner" id="tableBanner" role="status" aria-live="polite" hidden>/.test(integratedPage.text) &&
+    /banner\.textContent = LOCATION_COPY\.bannerPrefix \+ result\.label/.test(integratedJs.text) &&
+    locCopy?.bannerPrefix === 'You are at ');
+
+  const makeRootStub = () => {
+    const classes = new Set();
+    return {
+      classes,
+      attrs: {},
+      classList: {
+        add: (n) => classes.add(n),
+        remove: (n) => classes.delete(n),
+        contains: (n) => classes.has(n),
+        toggle: (n, on) => { if (on) classes.add(n); else classes.delete(n); return !!on; }
+      },
+      setAttribute(k, v) { this.attrs[k] = v; }
+    };
+  };
+  const makeBannerEls = () => ({
+    tableBanner: { textContent: '', hidden: true },
+    unknownCode: { hidden: true },
+    unknownCodeTitle: { textContent: '' },
+    unknownCodeBody: { textContent: '' }
+  });
+  const copyTextFn = liftApp('copyText');
+  const testApplyLocation = (search, configured, config) => {
+    const root = makeRootStub();
+    const elsStub = makeBannerEls();
+    const locStub = { search };
+    const fn = liftApp('applyLocation', {
+      ROOT: root,
+      els: elsStub,
+      location: locStub,
+      LOCATION_COPY: locCopy,
+      copyText: copyTextFn,
+      resolveLocationRequest: resolveLoc,
+      locationRequestFromSearch: reqFrom
+    });
+    if (!fn) return null;
+    const result = fn(configured, config);
+    return { result, root, els: elsStub };
+  };
+  if (TABLES[0]) {
+    const good = testApplyLocation(`?t=${encodeURIComponent(TABLES[0].id)}`, configuredLocations, CONFIG);
+    check('applyLocation shows the configured table banner for a valid code',
+      good?.result?.status === 'valid' &&
+      good.els.tableBanner.hidden === false &&
+      good.els.tableBanner.textContent === `${locCopy?.bannerPrefix ?? ''}${TABLES[0].label ?? `Table ${TABLES[0].number ?? TABLES[0].id}`}` &&
+      !good.root.classes.has('location-unknown') &&
+      good.els.unknownCode.hidden === true,
+      good?.els.tableBanner.textContent ?? 'no banner');
+  }
+  const badT999 = testApplyLocation('?t=T999', configuredLocations, CONFIG);
+  check('applyLocation shows the unknown-code state for T999 and hides the menu banner',
+    badT999?.result?.status === 'unknown' &&
+    badT999.els.tableBanner.hidden === true &&
+    badT999.els.tableBanner.textContent === '' &&
+    badT999.root.classes.has('location-unknown') &&
+    badT999.els.unknownCode.hidden === false &&
+    badT999.els.unknownCodeTitle.textContent.length > 0 &&
+    badT999.els.unknownCodeBody.textContent.length > 0);
+  const badRoom = testApplyLocation('?room=UNKNOWN-ROOM-999', configuredLocations, CONFIG);
+  check('applyLocation shows the unknown-code state for an unknown room',
+    badRoom?.result?.status === 'unknown' &&
+    badRoom.result.kind === 'room' &&
+    badRoom.root.classes.has('location-unknown') &&
+    badRoom.els.unknownCode.hidden === false);
+  const noLocation = testApplyLocation('', null, CONFIG);
+  check('applyLocation keeps the menu usable with no code and unavailable config',
+    noLocation?.result?.status === 'none' &&
+    noLocation.els.tableBanner.hidden === true &&
+    noLocation.els.unknownCode.hidden === true &&
+    !noLocation.root.classes.has('location-unknown'));
+  const unverifiable = testApplyLocation(`?t=${encodeURIComponent(TABLES[0]?.id ?? 'T1')}`, null, CONFIG);
+  check('applyLocation refuses to show a table when config is unavailable',
+    unverifiable?.result?.status === 'unavailable' &&
+    unverifiable.root.classes.has('location-unknown') &&
+    unverifiable.els.tableBanner.hidden === true &&
+    unverifiable.els.unknownCode.hidden === false &&
+    unverifiable.els.unknownCodeTitle.textContent === locCopy?.unavailableTitle,
+    unverifiable?.els.unknownCodeTitle.textContent ?? 'no title');
+
+  check('the unknown-code screen is on the page and hidden until needed',
+    /<section class="unknown-code" id="unknownCode" hidden/.test(integratedPage.text) &&
+    integratedPage.text.includes('id="unknownCodeTitle"') &&
+    integratedPage.text.includes('id="unknownCodeBody"'));
+  check('  ...and the menu sections are hidden while it is shown',
+    /\.location-unknown \.hero/.test(integratedCss.text) &&
+    /\.location-unknown \.menu\b/.test(integratedCss.text) &&
+    /\.location-unknown \.footer/.test(integratedCss.text));
+  const unknownMarkup = integratedPage.text.match(/<section class="unknown-code"[\s\S]*?<\/section>/)?.[0] ?? '';
+  check('  ...without any staff route or private link in the unknown-code screen',
+    unknownMarkup.length > 0 &&
+    !/\/staff\b|\/print\b|\/api\/|password|href\s*=/i.test(unknownMarkup));
+  check('  ...and it reuses the configured venue copy keys',
+    integratedJs.text.includes('locationUnknownTitle') &&
+    integratedJs.text.includes('locationUnknownRoomTitle') &&
+    integratedJs.text.includes('locationUnknownBody'));
+
+  /* Search, categories, photos and stock states. */
+  check('the integrated menu has search, clear, count, category chips and menu grid',
+    ['searchInput', 'searchClear', 'searchCount', 'menuGrid'].every((id) => integratedPage.text.includes(`id="${id}"`)) &&
+    integratedPage.text.includes('class="chip-wrap"'));
+  check('search filters by item name and updates the result count',
+    /function renderSearch\(term\)/.test(integratedJs.text) &&
+    /data\.items\.filter/.test(integratedJs.text) &&
+    /re\.test\(it\.name\)/.test(integratedJs.text) &&
+    /searchCount\.textContent/.test(integratedJs.text));
+  check('  ...and clearing restores the full menu',
+    /searchInput\.addEventListener\('input'/.test(integratedJs.text) &&
+    /clearSearchState\(\)/.test(integratedJs.text) &&
+    /renderAll\(\)/.test(integratedJs.text));
+  check('category chips are built from the menu categories with tab roles',
+    /function buildChips\(\)/.test(integratedJs.text) &&
+    /data\.categories\.forEach/.test(integratedJs.text) &&
+    /role="tab"/.test(integratedJs.text) &&
+    /aria-selected/.test(integratedJs.text) &&
+    /data-cat=/.test(integratedJs.text));
+  check('  ...we show one category at a time and All restores everything',
+    /if \(cat\) renderMenu\(cat\);/.test(integratedJs.text) &&
+    /else renderAll\(\);/.test(integratedJs.text) &&
+    /if \(filterCat && cat !== filterCat\) return;/.test(integratedJs.text));
+  check('a photographed dish uses a lazy card image and a no-photo dish uses a text row',
+    /function makeItemCard/.test(integratedJs.text) &&
+    /function makeTextRow/.test(integratedJs.text) &&
+    /card-media/.test(integratedJs.text) &&
+    /builtItem && builtItem\.image/.test(integratedJs.text) &&
+    /if \(it\.image\)/.test(integratedJs.text));
+  const stockStateFn = liftApp('stockState');
+  const stockTagFn = liftApp('stockTag', { stockState: stockStateFn });
+  check('stock states render the Running low and Finished today badges',
+    !!stockStateFn && !!stockTagFn &&
+    stockStateFn({ stock: 'low' }) === 'low' &&
+    stockStateFn({ stock: 'finished' }) === 'finished' &&
+    stockTagFn({ stock: 'low' }).includes('stock-low') &&
+    stockTagFn({ stock: 'low' }).includes('Running low') &&
+    stockTagFn({ stock: 'finished' }).includes('stock-finished') &&
+    stockTagFn({ stock: 'finished' }).includes('Finished today') &&
+    stockTagFn({ stock: 'available' }) === '');
+  check('  ...with themed badge rules in the integrated stylesheet',
+    /\.stock-badge\.stock-low/.test(integratedCss.text) &&
+    /\.stock-badge\.stock-finished/.test(integratedCss.text));
+
+  /* Theme toggle: inline SVG icons, real classes and aria-pressed state. */
+  const toggleTag = integratedPage.text.match(/<button[^>]*id="themeToggle"[^>]*>/)?.[0] ?? '';
+  check('the theme toggle is a real button with accessible labels and inline SVG icons',
+    toggleTag.includes('type="button"') &&
+    toggleTag.includes('aria-label="Switch theme"') &&
+    toggleTag.includes('aria-pressed="false"') &&
+    integratedPage.text.includes('theme-icon-moon') &&
+    integratedPage.text.includes('theme-icon-sun') &&
+    /<svg[^>]*theme-icon-moon/.test(integratedPage.text) &&
+    !EMOJI.test(integratedPage.text) && !EMOJI.test(integratedJs.text) && !EMOJI.test(integratedCss.text));
+  let themeWorks = false;
+  try {
+    const rootStub = makeRootStub();
+    const toggleStub = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+    let stored = null;
+    const applyTheme = liftApp('applyTheme', {
+      ROOT: rootStub,
+      els: { themeToggle: toggleStub },
+      THEME_KEY: 'cc-theme',
+      localStorage: { setItem(k, v) { if (k === 'cc-theme') stored = v; } }
+    });
+    applyTheme(true);
+    const darkOk = rootStub.classes.has('dark') && !rootStub.classes.has('light') &&
+      rootStub.attrs['data-theme'] === 'dark' &&
+      toggleStub.attrs['aria-pressed'] === 'true' && stored === 'dark';
+    applyTheme(false);
+    const lightOk = rootStub.classes.has('light') && !rootStub.classes.has('dark') &&
+      rootStub.attrs['data-theme'] === 'light' &&
+      toggleStub.attrs['aria-pressed'] === 'false' && stored === 'light';
+    themeWorks = darkOk && lightOk;
+  } catch { /* reported below */ }
+  check('the theme toggle flips dark/light classes, data-theme, aria-pressed and localStorage',
+    themeWorks);
+  check('  ...and its click handler flips the current theme',
+    /els\.themeToggle\.addEventListener\('click',[\s\S]{0,140}ROOT\.classList\.contains\('light'\)[\s\S]{0,60}applyTheme\(dark\)/.test(integratedJs.text));
+  check('  ...with the icon swap driven by CSS in both themes',
+    /\.theme-toggle\s+\.theme-icon-sun\s*\{\s*display:\s*none;?\s*\}/.test(integratedCss.text) &&
+    /\.dark\s+\.theme-toggle\s+\.theme-icon-sun\s*\{\s*display:\s*block;?\s*\}/.test(integratedCss.text) &&
+    /\.dark\s+\.theme-toggle\s+\.theme-icon-moon\s*\{\s*display:\s*none;?\s*\}/.test(integratedCss.text));
+
+  /* Touch targets, keyboard focus and responsive breakpoints. */
+  check('back-to-top is at least 44x44 CSS pixels',
+    /\.back-to-top\s*\{[^}]*width:\s*44px/.test(integratedCss.text) &&
+    /\.back-to-top\s*\{[^}]*height:\s*44px/.test(integratedCss.text));
+  check('the brand link is at least 44px high',
+    /\.brand\s*\{[^}]*min-height:\s*44px/.test(integratedCss.text));
+  check('keyboard focus rings exist for the brand, cards, theme toggle and back-to-top',
+    /\.brand:focus-visible/.test(integratedCss.text) &&
+    /\.menu-card:focus-visible/.test(integratedCss.text) &&
+    /\.theme-toggle:focus-visible/.test(integratedCss.text) &&
+    /\.back-to-top:focus-visible/.test(integratedCss.text));
+  check('the bottom sheet closes with Escape and returns focus to its trigger',
+    /e\.key === 'Escape'/.test(integratedJs.text) &&
+    /sheetTrigger/.test(integratedJs.text));
+  check('the integrated menu has 2, 3 and 4 column layouts for 390, 768 and 1366 widths',
+    /\.menu-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(integratedCss.text) &&
+    /@media \(min-width: 640px\)\s*\{\s*\.menu-grid\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(integratedCss.text) &&
+    /@media \(min-width: 1024px\)\s*\{\s*\.menu-grid\s*\{[^}]*repeat\(4,\s*minmax\(0,\s*1fr\)\)/.test(integratedCss.text));
+  check('  ...with mobile-first gutters and no horizontal page overflow',
+    /body\s*\{[^}]*overflow-x:\s*hidden/.test(integratedCss.text) &&
+    /\.menu\s*\{[^}]*max-width:\s*1100px/.test(integratedCss.text) &&
+    /\.menu\s*\{[^}]*padding:\s*0 16px 110px/.test(integratedCss.text));
+
+  /* API failure and built snapshot fallback. */
+  const clonePlainFn = liftApp('clonePlain');
+  const copyBuiltFn = liftApp('copyBuiltForFallback', {
+    BUILT_SNAPSHOT: BUILT,
+    clonePlain: clonePlainFn
+  });
+  let fallback = null;
+  try { fallback = copyBuiltFn?.(); } catch { /* reported below */ }
+  check('the built snapshot fallback keeps the menu and strips stale stock badges',
+    !!fallback && fallback.items?.length === 116 &&
+    fallback.items.every((it) => !('stock' in it) && it.status === 'available') &&
+    fallback.config?.name === BUILT.config?.name,
+    fallback ? `${fallback.items?.length} items` : 'fallback function not lifted');
+  const fallbackStub = { items: [{ name: 'fallback' }] };
+  const resolveMenuFn = liftApp('resolveMenuData', {
+    mapApiToMenuData: () => ({ items: [{ name: 'api' }] }),
+    copyBuiltForFallback: () => fallbackStub
+  });
+  check('the menu uses the fallback snapshot when the API fails or returns invalid data',
+    !!resolveMenuFn &&
+    resolveMenuFn(null, BUILT) === fallbackStub &&
+    resolveMenuFn({ items: [], categories: [] }, BUILT)?.items?.[0]?.name === 'api' &&
+    /function fetchApiMenu\(\)/.test(integratedJs.text) &&
+    /finish\(false, null\)/.test(integratedJs.text) &&
+    /setTimeout\(function\(\)\{[\s\S]{0,80}finish\(false, null\)/.test(integratedJs.text));
+  check('  ...and the offline path never trusts a code just because the snapshot loaded',
+    /applyLocation\(null, BUILT_SNAPSHOT && BUILT_SNAPSHOT\.config\)/.test(integratedJs.text) &&
+    noConfigCode?.status === 'unavailable');
+
+  /* ============================================================
+   * 5b. The legacy guest route /classic-guest (rollback page).
+   * ============================================================ */
+  const page = legacyPage;
+  check('the legacy guest page is served at /classic-guest', page.status === 200);
+  check('  ...as one document, not a landing screen',
     page.text.includes('id="startBtn"') === false);
-  check('  ...the welcome header is on the page', page.text.includes('class="welcome"'));
-  check('  ...with a place for the table or room', page.text.includes('id="whereName"'));
+  check('  ...and it is the legacy welcome header, not the integrated shell',
+    page.text.includes('class="welcome"') === true &&
+    page.text.includes('id="whereName"') === true &&
+    !page.text.includes('id="menuGrid"'));
 
   for (const [id, what] of [
     ['search', 'a search box'],
@@ -714,12 +1207,12 @@ group('5. One-page menu contract');
     ['nothing', 'the empty-results message'],
     ['orderbar', 'the order bar']
   ]) {
-    check(`  ...${what} is present`, page.text.includes(`id="${id}"`));
+    check(`  ...legacy ${what} is present`, page.text.includes(`id="${id}"`));
   }
 
   /* The tile container is in the static page; the tiles themselves are built by
      renderTiles() after boot, so they are not in index.html's markup. */
-  check('the guest page holds the category tile container',
+  check('the legacy guest page holds the category tile container',
     page.text.includes('id="tiles"'));
   check('renderTiles() builds real buttons',
     guestJs.text.includes("document.createElement('button')"));
@@ -781,7 +1274,12 @@ group('5. One-page menu contract');
   const style = baseCss.text + guestCss.text;
   check('no emoji in the stylesheet or the script',
     !EMOJI.test(style) && !EMOJI.test(guestJs.text));
-  check('no drop shadows on the menu', !/box-shadow/.test(guestCss.text));
+  check('the integrated guest menu uses its shared shadow token and removes it in print',
+    /\.menu-card\s*\{[^}]*box-shadow:\s*var\(--shadow\)/.test(integratedCss.text) &&
+    /@media print[\s\S]*box-shadow:\s*none/.test(integratedCss.text));
+  check('  ...and the legacy guest sheet keeps its own single skin shadow token',
+    (guestCss.text.match(/box-shadow\s*:/g) ?? []).length === 1 &&
+    guestCss.text.includes('var(--skin-shadow)'));
   /*
    * No gradient on any surface. The category bar used to have an edge fade, but
    * it was deliberately removed: the row scrolls, the photographs stay clear and
@@ -1184,28 +1682,27 @@ group('5. One-page menu contract');
   );
   const printablePhone = lift('printablePhone', { PHONE_PLACEHOLDERS: phonePlaceholders });
   const storedPhone = CONFIG.brand?.phone ?? '';
-  const realPhone = '+251 111 222 333';
-  check('the footer drops the demo phone number rather than printing the placeholder',
+  const placeholderPhone = !storedPhone || /\[fill in\]/.test(storedPhone) || phonePlaceholders.has(storedPhone);
+  const phoneMarker = 'TEST-PHONE-VALUE';
+  check('the footer phone rule hides only placeholders and keeps the configured phone',
     !!printablePhone && storedPhone.length > 0 &&
-      printablePhone(storedPhone) === '' &&
-      printablePhone(`  ${storedPhone}  `) === '' &&
-      printablePhone(realPhone) === realPhone,
+      (placeholderPhone
+        ? printablePhone(storedPhone) === '' && printablePhone(`  ${storedPhone}  `) === ''
+        : printablePhone(storedPhone) === storedPhone && printablePhone(`  ${storedPhone}  `) === storedPhone) &&
+      printablePhone(phoneMarker) === phoneMarker &&
+      [...phonePlaceholders].every((p) => printablePhone(p) === ''),
     printablePhone
-      ? `${printablePhone(storedPhone) || 'omitted'}; a real number still prints`
+      ? `${printablePhone(storedPhone) || 'omitted'} (${placeholderPhone ? 'placeholder' : 'configured'})`
       : 'printablePhone() not found');
   const menuFoot = lift('menuFootHtml', {
     PHONE_PLACEHOLDERS: phonePlaceholders,
     printablePhone,
+    GUEST_SKIN_COPY: { socialLabel: 'Find us', poweredBy: 'Powered by', creditName: 'Synctect' },
+    socialLinksHtml: () => '',
+    creditLinkHtml: () => 'Synctect',
     state: {
-      i18n: { pick: (value) => value?.en ?? '', t: () => '' },
-      config: {
-        brand: {
-          name: { en: 'Test Venue' },
-          address: { en: 'Station Road' },
-          hours: { en: '9 to 5' },
-          phone: storedPhone
-        }
-      }
+      i18n: { pick: (value) => (typeof value === 'string' ? value : value?.en ?? ''), t: () => '' },
+      config: { brand: CONFIG.brand }
     },
     escapeHtml: (value) => String(value)
   });
@@ -1213,11 +1710,23 @@ group('5. One-page menu contract');
   try {
     foot = menuFoot?.() ?? '';
   } catch { /* the assertion below fails with a readable detail */ }
-  check('  ...and the phone line is absent rather than blank',
-    !!menuFoot && foot.includes('Station Road') && foot.includes('9 to 5') &&
-      !foot.includes(storedPhone) &&
-      (foot.match(/class="menufoot__line"/g) ?? []).length === 2,
-    menuFoot ? 'address and hours print; the placeholder line is not emitted' : 'menuFootHtml() not found');
+  const addressText = CONFIG.brand?.address?.en ?? '';
+  const hoursText = CONFIG.brand?.hours?.en ?? '';
+  const isPlaceholderText = (value) => !value || /\[fill in\]/.test(value);
+  const expectedFootLines =
+    (isPlaceholderText(addressText) ? 0 : 1) +
+    (isPlaceholderText(hoursText) ? 0 : 1) +
+    (placeholderPhone ? 0 : 1);
+  check('  ...the footer prints the configured contact details and omits placeholder lines',
+    !!menuFoot &&
+    foot.includes(`class="menufoot__name">${CONFIG.brand?.name?.en ?? ''}</p>`) &&
+    (isPlaceholderText(addressText) ? !foot.includes('[fill in]') : foot.includes(addressText)) &&
+    (isPlaceholderText(hoursText) ? !foot.includes('[fill in]') : foot.includes(hoursText)) &&
+    (placeholderPhone ? !foot.includes(storedPhone) : foot.includes(storedPhone)) &&
+    (foot.match(/class="menufoot__line"/g) ?? []).length === expectedFootLines,
+    menuFoot
+      ? `${(foot.match(/class="menufoot__line"/g) ?? []).length} lines, ${expectedFootLines} expected`
+      : 'menuFootHtml() not found');
 
   /*
    * Back to top. Five hit-tests across the button, four corners and the centre;
@@ -1833,6 +2342,9 @@ group('7b. Sold out and pause');
   const shown = (await call('/api/menu')).json?.items?.find((i) => i.id === a.id);
   check('  ...the guest menu shows it unavailable, so no Add button is drawn for it',
     shown?.available === false);
+  const publicShown = (await call('/api/public/menu', { anonymous: true })).json?.items?.find((i) => i.id === a.id);
+  check('  ...and the integrated guest feed marks it finished today',
+    publicShown?.stock === 'finished', publicShown?.stock ?? 'missing');
 
   const refused = await call('/api/staff/orders', {
     method: 'POST',
@@ -1880,6 +2392,19 @@ group('7b. Sold out and pause');
 
   const restored = await call(`/api/menu/items/${a.id}/sold-out`, { method: 'POST', body: { soldOut: false } });
   check('  ...and it can be put back', restored.status === 200 && restored.json?.available === true, `got ${restored.status}`);
+  const publicRestored = (await call('/api/public/menu', { anonymous: true })).json?.items?.find((i) => i.id === a.id);
+  check('  ...and the integrated guest feed returns it to available',
+    publicRestored?.stock === 'available', publicRestored?.stock ?? 'missing');
+
+  const lowMarked = await call(`/api/menu/items/${b.id}/availability`, { method: 'POST', body: { state: 'low' } });
+  check(`a dish can be marked running low (${b.name.en})`,
+    lowMarked.status === 200 && lowMarked.json?.stockState === 'low', `got ${lowMarked.status}`);
+  const publicLow = (await call('/api/public/menu', { anonymous: true })).json?.items?.find((i) => i.id === b.id);
+  check('  ...and the integrated guest feed exposes the low stock state',
+    publicLow?.stock === 'low', publicLow?.stock ?? 'missing');
+  const lowRestored = await call(`/api/menu/items/${b.id}/availability`, { method: 'POST', body: { state: 'available' } });
+  check('  ...and it can be put back to available',
+    lowRestored.status === 200 && lowRestored.json?.stockState === 'available', `got ${lowRestored.status}`);
 
   // Placed and then walked to delivered, so this run does not leave a dish on the
   // New board for the person demoing it.
@@ -1937,7 +2462,8 @@ group('7b. Sold out and pause');
 
   // --- what the guest is shown ------------------------------------------
   const guestJs = (await call('/assets/js/guest.js')).text;
-  const guestPage = (await call('/')).text;
+  const guestPage = (await call('/classic-guest')).text;
+  const integratedPage = (await call('/')).text;
   const staffJs = (await call('/assets/js/staff.js')).text;
   const guestCopy = guestCfg.json?.copy?.guest ?? {};
 
@@ -1958,8 +2484,11 @@ group('7b. Sold out and pause');
    * single quantity writer. The string block is English only under the recorded
    * exception, and no partial keys were added to the copy.
    */
-  check('the guest page says it is a menu only while ordering is off',
+  check('the legacy guest page says it is a menu only while ordering is off',
     guestPage.includes('id="menuNote"'));
+  check('  ...and the integrated guest page shows the same menu-only guidance',
+    integratedPage.includes('id="menuOnlyNote"') &&
+    integratedPage.includes('Menu only — please order with staff.'));
   check('  ...from one English block, not partial translation keys',
     guestJs.includes('ORDERING_OFF_COPY') && guestJs.includes('Menu only') &&
     !('menuOnly' in guestCopy) && !('orderingOff' in guestCopy));
@@ -1987,8 +2516,20 @@ group('7b. Sold out and pause');
   check('the four-second poll never rebuilds the switches, so a pressed one stays pressed',
     renderBody.length > 0 && !/renderStock|paintStock|paintSwitches/.test(renderBody),
     renderBody ? 'render() paints lanes, tabs and the filter only' : 'render() not found');
+  const staffHtml = (await call('/staff')).text;
+  const swButtons = [...staffHtml.matchAll(/<button\b[^>]*>/g)]
+    .map((m) => m[0])
+    .filter((tag) => (tag.match(/\bclass="([^"]*)"/)?.[1] ?? '').split(/\s+/).includes('sw'));
   check('  ...the switches are real buttons that announce their state',
-    /class="sw"/.test((await call('/staff')).text) && /aria-pressed/.test(staffJs));
+    swButtons.length > 0 &&
+    swButtons.every((tag) =>
+      /\btype="button"/.test(tag) && /\baria-pressed="(?:true|false)"/.test(tag)) &&
+    /\$\('pauseSw'\)\.addEventListener\('click'/.test(staffJs) &&
+    /\$\('chimeSw'\)\.addEventListener\('click'/.test(staffJs) &&
+    /pauseSw\.setAttribute\('aria-pressed'/.test(staffJs) &&
+    /chimeSw\.setAttribute\('aria-pressed'/.test(staffJs) &&
+    /getAttribute\('aria-pressed'\) !== 'true'/.test(staffJs),
+    `${swButtons.length} switch button(s)`);
   check('  ...and every new word on the board is in copy, in all four languages',
     ALL_LANGS.every((l) => ['pauseOrdering', 'chime', 'soldOut', 'soldOutItem', 'stockTitle', 'stockOpen', 'stockNote']
       .every((k) => typeof guestCfg.json?.copy?.staff?.[k]?.[l] === 'string' && guestCfg.json.copy.staff[k][l].trim().length)));
