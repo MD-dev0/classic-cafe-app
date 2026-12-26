@@ -1,7 +1,11 @@
 # Classic Café — V1 Plan
 
 Status: **Slice 1 done; Slice 2 code complete and awaiting the owner's phone
-check; Slice 3A done (2026-11-20).**
+check; Slice 3A/3B/3C code complete and tested, Slice 3 awaiting the owner's
+phone check; Slice 4 not implemented; Slice 5 nightly backup implemented,
+owner summary and expenses not implemented.** Visual phases 1–6, manager
+price/photo screens, and Phase 7 alignment are recorded in `PROGRESS.md`.
+Nothing is deployed.
 Branch: `v1-staff-ops`.
 Companion files: `AGENTS.md` (rules) and `PROGRESS.md` (checklist).
 
@@ -573,7 +577,7 @@ reads the body, and the guest page draws the menu with one English-only note and
 cart, steppers, add buttons, order bar or send button. The legacy handler and cart
 code stay in place behind the flag, unreachable in V1. `npm.cmd test` passes 70
 tests (22 hosting, 48 V1), and the live e2e run on port 3125 passes all 392 checks.
-3B and 3C remain.
+3B and 3C were implemented later (see below and `PROGRESS.md`).
 
 ### Step 3B — kitchen flow (~30 min)
 
@@ -602,7 +606,7 @@ row in the same transaction: `order.status.preparing`, `order.status.ready`,
 back-step, with the actor, display name, role, time and from/to detail. The full
 role-by-transition matrix is in `scripts/test-v1.js`; the live e2e run stays
 manager-only. `npm.cmd test` passes 72 tests (22 hosting, 50 V1), and the live e2e
-run on port 3125 passes all 415 checks. 3C remains.
+run on port 3125 passes all 415 checks. 3C was implemented later (see below).
 
 ### Step 3C — item availability (~1 hour)
 
@@ -617,6 +621,20 @@ run on port 3125 passes all 415 checks. 3C remains.
    Finished blocks a staff order; low warns but allows it.
 4. Show clear badges on the guest menu: Low and Finished. No ordering controls
    exist while customer ordering is off.
+
+**Status (3C, implemented 2026-12-18 in `ae1361f`):** code complete and tested;
+Slice 3 remains unticked pending the owner's phone check. `MENU_ITEMS.stock_state`
+holds `available`, `low` or `finished` with a CHECK constraint; the migration
+maps `sold_out = 1` to `finished` and keeps low rows. `POST
+/api/menu/items/:id/availability` is kitchen/manager-only and writes the change
+plus `menu.availability_changed` (old and new state) in one transaction. The old
+`/sold-out` route is a compatibility wrapper (`true` → finished, `false` →
+available; it cannot set low). Finished refuses a staff order with `409
+SOLD_OUT`; low warns and remains orderable. The staff Menu tab has a three-state
+select, the integrated guest menu at `/` shows Running low / Finished today
+badges from `/api/public/menu`, and the legacy guest page carries both states.
+No ordering controls are shown while customer ordering is off. Tests are in
+`scripts/test-v1.js`, `scripts/test-menu.js` and `scripts/e2e.js`.
 
 ### Files expected
 
@@ -663,6 +681,13 @@ finished, and confirm a staff order for the finished dish is refused.
 
 ## 8. Slice 4 — Void/edit with reason, and audit log
 
+**Status:** **not implemented.** The append-only `AUDIT_LOG` foundation, its
+UPDATE/DELETE-blocking triggers, existing audit events (`auth.*`, `staff.*`,
+`order.created`, `receipt.printed`/`receipt.reprinted`, `order.status.*`,
+`menu.availability_changed`, `menu.price_changed`, `menu.photo_changed`) and the
+read-only `npm run audit` CLI exist. There is no order void/edit route, voided
+marker, reason dialog or manager audit list UI yet.
+
 **Goal:** a manager can correct an order without deleting history, and every
 correction is attributable.
 
@@ -673,15 +698,19 @@ correction is attributable.
 1. Add `voided_at`, `voided_by`, `voided_by_name`, and `void_reason` to `ORDERS`.
    Reuse the append-only `AUDIT_LOG` created in Slice 1.
 2. Add `POST /api/orders/:id/void` and `PATCH /api/orders/:id`, manager only. Both
-   require a reason. The actor name comes from the session. Void is allowed even
-   when the order is Completed. There is no DELETE route.
+   require a reason of 3–200 characters. The actor's username and display name
+   come from the session, never the request body. Void is allowed on any
+   non-voided order, including a Completed order. Edit is allowed only before
+   Completed and only for place, kitchen note and line quantities (including
+   newly added lines). There is no DELETE route.
 3. For an edit, write the full before and after order values to the audit entry,
    not just “edited”. Preserve existing line prices; price only newly added lines
-   at the current menu price.
+   at the current menu price. Void and edit exclude the order from the board and
+   sales as recorded in D4/D5.
 4. Hide voided orders from the board and sales; show them in history with the
    void marker, name, and reason. Add a manager-only audit list to the History tab
    and prove the audit trail covers login, order created, status, availability,
-   void, and edit.
+   receipt printed/reprinted, void, and edit.
 5. Add the section to `scripts/test-v1.js`.
 
 ### Files expected
@@ -706,7 +735,8 @@ correction is attributable.
 - voided orders disappear from the board and from sales totals but remain in
   history;
 - one audit query shows entries for login success, login failure, order created,
-  status change, availability change, void, and edit, each with the actor name.
+  status change, availability change, receipt printed/reprinted, void, and edit,
+  each with the actor name.
 
 ### Manual phone check
 
@@ -726,46 +756,72 @@ button anywhere. As a waiter, confirm void/edit actions are absent.
 **Goal:** the owner gets a read-only daily picture, the manager records expenses,
 and a backup is taken and proved every night.
 
+**Status:** **5A (summary and expenses) is not implemented.** The owner is
+read-only with the "arrives in Slice 5" placeholder; there is no `EXPENSES`
+table, summary route, Summary tab, expense form or "Sales minus recorded
+expenses" figure. **5B (nightly backup and restore check) is implemented and
+tested** (initially `6506a6c`, extended in Phase 7B `e24b756`): see the status
+note under Step 5B and `PROGRESS.md`.
+
 **Target time:** about 2 hours, split into 5A/5B.
 
 ### Step 5A — summary and expenses (~1 hour 15 min)
 
-1. Add an `EXPENSES` table: local date, amount in minor units, note, creator
-   username/name, created time. Add-only in V1; corrections are negative
-   adjustments with a note. Each row is stamped with the manager's name and time.
+1. Add an `EXPENSES` table: local date (`YYYY-MM-DD`), amount in minor units,
+   note, creator username, creator display name, created time. Add-only in V1;
+   corrections are negative adjustments with a note, never row deletion. Each row
+   is stamped with the manager's username, display name and creation time.
 2. Add `GET /api/summary` for owner and manager: orders today, sales today,
    **N orders still open**, top dishes today, top dishes this week, expenses today,
-   and sales minus recorded expenses.
+   and **“Sales minus recorded expenses”**. Only the manager can POST an expense.
 3. Count **completed, non-voided** orders by the order's **creation time** in the
    venue's local calendar day. The week starts Monday local. Top dishes rank by
-   quantity from the same set. Open means `new`, `preparing`, or `ready`, created
-   today, not voided.
+   quantity from the same completed, non-voided set. Open means `new`,
+   `preparing`, or `ready`, created today, not voided.
 4. Add a Summary tab visible to owner and manager. Owner sees it read-only. Manager
    also gets the expense entry form and today's expense list. The line is labelled
-   **“Sales minus recorded expenses”** everywhere. Every expense add writes an
-   audit entry.
+   **“Sales minus recorded expenses”** everywhere; the word “profit” is never used.
+   Every expense add writes an audit entry. Owner and manager can see the summary;
+   waiter and kitchen get `403`.
 5. Add the section to `scripts/test-v1.js`, including a seeded test day with known
    orders whose sales and count match a hand-calculated total.
 
 ### Step 5B — nightly backup and restore check (~45 min)
 
-1. Add `scripts/nightly.js`: run the existing `scripts/backup.js` with the label
-   `nightly`, then run `scripts/restore-check.js` against that exact new folder,
-   then copy the verified backup to the configured USB folder. Exit non-zero if
-   any step fails; the local backup remains valid if only the USB copy fails.
-2. Read the run time, local backup folder, and USB folder from config, not
-   hard-coded values. Scheduling is set at the hosting step, not on Windows. No
-   in-server timer.
-3. Add `npm run nightly`. Test against a temporary `DATA_DIR`, `BACKUP_ROOT`, and
-   USB folder; confirm the restore check passes and the USB copy exists.
+**Status (implemented, `6506a6c`; photo/version completion `e24b756`):**
+`npm run nightly`, `backup`, `restore-check` and `restore-copy` exist and are
+tested. `BACKUP_ROOT` is required and refused inside the repository or
+`DATA_DIR`; `BACKUP_COPY_DIR` is optional. The backup is a consistent `VACUUM
+INTO` copy of `orders.db` plus `config.json`, `menu.json`, `backup-manifest.json`
+(size and SHA-256 of every file), and the complete `menu-photos` and
+`menu-versions` folders when present (nested files included); `.session-secret`
+is never copied. `restore-check` runs against the exact new folder, verifies the
+manifest, optional photo/version trees and `menu.json` photo references, and
+fails non-zero on a missing/corrupt backup. Only after a passing restore check
+does retention keep the newest 14 marked `nightly` folders; manual, unmarked and
+nested folders are never deleted. Exit codes are `0` PASS, `1` FAIL and `2`
+local PASS with USB failure. Scheduling (run time) is set at the hosting step;
+there is no in-server timer.
+
+1. Implemented: `scripts/nightly.js` runs the existing `scripts/backup.js` with
+   the label `nightly`, runs `scripts/restore-check.js` against that exact new
+   folder, then optionally copies the verified backup to `BACKUP_COPY_DIR`. The
+   local backup remains valid if only the USB copy fails, which is reported with
+   exit code 2.
+2. Implemented: folders come from `DATA_DIR`, `BACKUP_ROOT` and optional
+   `BACKUP_COPY_DIR`; no hard-coded paths and no in-server timer. Scheduling is
+   set at the hosting step, not on Windows.
+3. Implemented: `npm run nightly`. Tests cover a temporary `DATA_DIR`,
+   `BACKUP_ROOT` and USB folder, photo/version preservation, missing optional
+   folders, retention, and unsafe-target/checksum refusals.
 
 ### Files expected
 
 `src/db.js`, `src/api.js`, `public/staff.html`,
 `public/assets/js/staff.js`, `public/assets/css/staff.css`,
 `public/assets/js/i18n.js`, `scripts/nightly.js`, `scripts/backup.js`,
-`scripts/restore-check.js`, `package.json`, `README.md`,
-`scripts/test-v1.js`.
+`scripts/backup-data.js`, `scripts/restore-check.js`, `scripts/restore-copy.js`,
+`package.json`, `README.md`, `scripts/test-v1.js`.
 
 ### Test that proves it
 
@@ -789,7 +845,13 @@ and a backup is taken and proved every night.
   restore check, and copies the verified backup to the configured USB folder;
 - a deliberately corrupt backup makes the restore check fail non-zero;
 - a missing USB folder produces a visible non-zero failure while the local backup
-  remains readable.
+  remains readable;
+- backup and nightly preserve the complete `menu-photos` and `menu-versions`
+  folders when present, with manifest sizes/SHA-256, and tolerate missing
+  optional folders;
+- restore-check and restore-copy reject incomplete, checksum-mismatched or
+  path-traversal backups; restore-copy restores the complete set and resolves
+  photo references without touching live data.
 
 ### Manual phone check
 
@@ -810,6 +872,8 @@ Scheduling is confirmed at the hosting step, not on Windows.
 
 - Customer accounts, customer names/phones/emails, loyalty, marketing.
 - Online payments, card integration, delivery, tips.
+- Payment method on orders and paid/unpaid state (future V1.5 draft only; no
+  approved code) and shift close with counted cash and difference.
 - Ingredient-level stock counts, supplier orders, purchase orders.
 - Multi-venue, multi-currency, franchise reporting.
 - Hardware receipt printers; V1 prints through the browser.

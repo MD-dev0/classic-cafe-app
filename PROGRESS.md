@@ -20,7 +20,9 @@ done the manual phone check. Update this file and commit at the end of every sli
 - [ ] **Slice 3 — Customer ordering off, kitchen flow, item availability**
   Customers can browse but cannot send orders. Staff move orders
   New → Preparing → Ready → Completed. Dishes are available / low / finished.
-  3A and 3B are done (2026-11-20); 3C remains.
+  3A and 3B are done (2026-11-20); 3C item availability is code complete and
+  tested (2026-12-18). Slice 3 stays unticked until the owner's phone check is
+  done.
 
 - [ ] **Slice 4 — Void/edit with reason, and audit log**
   Manager can void or edit with a required reason; the order row is never deleted.
@@ -67,7 +69,8 @@ complete and stays unticked until the owner's phone check passes.
 - [x] 3A — customer ordering off (2026-11-20)
 - [x] 3B — kitchen flow (2026-11-20)
 - [x] 3B follow-up — role buttons follow the server's allowed moves (2026-11-21)
-- [ ] 3C — item availability
+- [x] 3C — item availability (code and tests complete; Slice 3 remains unticked
+  pending the owner's phone check)
 
 3A sets `service.customerOrdering` to `false` in the committed example and in the
 live config, and turns it on only for the literal boolean `true`. `POST /api/orders`
@@ -119,6 +122,19 @@ One V1 test compares each role's session list with the shared four-role matrix,
 and the e2e static checks pin that `staff.js` reads the list instead of
 hard-coded role names. `npm.cmd test` passes **73 tests** (22 hosting, 51 V1),
 and the live e2e run on port 3125 passes **all 418 checks**. 3C remains.
+
+3C (implemented 2026-12-18, commit `ae1361f`): `MENU_ITEMS` now stores
+`stock_state` as `available`, `low` or `finished`, with a migration that maps
+existing `sold_out = 1` rows to `finished`. `sold_out` is kept only as a
+compatibility mirror (1 for finished, 0 otherwise) and is no longer the authority.
+`POST /api/menu/items/:id/availability` is kitchen/manager-only; the old
+`/api/menu/items/:id/sold-out` wrapper maps true → finished and false → available
+and cannot set low. Every actual change writes `menu.availability_changed` with
+old and new state in the same transaction. The staff stock read exposes
+`stockState`; finished refuses a staff order with `409 SOLD_OUT`, while low
+warns and remains orderable. The staff Menu tab uses a three-state select; the
+guest menus show `Running low` and `Finished today` badges. No slice is ticked:
+Slice 3 still awaits the owner's phone check.
 
 R1, R2 and the R2 fix are recorded here on 2026-11-22. They were committed on
 2026-11-21 but not noted at the time: `ef71e27` R1 brand foundation (tokens,
@@ -353,7 +369,7 @@ check.
 
 ## Slice 6 progress
 
-- [ ] 6a — menu price and photo editing: API only; the screens remain
+- [x] 6a — menu price and photo editing: API and manager screens complete
 
 2026-11-25, commit `9d3dd65` adds manager-only menu price and photo editing on
 the server. `PATCH /api/menu/items/:id` accepts a price, a photo, or both, and
@@ -369,9 +385,96 @@ if the database save fails. Audit rows `menu.price_changed` and
 their saved `ORDER_ITEMS.unit_price`, and price and photo survive a restart.
 Editing refuses a `DATA_DIR` that is unset or inside the repository.
 
-What is still missing: the manager screens. The staff Menu tab still has search
-and sold-out switches only, with no price field, save button, or photo upload,
-replace, preview or remove control, and no screen test. No slice is ticked.
+Completed after the API: commit `ae1361f` added the manager price screen in the
+staff Menu tab (grouped by category, whole birr without commas, edit/confirm
+steps); commit `da3b490` added the manager photo screen (`public/assets/js/menu-photo.js`
+center-crops 4:3, encodes the 480×360 and 1024×768 WebP pair under the 120 KB
+ceiling, previews the exact crop, uploads, and removes); and Phase 4 integrated
+both screens into the responsive Menu management table. Server tests and screen
+tests cover the manager-only gate, price/photo persistence, audit, client-crop
+and upload contracts. Remaining real-phone check is listed under Before go-live.
+
+## Visual implementation phases (2026-12-24 – 2026-12-25)
+
+Six visual phases are complete and committed; they changed presentation, shell
+and tests, not the V1 scope:
+
+- [x] **Phase 1 — shared visual foundation and shell** (`0f7ec8a`, 2026-12-24):
+  the brand token/theme layer, shared shell and components across the staff,
+  history and print pages. No API or database change.
+- [x] **Phase 2 — responsive role-based service board** (`309150e`, 2026-12-24):
+  board hierarchy, role view, status tabs and single-column phone lanes three
+  columns on desktop, plus `scripts/test-board.js` and its `npm test` entry.
+- [x] **Phase 3 — responsive new-order composer** (`a3b53ec`, 2026-12-25):
+  two-pane desktop composer, review sheet and sticky bar on phones, table grid
+  driven by configured tables, plus `scripts/test-composer.js`.
+- [x] **Phase 4 — menu management and guest photo mapping** (`e820220`,
+  2026-12-25): responsive menu table/cards, availability filters and counts,
+  4:3 thumbnails mapped from the built guest menu (`src/menu-images.js`:
+  116 demo items, 107 mapped photos, 9 unmatched), manager price/photo actions
+  integrated, plus `scripts/test-menu.js`. Supporting commits: `ae1361f` (low
+  availability + manager price screen), `da3b490` (manager photo screen),
+  `dd45f63` (password reveal and staff menu thumbnails).
+- [x] **Phase 5 — history and QR workspace** (two subphases): **5A responsive
+  order history** (`5edb340`, 2026-12-25) reflows the history table into record
+  cards on phones; **5B twenty-table QR management and A4 printing**
+  (`7797ab2`, 2026-12-25) adds the manager Codes workspace (table selection,
+  pagination, print selected/all), updates `demo/classic-cafe/config.json` to
+  20 tables T1–T20, no rooms, `qr.baseUrl` `https://classic.synctect.com`, and
+  adds `scripts/test-qr-workspace.js`.
+- [x] **Phase 6 — profile settings, staff accounts and sign-in** (`6861cc6`,
+  2026-12-25): profile sheet sections (Profile, Preferences, Security, Staff,
+  Access), manager-only staff account reset/unlock rows, labelled sign-in
+  fields and shared password reveal, plus `scripts/test-profile.js`.
+
+## Phase 7 progress (2026-12-26)
+
+- [x] **7A — integration audit**: a read-only audit of the combined app against
+  `AGENTS.md` and `docs/V1_PLAN.md` confirmed the six visual phases, server-side
+  roles, three-state availability, manager price/photo screens and the
+  integrated guest site; it identified documentation drift, the backup
+  photo/version gap closed in 7B, and the guest-menu/E2E alignment closed in 7C.
+- [x] **7B — backup/restore completion** (`e24b756`, 2026-12-26):
+  `scripts/backup-data.js` and the backup/restore scripts now include the
+  complete `DATA_DIR/menu-photos` and `DATA_DIR/menu-versions` trees (including
+  nested files) with `backup-manifest.json` sizes and SHA-256 checksums;
+  `restore-check` verifies the manifest, optional trees and `menu.json` photo
+  references; `restore-copy` validates checksums/references and restores the
+  full set (`orders.db`, `config.json`, `menu.json`, photos, versions, never
+  `.session-secret`); `nightly` preserves the optional folders in local and USB
+  copies. Tests cover preservation, missing optional folders, refusal of
+  checksum-mismatched/incomplete/traversal backups, and refusal of
+  `BACKUP_ROOT` inside `DATA_DIR`. `README.md`, `docs/TRIAL.md` and
+  `docs/DEPLOY_LINUX.md` updated in the same commit.
+- [x] **7C — integrated guest menu and E2E suites** (`3d23161`, 2026-12-26):
+  the built guest menu from `public/guest-site/` is served at `/` with
+  `GET /api/public/menu`; it validates `?t`/`?table`/`?room` against the
+  configured locations from `/api/config`, shows the table/room banner for a
+  configured code, shows the unknown-code screen for an unknown or unverifiable
+  code, and shows the menu-only note with no cart or send control. The legacy
+  guest page stays at `/classic-guest`; `/t/:id` and `/room/:id` remain
+  redirects. `scripts/e2e.js` was aligned for the integrated guest site, the
+  Classic Café 20-table/116-item fixture and current routes.
+- **Verification on 2026-12-26:** `npm.cmd test` passes **29 hosting tests and
+  108 V1 tests** plus the static `test-board`, `test-composer`, `test-menu`,
+  `test-qr-workspace` and `test-profile` suites. A live
+  `npm.cmd run test:e2e` against a throwaway Classic Café preview on port 3125
+  passes **all 497 checks**. No production deployment was made.
+
+### Still incomplete after Phase 7
+
+- [ ] **Slice 4 — manager void/edit with required reason and audit-list UI**
+  not implemented. The append-only `AUDIT_LOG` and many audit events exist, and
+  `npm run audit` is a read-only CLI for the last 20 rows; there is no order
+  void/edit route, no voided-order history UI, and no manager audit list screen.
+- [ ] **Slice 5 — owner summary and manager expenses** not implemented. The
+  owner remains read-only with the "arrives in Slice 5" placeholder; there is
+  no summary route/tab, no `EXPENSES` table/route/form and no "Sales minus
+  recorded expenses" figure.
+- [ ] Adding items to an open order is not implemented (part of Slice 4 edit
+  scope).
+- Outstanding real-phone checks and production/deployment checks remain; see
+  **Before go-live** below. Nothing is deployed.
 
 ## Before go-live
 
@@ -405,6 +508,19 @@ The owner checklist before the café uses this app. Every line must be true.
 - [ ] Confirm backups and the USB drive stay private: password hashes and venue
       config are inside, so they are never emailed or put on shared storage.
 - [ ] Disable demo mode and reset features on the café install (reset-demo requires DEMO_MODE=1 and --yes, no reset HTTP endpoint; off by default).
+- [ ] Owner real-phone check of Slice 2 (composer, receipt) and Slice 3 (kitchen
+      flow, three-state availability on staff and guest menus).
+- [ ] Real-phone check of the six visual phases: board, composer, menu
+      management (manager price/photo screens), history, Codes/QR workspace and
+      profile/staff-account sheets.
+- [ ] Real-phone check of the integrated guest menu at `/?t=<id>`: configured
+      table banner, menu-only note with no cart or send button, Running low /
+      Finished today badges, and the unknown-code screen for a bad code.
+- [ ] Real A4 print and phone scan check of the 20 table cards against the
+      published site address.
+- [ ] Confirm no production deployment has occurred and the app is not exposed
+      until the Before-go-live conditions, the real-phone checks and the
+      deployment decision are satisfied.
 
 ## Notes
 
