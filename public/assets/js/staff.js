@@ -17,7 +17,10 @@ import { cardTarget } from './qr-links.js';
  * i18n.js rather than here, because the history panel reads the same stored
  * columns through the same helpers.
  */
-import { makeI18n, makeMoney, elapsed, sinceSent, fulfilment, deliveredClock, deliveredDate, createdClock, isoDate } from './i18n.js';
+import {
+  makeI18n, makeMoney, elapsed, sinceSent, fulfilment, deliveredClock,
+  historyEventDate, historyEventClock, createdClock, isoDate, voidedClock
+} from './i18n.js';
 import {
   PHOTO_CARD, centerCrop43, drawPhotoCrop, encodePhotoPair
 } from './menu-photo.js';
@@ -200,6 +203,36 @@ const HISTORY_TEXT = Object.freeze({
   staff: 'Staff',
   sentAt: 'Sent at',
   openDetails: 'View details for {id}'
+});
+
+/*
+ * Manager void confirmation and voided-order history labels. English only for
+ * the same recorded V1 exception, kept in one block so translating later is one
+ * edit.
+ */
+const VOID_TEXT = Object.freeze({
+  action: 'Void order',
+  actionFor: 'Void order {id}',
+  title: 'Void order {id}?',
+  orderLine: '{id} at {place}',
+  irreversible: 'Voiding removes this order from the board and from sales. It cannot be reversed through the normal interface.',
+  reasonLabel: 'Reason for voiding (3-200 characters)',
+  reasonPlaceholder: 'Why is this order being voided?',
+  count: '{count} of 200 characters',
+  cancel: 'Keep order',
+  confirm: 'Void order',
+  confirming: 'Voiding…',
+  errorRequired: 'Enter a reason of 3 to 200 characters.',
+  errorShort: 'The reason must be at least 3 characters.',
+  errorLong: 'The reason must be 200 characters or fewer.',
+  errorSave: 'The order could not be voided. Try again.',
+  done: 'Order {id} voided.',
+  voidLabel: 'VOID',
+  voidedBy: 'Voided by {name}',
+  voidedByLabel: 'Voided by',
+  reason: 'Reason',
+  voidedAtLabel: 'Voided at',
+  voidReason: 'Reason: {reason}'
 });
 
 /*
@@ -437,6 +470,8 @@ const state = {
   historyLoaded: false,
   historyOrders: [],
   historySelected: null,
+  voidOrderId: null,
+  voiding: false,
   codesRendered: false,
   codes: {
     status: 'idle',
@@ -596,6 +631,7 @@ function showLogin() {
   if ($('tempDialog').open) closeTempDialog();
   if ($('photoDialog').open) closePhotoEditor(true);
   if ($('historyDetail')?.open) $('historyDetail').close();
+  if ($('voidDialog')?.open) closeVoidDialog(true);
   state.profileSection = 'profile';
   const err = $('loginError');
   if (err) {
@@ -1367,6 +1403,7 @@ function placeLabel(order) {
 
 function cardHtml(order, lane) {
   const { i18n } = state;
+  if (order.voided_at) return '';
   const mins = Math.max(0, Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000));
   const late = mins > LATE_MINS;
   const next = NEXT[lane];
@@ -1421,6 +1458,11 @@ function cardHtml(order, lane) {
          aria-label="${escapeHtml(COMPOSER_TEXT.receiptFor.replace('{id}', order.id))}">${escapeHtml(COMPOSER_TEXT.receipt)}</a>`
     : '';
   const stageHint = !canAdvance && !canBack ? cardStageHint(lane) : '';
+  /*
+   * Void is manager-only. Hiding it for other roles is convenience; the server
+   * enforces the role on POST /api/orders/:id/void regardless.
+   */
+  const canVoid = state.staff?.role === 'manager' && !order.voided_at;
 
   return `<li class="card card--${lane} ${late ? 'card--late' : ''}" data-order="${escapeHtml(order.id)}" data-open="${isOpen ? '1' : '0'}" data-age="${late ? 'late' : 'ok'}" ${state.fresh?.has(order.id) ? 'data-fresh' : ''}>
     <div class="card__top">
@@ -1438,8 +1480,10 @@ function cardHtml(order, lane) {
         ${escapeHtml(i18n.t(BUTTON_LABEL[lane]))}
       </button>` : ''}
       ${stageHint ? `<p class="card__stage"><span class="card__stage-mark" aria-hidden="true"></span>${escapeHtml(stageHint)}</p>` : ''}
-      ${(receipt || canBack) ? `<div class="card__tools">
+      ${(receipt || canBack || canVoid) ? `<div class="card__tools">
         ${receipt}
+        ${canVoid ? `<button class="card__void" type="button" data-void="${escapeHtml(order.id)}"
+          aria-label="${escapeHtml(VOID_TEXT.actionFor.replace('{id}', order.id))}">${escapeHtml(VOID_TEXT.action)}</button>` : ''}
         ${canBack ? `<button class="card__back" type="button" data-back="${escapeHtml(back)}" data-id="${order.id}"
           aria-label="${escapeHtml(i18n.t('staff.back'))}">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -2424,15 +2468,29 @@ function historyItemCountText(order, i18n) {
   return `${count} ${i18n.t(count === 1 ? 'guest.item' : 'guest.items')}`;
 }
 
+function historyVoidStatusCell(order) {
+  const who = order.voided_by_name || order.voided_by || '';
+  const reason = order.void_reason || '';
+  return `<span class="hist__voidwrap">
+    <span class="hist__status hist__status--void">${escapeHtml(VOID_TEXT.voidLabel)}</span>
+    <span class="hist__voidmeta">
+      ${who ? `<span class="hist__voidby">${escapeHtml(VOID_TEXT.voidedBy.replace('{name}', who))}</span>` : ''}
+      ${reason ? `<span class="hist__voidreason">${escapeHtml(VOID_TEXT.voidReason.replace('{reason}', reason))}</span>` : ''}
+    </span>
+  </span>`;
+}
+
 function renderHistoryRows() {
   const { i18n } = state;
   let orders = state.historyOrders;
-  if (state.historyFilter === 'delivered') orders = orders.filter((o) => !!o.delivered_at);
+  if (state.historyFilter === 'delivered') {
+    orders = orders.filter((o) => !!o.delivered_at && !o.voided_at);
+  }
 
   const body = $('hRows');
   const summary = $('historySummary');
 
-  const delivered = orders.filter((o) => !!o.delivered_at);
+  const delivered = orders.filter((o) => !!o.delivered_at && !o.voided_at);
   const tookMs = delivered
     .map((o) => o.delivered_at && o.created_at
       ? new Date(o.delivered_at).getTime() - new Date(o.created_at).getTime()
@@ -2462,8 +2520,8 @@ function renderHistoryRows() {
     const waitCell = Number(o.wait_minutes) > 0
       ? `<span class="hist__time">${escapeHtml(waitValue)}</span>`
       : `<span class="hist__none">${escapeHtml(waitValue)}</span>`;
-    const dateText = deliveredDate(o) || historyNotRecorded(i18n);
-    const clockText = o.delivered_at ? deliveredClock(o, i18n) : historyNotRecorded(i18n);
+    const dateText = historyEventDate(o) || historyNotRecorded(i18n);
+    const clockText = historyEventClock(o, i18n);
     const staffName = historyStaffName(o);
     const selected = state.historySelected === o.id;
     /*
@@ -2474,8 +2532,11 @@ function renderHistoryRows() {
       ? ` <a class="hist__receipt" href="/staff/receipt?id=${encodeURIComponent(o.id)}"
            aria-label="${escapeHtml(HISTORY_TEXT.receiptFor.replace('{id}', o.id))}">${escapeHtml(HISTORY_TEXT.receipt)}</a>`
       : '';
+    const statusHtml = o.voided_at
+      ? historyVoidStatusCell(o)
+      : `<span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span>`;
 
-    return `<tr class="hist__row${selected ? ' hist__row--selected' : ''}" data-order-id="${escapeHtml(o.id)}">
+    return `<tr class="hist__row${o.voided_at ? ' hist__row--void' : ''}${selected ? ' hist__row--selected' : ''}" data-order-id="${escapeHtml(o.id)}">
       <td class="hist__cell hist__cell--ref" data-label="${escapeHtml(i18n.t('staff.historyFilterRef'))}">
         <span class="hist__refwrap">
           <button class="hist__refbtn" type="button" data-detail-id="${escapeHtml(o.id)}"
@@ -2506,7 +2567,7 @@ function renderHistoryRows() {
         <span class="hist__total">${escapeHtml(historyMoney(o.total))}</span>
       </td>
       <td class="hist__cell hist__cell--status" data-label="${escapeHtml(i18n.t('staff.historyFilterStatus'))}">
-        <span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span>
+        ${statusHtml}
       </td>
     </tr>`;
   }).join('');
@@ -2534,7 +2595,7 @@ function historyDetailHtml(o) {
   const { i18n } = state;
   const statusKey = `staff.${o.status}`;
   const staffName = historyStaffName(o);
-  const dateText = deliveredDate(o) || historyNotRecorded(i18n);
+  const dateText = historyEventDate(o) || historyNotRecorded(i18n);
   const deliveredText = o.delivered_at ? deliveredClock(o, i18n) : historyNotRecorded(i18n);
   const sentText = createdClock(o, i18n);
   const took = fulfilment(o, i18n);
@@ -2554,15 +2615,35 @@ function historyDetailHtml(o) {
       </section>`
     : '';
   const receipt = RECEIPT_ROLES.includes(state.staff?.role) && o.created_by
-    ? `<div class="hist__detailactions">
-        <a class="plate plate--quiet hist__detailreceipt" href="/staff/receipt?id=${encodeURIComponent(o.id)}"
-           aria-label="${escapeHtml(HISTORY_TEXT.receiptFor.replace('{id}', o.id))}">${escapeHtml(HISTORY_TEXT.receipt)}</a>
-      </div>`
+    ? `<a class="plate plate--quiet hist__detailreceipt" href="/staff/receipt?id=${encodeURIComponent(o.id)}"
+         aria-label="${escapeHtml(HISTORY_TEXT.receiptFor.replace('{id}', o.id))}">${escapeHtml(HISTORY_TEXT.receipt)}</a>`
     : '';
+  const canVoid = state.staff?.role === 'manager' && !o.voided_at;
+  const actions = [
+    receipt,
+    canVoid
+      ? `<button class="plate plate--quiet hist__detailvoid" type="button" data-void="${escapeHtml(o.id)}"
+                 aria-label="${escapeHtml(VOID_TEXT.actionFor.replace('{id}', o.id))}">${escapeHtml(VOID_TEXT.action)}</button>`
+      : ''
+  ].filter(Boolean).join('');
+  const actionRow = actions ? `<div class="hist__detailactions">${actions}</div>` : '';
+  const voidInfo = o.voided_at
+    ? `<section class="hist__detailvoidinfo">
+        <h3 class="hist__detailsection">${escapeHtml(VOID_TEXT.voidLabel)}</h3>
+        <dl class="hist__detaillist">
+          <div class="hist__detailrow"><dt>${escapeHtml(VOID_TEXT.voidedByLabel)}</dt><dd>${escapeHtml(o.voided_by_name || o.voided_by || historyNotRecorded(i18n))}</dd></div>
+          <div class="hist__detailrow"><dt>${escapeHtml(VOID_TEXT.reason)}</dt><dd>${escapeHtml(o.void_reason || historyNotRecorded(i18n))}</dd></div>
+          <div class="hist__detailrow"><dt>${escapeHtml(VOID_TEXT.voidedAtLabel)}</dt><dd>${escapeHtml(voidedClock(o, i18n))}</dd></div>
+        </dl>
+      </section>`
+    : '';
+  const statusHtml = o.voided_at
+    ? `<span class="hist__status hist__status--void">${escapeHtml(VOID_TEXT.voidLabel)}</span>`
+    : `<span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span>`;
 
   return `
     <div class="hist__detailsummary">
-      <span class="hist__status hist__status--${escapeHtml(o.status)}">${escapeHtml(i18n.t(statusKey))}</span>
+      ${statusHtml}
       <strong class="hist__detailtotal">${escapeHtml(historyMoney(o.total))}</strong>
     </div>
     <dl class="hist__detaillist">
@@ -2579,8 +2660,9 @@ function historyDetailHtml(o) {
       <ul class="hist__detailitemlist">${items}</ul>
       <p class="hist__detailgrand"><span>${escapeHtml(i18n.t('guest.total'))}</span><span>${escapeHtml(historyMoney(o.total))}</span></p>
     </section>
+    ${voidInfo}
     ${note}
-    ${receipt}`;
+    ${actionRow}`;
 }
 
 function paintHistoryDetail(order) {
@@ -2608,7 +2690,9 @@ function syncHistoryDetail(orders) {
 }
 
 function openHistoryDetail(id) {
-  const orders = state.historyOrders.filter((o) => state.historyFilter !== 'delivered' || !!o.delivered_at);
+  const orders = state.historyOrders.filter((o) =>
+    state.historyFilter !== 'delivered' || (!!o.delivered_at && !o.voided_at)
+  );
   const order = orders.find((o) => o.id === id);
   if (!order) return;
   state.historySelected = id;
@@ -2637,6 +2721,99 @@ function syncHistorySelection() {
   for (const row of body.querySelectorAll('.hist__row')) {
     row.classList.toggle('hist__row--selected', row.dataset.orderId === state.historySelected);
   }
+}
+
+/* ----------------------------------------------------------- void dialog */
+
+function voidOrderFor(id) {
+  return state.orders.find((o) => o.id === id)
+    ?? state.historyOrders.find((o) => o.id === id)
+    ?? null;
+}
+
+function showVoidError(message) {
+  const el = $('voidError');
+  el.textContent = message ?? '';
+  el.hidden = !message;
+}
+
+function paintVoidDialog() {
+  const reason = $('voidReason').value;
+  $('voidCount').textContent = VOID_TEXT.count.replace('{count}', String(reason.trim().length));
+  const confirm = $('voidConfirm');
+  confirm.disabled = state.voiding;
+  confirm.textContent = state.voiding ? VOID_TEXT.confirming : VOID_TEXT.confirm;
+}
+
+function openVoidDialog(id) {
+  if (state.staff?.role !== 'manager') return;
+  const order = voidOrderFor(id);
+  if (order?.voided_at) return;
+  state.voidOrderId = id;
+  state.voiding = false;
+  $('voidTitle').textContent = VOID_TEXT.title.replace('{id}', id);
+  $('voidOrder').textContent = VOID_TEXT.orderLine
+    .replace('{id}', id)
+    .replace('{place}', order ? placeLabel(order) : '');
+  $('voidText').textContent = VOID_TEXT.irreversible;
+  $('voidReasonLabel').textContent = VOID_TEXT.reasonLabel;
+  const input = $('voidReason');
+  input.value = '';
+  input.placeholder = VOID_TEXT.reasonPlaceholder;
+  input.disabled = false;
+  $('voidCancel').textContent = VOID_TEXT.cancel;
+  showVoidError('');
+  paintVoidDialog();
+  const dialog = $('voidDialog');
+  if (dialog && !dialog.open) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.hidden = false;
+  }
+  input.focus();
+}
+
+function closeVoidDialog(force = false) {
+  if (state.voiding && !force) return;
+  state.voidOrderId = null;
+  state.voiding = false;
+  const dialog = $('voidDialog');
+  if (dialog?.open) {
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.hidden = true;
+  }
+}
+
+async function submitVoidOrder() {
+  const id = state.voidOrderId;
+  if (!id || state.voiding) return;
+  const reason = $('voidReason').value.trim();
+  if (!reason) return showVoidError(VOID_TEXT.errorRequired);
+  if (reason.length < 3) return showVoidError(VOID_TEXT.errorShort);
+  if (reason.length > 200) return showVoidError(VOID_TEXT.errorLong);
+  showVoidError('');
+  state.voiding = true;
+  paintVoidDialog();
+  try {
+    await apiJson(`/api/orders/${encodeURIComponent(id)}/void`, {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    });
+  } catch (err) {
+    state.voiding = false;
+    paintVoidDialog();
+    if (err.status === 401) {
+      closeVoidDialog(true);
+      showLogin();
+      return;
+    }
+    showVoidError(err.message || VOID_TEXT.errorSave);
+    return;
+  }
+  state.voiding = false;
+  closeVoidDialog(true);
+  toast(VOID_TEXT.done.replace('{id}', id));
+  await refresh();
+  if (state.historyLoaded) await loadHistory();
 }
 
 /* ------------------------------------------------------------------ codes panel */
@@ -3937,6 +4114,8 @@ function wire() {
     if (fwd) return move(fwd.dataset.id, fwd.dataset.next);
     const back = e.target.closest('[data-back]');
     if (back) return move(back.dataset.id, back.dataset.back);
+    const voidBtn = e.target.closest('[data-void]');
+    if (voidBtn) return openVoidDialog(voidBtn.dataset.void);
   });
 
   $('priceForm').addEventListener('submit', submitPriceEntry);
@@ -4077,6 +4256,22 @@ function wire() {
 
   $('signoutDialog').addEventListener('click', (e) => {
     if (e.target === $('signoutDialog') && $('signoutDialog').open) $('signoutDialog').close();
+  });
+
+  $('voidReason').addEventListener('input', paintVoidDialog);
+  $('voidCancel').addEventListener('click', () => closeVoidDialog());
+  $('voidConfirm').addEventListener('click', submitVoidOrder);
+  $('voidDialog').addEventListener('close', () => {
+    state.voiding = false;
+    state.voidOrderId = null;
+    $('voidReason').value = '';
+    showVoidError('');
+  });
+  $('voidDialog').addEventListener('cancel', (e) => {
+    if (state.voiding) e.preventDefault();
+  });
+  $('voidDialog').addEventListener('click', (e) => {
+    if (e.target === $('voidDialog')) closeVoidDialog();
   });
 
   $('soundEnable').addEventListener('click', () => {

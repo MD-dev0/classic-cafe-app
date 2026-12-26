@@ -42,6 +42,14 @@ const RECEIPT_TEXT = Object.freeze({
   sizeA4: 'A4',
   reprint: 'REPRINT',
   reprintAt: 'Reprinted {at}',
+  voidLabel: 'VOID',
+  voidNote: 'Not a valid sale',
+  voidedBy: 'Voided by {name}',
+  voidedAt: 'Voided {at}',
+  voidReason: 'Reason: {reason}',
+  originalTotal: 'Original total',
+  printVoided: 'Print disabled (voided)',
+  errorVoid: 'Voided orders cannot be printed.',
   errorPrint: 'The print was not recorded, so nothing was printed. Try again.',
   refusedTitle: 'Receipt not available',
   refusedSignedOut: 'Sign in as a waiter or manager to open a receipt.',
@@ -50,6 +58,7 @@ const RECEIPT_TEXT = Object.freeze({
   refusedUnknown: 'That order does not exist.',
   refusedGuest: 'This order has no receipt. Only staff-created orders have one.',
   refusedLoad: 'Could not load the receipt. Try again from the board.',
+  refusedVoidRefresh: 'This order was voided. The receipt could not be refreshed, so it cannot be shown or printed.',
   backToSignIn: 'Sign in',
   backToBoard: 'Back to board'
 });
@@ -61,6 +70,7 @@ const state = {
   money: () => '',
   order: null,
   printing: false,
+  printBlocked: false,
   size: '80'
 };
 
@@ -114,7 +124,8 @@ function showRefused(kind) {
     password: RECEIPT_TEXT.refusedPassword,
     unknown: RECEIPT_TEXT.refusedUnknown,
     guest: RECEIPT_TEXT.refusedGuest,
-    load: RECEIPT_TEXT.refusedLoad
+    load: RECEIPT_TEXT.refusedLoad,
+    voidRefresh: RECEIPT_TEXT.refusedVoidRefresh
   };
   $('receiptLoading').hidden = true;
   $('receiptWrap').hidden = true;
@@ -146,9 +157,31 @@ function formatAt(iso) {
 
 function render(order) {
   state.order = order;
+  state.printBlocked = false;
   $('receiptLoading').hidden = true;
   $('receiptRefused').hidden = true;
   $('receiptWrap').hidden = false;
+
+  const voided = !!order.voided_at;
+  document.body.classList.toggle('receipt--void', voided);
+  $('receiptVoid').hidden = !voided;
+  if (voided) {
+    const by = order.voided_by_name ?? order.voided_by ?? '';
+    $('receiptVoidLabel').textContent = RECEIPT_TEXT.voidLabel;
+    $('receiptVoidNote').textContent = RECEIPT_TEXT.voidNote;
+    $('receiptVoidBy').textContent = by
+      ? RECEIPT_TEXT.voidedBy.replace('{name}', by)
+      : '';
+    $('receiptVoidAt').textContent = order.voided_at
+      ? RECEIPT_TEXT.voidedAt.replace('{at}', formatAt(order.voided_at))
+      : '';
+    $('receiptVoidReason').textContent = order.void_reason
+      ? RECEIPT_TEXT.voidReason.replace('{reason}', order.void_reason)
+      : '';
+  }
+  $('receiptTotalLabel').textContent = voided
+    ? RECEIPT_TEXT.originalTotal
+    : RECEIPT_TEXT.total;
 
   $('receiptBrand').textContent = brandName(order);
   $('receiptDisclaimer').textContent = RECEIPT_TEXT.disclaimer;
@@ -173,8 +206,11 @@ function render(order) {
 
 function paintPrint() {
   const button = $('receiptPrint');
-  button.textContent = state.printing ? RECEIPT_TEXT.printing : RECEIPT_TEXT.print;
-  button.disabled = state.printing || !state.order;
+  const voided = !!state.order?.voided_at || state.printBlocked;
+  button.textContent = voided
+    ? RECEIPT_TEXT.printVoided
+    : state.printing ? RECEIPT_TEXT.printing : RECEIPT_TEXT.print;
+  button.disabled = state.printing || !state.order || voided;
 }
 
 function setSize(size) {
@@ -195,8 +231,33 @@ function showPrintError(message) {
 
 /* -------------------------------------------------------------- print */
 
+/*
+ * A print request can lose a race with a manager voiding the same order. The
+ * server refuses with ORDER_VOIDED; reload the order so the open receipt shows
+ * the VOID banner, manager, time and reason instead of looking like a valid
+ * sale. If that reload fails, hide the receipt behind the refusal screen:
+ * showing the stale normal receipt would be worse than showing nothing.
+ */
+async function refreshVoidedReceipt() {
+  state.printBlocked = true;
+  try {
+    const { order } = await api(`/api/orders/${encodeURIComponent(state.order.id)}`);
+    if (!order?.voided_at) throw new Error('the order was not voided');
+    render(order);
+    showPrintError(RECEIPT_TEXT.errorVoid);
+    return;
+  } catch (err) {
+    paintPrint();
+    if (err.status === 401) return showRefused('signedOut');
+    if (err.status === 403) return showRefused('role');
+    if (err.code === 'RECEIPT_NOT_AVAILABLE') return showRefused('guest');
+    if (err.status === 404) return showRefused('unknown');
+    showRefused('voidRefresh');
+  }
+}
+
 async function printReceipt() {
-  if (!state.order || state.printing) return;
+  if (!state.order || state.printing || state.order.voided_at || state.printBlocked) return;
   state.printing = true;
   showPrintError('');
   paintPrint();
@@ -220,6 +281,10 @@ async function printReceipt() {
     window.print();
   } catch (err) {
     state.printing = false;
+    if (err.code === 'ORDER_VOIDED') {
+      await refreshVoidedReceipt();
+      return;
+    }
     paintPrint();
     if (err.status === 401) return showRefused('signedOut');
     if (err.status === 403) return showRefused('role');

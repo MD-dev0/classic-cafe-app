@@ -552,6 +552,59 @@ test('the API returns 503 TOO_MANY_OPEN after forty open orders', async () => {
   }
 });
 
+test('voided open orders do not count toward the guest ceiling or wait estimate', async () => {
+  const dataDir = legacyGuestDataDir();
+  const server = await startServer({
+    env: { DEMO_MODE: '1', TRUST_PROXY: '1' },
+    dataDir
+  });
+  let db = null;
+  try {
+    const item = await firstOrderableItem(server.port);
+    db = new DatabaseSync(join(dataDir, 'orders.db'));
+    db.exec('PRAGMA busy_timeout = 10000');
+    const stamp = new Date().toISOString();
+    const insert = db.prepare(`
+      INSERT INTO ORDERS (
+        id, table_or_room, order_type, status, created_at, updated_at, note,
+        guest_language, wait_minutes, voided_at, voided_by, voided_by_name, void_reason
+      ) VALUES (?, 'T7', 'table', ?, ?, ?, '', 'en', 0, ?, 'makeda', 'Makeda Manager', 'fixture void')
+    `);
+    const statuses = ['new', 'preparing', 'ready'];
+    for (let i = 1; i <= 40; i += 1) {
+      insert.run(`VOID-GUEST-${i}`, statuses[(i - 1) % statuses.length], stamp, stamp, stamp);
+    }
+    const active = db.prepare(`
+      INSERT INTO ORDERS (
+        id, table_or_room, order_type, status, created_at, updated_at, note,
+        guest_language, wait_minutes
+      ) VALUES ('ACTIVE-GUEST-1', 'T7', 'table', 'new', ?, ?, '', 'en', 0)
+    `);
+    active.run(stamp, stamp);
+
+    const accepted = await placeOrder(server.port, item.id, '203.0.113.200');
+    assert.equal(
+      accepted.status,
+      201,
+      '40 voided open orders do not trigger the 40-open-order ceiling'
+    );
+    const config = readExample();
+    const w = config.service?.waitMinutes ?? { default: 18, busyFactor: 1.6 };
+    const base = w.default ?? 18;
+    const factor = w.busyFactor ?? 1.6;
+    const load = Math.min(factor, 1 + (1 / 8) * factor);
+    const expectedWait = Math.max(5, Math.min(60, Math.round(base * load)));
+    assert.equal(
+      accepted.body.wait_minutes,
+      expectedWait,
+      'the estimated wait counts the one active order, not the 40 voided ones'
+    );
+  } finally {
+    if (db) db.close();
+    await stopServer(server.child);
+  }
+});
+
 test('reset-demo refuses to run without DEMO_MODE=1 and --yes', () => {
   const dataDir = mkdtempSync(join(TEMP_ROOT, 'reset-guards-'));
   writeFileSync(join(dataDir, 'config.json'), `${JSON.stringify(readExample(), null, 2)}\n`);

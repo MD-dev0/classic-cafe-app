@@ -418,6 +418,38 @@ if (!columnsOf('ORDERS').has('created_by_name')) {
 }
 
 /*
+ * Slice 4 void fields. An order is never deleted, and a void is an orthogonal
+ * flag on the existing row rather than a new status value: status keeps its
+ * meaning for the kitchen flow, while voided_at excludes the row from the
+ * board and from future sales calculations. The four columns are nullable and
+ * have no defaults, so ALTER TABLE adds them to an existing database without
+ * rebuilding ORDERS or touching ORDER_ITEMS, saved prices or totals.
+ *
+ * voided_by and voided_by_name are snapshots of the manager who voided the
+ * order, matching created_by / created_by_name. void_reason is the mandatory
+ * trimmed reason, and none of the four may be rewritten once set.
+ */
+if (!columnsOf('ORDERS').has('voided_at')) {
+  db.exec('ALTER TABLE ORDERS ADD COLUMN voided_at TEXT');
+  console.log('  migrated ORDERS: added voided_at');
+}
+
+if (!columnsOf('ORDERS').has('voided_by')) {
+  db.exec('ALTER TABLE ORDERS ADD COLUMN voided_by TEXT');
+  console.log('  migrated ORDERS: added voided_by');
+}
+
+if (!columnsOf('ORDERS').has('voided_by_name')) {
+  db.exec('ALTER TABLE ORDERS ADD COLUMN voided_by_name TEXT');
+  console.log('  migrated ORDERS: added voided_by_name');
+}
+
+if (!columnsOf('ORDERS').has('void_reason')) {
+  db.exec('ALTER TABLE ORDERS ADD COLUMN void_reason TEXT');
+  console.log('  migrated ORDERS: added void_reason');
+}
+
+/*
  * unit_price: what this line was actually charged, kept on the line itself.
  *
  * The brief's ORDER_ITEMS was (order_id, menu_item_id, quantity) and every total
@@ -706,15 +738,20 @@ export function readMenu() {
  * Reuses the same per-order line loader as readOrders(), so a dish is named from
  * the same tables and a retired dish still resolves to "Removed from menu" rather
  * than vanishing from the record.
+ *
+ * Voided orders stay in history even when they were never delivered, so a void
+ * is always reviewable. Membership is a completed event OR a void event; a
+ * non-voided completed order is unaffected, and a voided never-delivered order
+ * is dated and ordered by its void time.
  */
 export function readHistory({ date = null, ref = null, place = null, limit = 50 } = {}) {
-  const where = ['delivered_at IS NOT NULL'];
+  const where = ['(delivered_at IS NOT NULL OR voided_at IS NOT NULL)'];
   const args = [];
 
   if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
     const from = `${date.trim()}T00:00:00.000Z`;
     const next = new Date(Date.parse(from) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    where.push('delivered_at >= ? AND delivered_at < ?');
+    where.push('COALESCE(delivered_at, voided_at) >= ? AND COALESCE(delivered_at, voided_at) < ?');
     args.push(from, `${next}T00:00:00.000Z`);
   }
 
@@ -730,7 +767,7 @@ export function readHistory({ date = null, ref = null, place = null, limit = 50 
   }
 
   const rows = db
-    .prepare(`SELECT * FROM ORDERS WHERE ${where.join(' AND ')} ORDER BY delivered_at DESC, id DESC LIMIT ?`)
+    .prepare(`SELECT * FROM ORDERS WHERE ${where.join(' AND ')} ORDER BY COALESCE(delivered_at, voided_at) DESC, id DESC LIMIT ?`)
     .all(...args, limit);
 
   return rows.map((o) => orderWithLines(o));
@@ -790,6 +827,10 @@ function orderWithLines(o) {
      * invent one of them.
      */
     delivered_at: o.delivered_at ?? null,
+    voided_at: o.voided_at ?? null,
+    voided_by: o.voided_by ?? null,
+    voided_by_name: o.voided_by_name ?? null,
+    void_reason: o.void_reason ?? null,
     note: o.note,
     guest_language: o.guest_language,
     wait_minutes: o.wait_minutes,
@@ -1009,13 +1050,15 @@ export function readOrder(id) {
 }
 
 /**
- * Orders plus their lines, newest first, with the current menu name for each
- * line. Returns the shape both the guest confirmation and the staff board want.
+ * Active orders plus their lines, newest first, with the current menu name for
+ * each line. Returns the shape both the guest confirmation and the staff board
+ * want. Voided orders are deliberately excluded here: the live board must not
+ * show them, while readHistory() keeps them reviewable.
  */
 export function readOrders({ since = null } = {}) {
   const rows = since
-    ? db.prepare('SELECT * FROM ORDERS WHERE created_at > ? ORDER BY created_at DESC').all(since)
-    : db.prepare('SELECT * FROM ORDERS ORDER BY created_at DESC LIMIT 200').all();
+    ? db.prepare('SELECT * FROM ORDERS WHERE created_at > ? AND voided_at IS NULL ORDER BY created_at DESC').all(since)
+    : db.prepare('SELECT * FROM ORDERS WHERE voided_at IS NULL ORDER BY created_at DESC LIMIT 200').all();
 
   return rows.map((o) => orderWithLines(o));
 }

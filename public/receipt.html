@@ -65,6 +65,16 @@
         <span id="receiptReprintAt"></span>
       </p>
 
+      <!-- Voided orders keep their original items and prices but are marked
+           clearly and cannot be printed as a valid sale. -->
+      <section class="paper__void" id="receiptVoid" hidden>
+        <strong class="paper__voidlabel" id="receiptVoidLabel"></strong>
+        <span class="paper__voidnote" id="receiptVoidNote"></span>
+        <span class="paper__voidmeta" id="receiptVoidBy"></span>
+        <span class="paper__voidmeta" id="receiptVoidAt"></span>
+        <span class="paper__voidreason" id="receiptVoidReason"></span>
+      </section>
+
       <header class="paper__head">
         <h1 class="paper__brand" id="receiptBrand"></h1>
         <p class="paper__disclaimer" id="receiptDisclaimer"></p>

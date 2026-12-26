@@ -455,18 +455,35 @@ and tests, not the V1 scope:
   guest page stays at `/classic-guest`; `/t/:id` and `/room/:id` remain
   redirects. `scripts/e2e.js` was aligned for the integrated guest site, the
   Classic Café 20-table/116-item fixture and current routes.
-- **Verification on 2026-12-26:** `npm.cmd test` passes **29 hosting tests and
-  108 V1 tests** plus the static `test-board`, `test-composer`, `test-menu`,
-  `test-qr-workspace` and `test-profile` suites. A live
-  `npm.cmd run test:e2e` against a throwaway Classic Café preview on port 3125
-  passes **all 497 checks**. No production deployment was made.
+- [x] **7D-1 — manager order voiding** (2026-12-26): adds the additive,
+  nullable void columns on `ORDERS` (`voided_at`, `voided_by`, `voided_by_name`,
+  `void_reason`) with a fresh-schema and existing-order migration check; the
+  manager-only `POST /api/orders/:id/void` route requires a trimmed 3–200
+  character reason, takes the actor from the session, preserves the order row,
+  lines and prices, and writes the void and its `order.voided` audit entry in
+  one `BEGIN IMMEDIATE` transaction. Repeated voids and status changes on a
+  voided order are refused; voided orders leave the board, stay in history
+  marked VOID with the manager name, reason and time, and cannot be printed
+  through the receipt Print path. The manager void dialog is available on the
+  board and history screens. Broader Slice 4 work remains incomplete.
+- **Phase 7A–7C verification on 2026-12-26:** `npm.cmd test` passes **29
+  hosting tests and 108 V1 tests** plus the static `test-board`,
+  `test-composer`, `test-menu`, `test-qr-workspace` and `test-profile` suites. A
+  live `npm.cmd run test:e2e` against a throwaway Classic Café preview on port
+  3125 passes **all 497 checks**. No production deployment was made.
+- **7D-1 verification on 2026-12-26:** `npm.cmd test` passes with exit code 0
+  (**V1 126/126**, **hosting 30/30**). Live E2E passes **Example 512/512** and
+  **Classic Café 518/518**. The owner's manual visual verification was completed
+  successfully. No production deployment was made.
 
 ### Still incomplete after Phase 7
 
 - [ ] **Slice 4 — manager void/edit with required reason and audit-list UI**
-  not implemented. The append-only `AUDIT_LOG` and many audit events exist, and
-  `npm run audit` is a read-only CLI for the last 20 rows; there is no order
-  void/edit route, no voided-order history UI, and no manager audit list screen.
+  remains incomplete. The append-only `AUDIT_LOG` and many audit events exist,
+  and `npm run audit` is a read-only CLI for the last 20 rows. Phase 7D-1
+  implemented manager order voiding, voided-order history display and the
+  `order.voided` audit entry; order editing, adding items to an open order, and
+  the manager audit-list UI (Audit History) are still not implemented.
 - [ ] **Slice 5 — owner summary and manager expenses** not implemented. The
   owner remains read-only with the "arrives in Slice 5" placeholder; there is
   no summary route/tab, no `EXPENSES` table/route/form and no "Sales minus

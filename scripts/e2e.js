@@ -3042,6 +3042,204 @@ group('7e. Status transitions and the audit trail');
   }
 }
 
+/* 7f. Manager voiding, voided history and voided receipt safeguards. */
+group('7f. Manager voiding, history and voided receipts');
+{
+  const staffPage = await call('/staff');
+  const historyPage = await call('/staff/history');
+  const receiptPage = await call('/staff/receipt');
+  const staffJs = (await call('/assets/js/staff.js')).text;
+  const historyJs = (await call('/assets/js/history.js')).text;
+  const receiptJs = (await call('/assets/js/receipt.js')).text;
+  const receiptCss = (await call('/assets/css/receipt.css')).text;
+
+  check('the manager void dialog is present in both staff and history pages',
+    staffPage.text.includes('id="voidDialog"') && historyPage.text.includes('id="voidDialog"') &&
+    staffPage.text.includes('id="voidReason"') && historyPage.text.includes('id="voidReason"'));
+  check('  ...with a required reason, alert error and confirm/cancel actions',
+    /id="voidReason"[^>]*maxlength="200"/.test(staffPage.text) &&
+    /id="voidError"[^>]*role="alert"/.test(staffPage.text) &&
+    staffPage.text.includes('id="voidConfirm"') && staffPage.text.includes('id="voidCancel"'));
+  check('both history screens mark VOID and show the manager name and reason',
+    staffJs.includes('hist__status--void') && historyJs.includes('hist__status--void') &&
+    staffJs.includes('VOID_TEXT.voidedBy') && historyJs.includes('VOID_TEXT.voidedBy') &&
+    staffJs.includes('VOID_TEXT.voidReason') && historyJs.includes('VOID_TEXT.voidReason'));
+  check('void actions are gated to the manager role in both screens',
+    /state\.staff\?\.role === 'manager'/.test(staffJs) &&
+    staffJs.includes("const canVoid = state.staff?.role === 'manager' && !order.voided_at;") &&
+    historyJs.includes("const canVoid = state.staff?.role === 'manager' && !o.voided_at;"));
+  check('the receipt screen shows VOID and disables printing for voided orders',
+    receiptPage.text.includes('id="receiptVoid"') && receiptJs.includes("voidLabel: 'VOID'") &&
+    receiptJs.includes("voidNote: 'Not a valid sale'") &&
+    receiptJs.includes("err.code === 'ORDER_VOIDED'") &&
+    /button\.disabled = state\.printing \|\| !state\.order \|\| voided/.test(receiptJs) &&
+    /\.paper__void/.test(receiptCss));
+
+  const me = (await call('/api/session')).json?.staff ?? null;
+  const table = TABLES[0] ?? null;
+  const a = orderFixture.first;
+  const b = orderFixture.second;
+  if (me?.role !== 'manager' || !table || !a || !b) {
+    console.log('  skipped  live void checks (need the manager test account and a configured table)');
+  } else {
+    const readRows = (sql, ...args) => {
+      const raw = new DatabaseSync(join(DATA_DIR, 'orders.db'), { readOnly: true });
+      try {
+        return raw.prepare(sql).all(...args);
+      } finally {
+        raw.close();
+      }
+    };
+    const expectedTotal = a.price * 2 + b.price;
+
+    const created = await call('/api/staff/orders', {
+      method: 'POST',
+      body: {
+        type: 'table',
+        location: table.id,
+        items: [{ id: a.id, quantity: 2 }, { id: b.id, quantity: 1 }],
+        note: 'e2e void fixture'
+      }
+    });
+    const id = created.json?.order?.id ?? null;
+    check('a fixture order for the void checks was placed', created.status === 201, `got ${created.status}`);
+    const beforeLines = readRows(
+      'SELECT menu_item_id, quantity, unit_price FROM ORDER_ITEMS WHERE order_id = ? ORDER BY menu_item_id',
+      id
+    );
+    const boardBefore = await call('/api/orders');
+    check('  ...and is on the board before voiding',
+      (boardBefore.json?.orders ?? []).some((o) => o.id === id));
+
+    const badReason = await call(`/api/orders/${id}/void`, { method: 'POST', body: {} });
+    check('a void without a reason is refused',
+      badReason.status === 400 && badReason.json?.code === 'REASON_REQUIRED',
+      `got ${badReason.status} ${badReason.json?.code ?? ''}`);
+    check('  ...and writes no void audit row',
+      readRows("SELECT id FROM AUDIT_LOG WHERE subject = ? AND action = 'order.voided'", id).length === 0);
+
+    const voided = await call(`/api/orders/${id}/void`, {
+      method: 'POST',
+      body: { reason: '  e2e wrong table  ', voided_by: 'mallory', voided_by_name: 'Mallory Fake' }
+    });
+    const row = readRows('SELECT * FROM ORDERS WHERE id = ?', id)[0] ?? null;
+    check('the manager voids the order with a trimmed reason and session actor',
+      voided.status === 200 &&
+      row?.voided_by === USER && row?.voided_by_name === me.name &&
+      row?.void_reason === 'e2e wrong table' && !!Date.parse(row?.voided_at ?? ''),
+      `got ${voided.status} ${JSON.stringify(row)}`);
+    check('  ...and the original order row, status, lines and prices are preserved',
+      row?.status === 'new' && row?.created_by === USER &&
+      JSON.stringify(readRows(
+        'SELECT menu_item_id, quantity, unit_price FROM ORDER_ITEMS WHERE order_id = ? ORDER BY menu_item_id',
+        id
+      )) === JSON.stringify(beforeLines) &&
+      readRows('SELECT COUNT(*) AS n FROM ORDER_ITEMS WHERE order_id = ?', id)[0]?.n === 2);
+
+    const voidAudit = readRows(
+      "SELECT at, actor, actor_name, role, before_json, after_json FROM AUDIT_LOG WHERE subject = ? AND action = 'order.voided' ORDER BY id",
+      id
+    );
+    const voidBefore = JSON.parse(voidAudit[0]?.before_json ?? '{}');
+    const voidAfter = JSON.parse(voidAudit[0]?.after_json ?? '{}');
+    check('the void is audited once with actor, role, timestamp and before/after state',
+      voidAudit.length === 1 && voidAudit[0]?.actor === USER &&
+      voidAudit[0]?.actor_name === me.name && voidAudit[0]?.role === 'manager' &&
+      Number.isFinite(Date.parse(voidAudit[0]?.at)) &&
+      voidBefore.voided_at === null && voidBefore.status === 'new' &&
+      voidAfter.voided_at === row?.voided_at && voidAfter.voided_by === USER &&
+      voidAfter.voided_by_name === me.name && voidAfter.void_reason === 'e2e wrong table',
+      JSON.stringify(voidAudit[0] ?? {}));
+
+    const repeated = await call(`/api/orders/${id}/void`, {
+      method: 'POST',
+      body: { reason: 'a second reason' }
+    });
+    check('a repeated void is refused and keeps the original record',
+      repeated.status === 409 && repeated.json?.code === 'ALREADY_VOIDED' &&
+      JSON.stringify(readRows('SELECT * FROM ORDERS WHERE id = ?', id)[0]) === JSON.stringify(row),
+      `got ${repeated.status} ${repeated.json?.code ?? ''}`);
+
+    const afterVoidStatus = await call(`/api/orders/${id}/status`, {
+      method: 'POST',
+      body: { status: 'preparing' }
+    });
+    check('a voided order refuses a status transition with ORDER_VOIDED',
+      afterVoidStatus.status === 409 && afterVoidStatus.json?.code === 'ORDER_VOIDED' &&
+      readRows('SELECT status FROM ORDERS WHERE id = ?', id)[0]?.status === 'new' &&
+      readRows("SELECT id FROM AUDIT_LOG WHERE subject = ? AND action LIKE 'order.status.%'", id).length === 0,
+      `got ${afterVoidStatus.status} ${afterVoidStatus.json?.code ?? ''}`);
+
+    const boardAfter = await call('/api/orders');
+    check('the voided order disappears from the active board',
+      !(boardAfter.json?.orders ?? []).some((o) => o.id === id));
+    const history = await call('/api/history');
+    const listed = (history.json?.orders ?? []).find((o) => o.id === id);
+    check('the voided order stays in history with its VOID fields, manager name and reason',
+      listed?.voided_by === USER && listed?.voided_by_name === me.name &&
+      listed?.void_reason === 'e2e wrong table' && listed?.voided_at === row?.voided_at &&
+      listed?.total === expectedTotal);
+
+    const receipt = await call(`/api/orders/${id}`);
+    check('the historical receipt stays readable and carries the VOID fields and original totals',
+      receipt.status === 200 && receipt.json?.order?.id === id &&
+      receipt.json?.order?.voided_by === USER &&
+      receipt.json?.order?.voided_by_name === me.name &&
+      receipt.json?.order?.void_reason === 'e2e wrong table' &&
+      receipt.json?.order?.total === expectedTotal &&
+      receipt.json?.order?.items?.length === 2,
+      `got ${receipt.status}`);
+    const printVoided = await call(`/api/orders/${id}/print`, { method: 'POST' });
+    check('printing a voided receipt is refused with ORDER_VOIDED and writes no print audit',
+      printVoided.status === 409 && printVoided.json?.code === 'ORDER_VOIDED' &&
+      readRows("SELECT id FROM AUDIT_LOG WHERE subject = ? AND action LIKE 'receipt.%'", id).length === 0,
+      `got ${printVoided.status} ${printVoided.json?.code ?? ''}`);
+
+    const completed = await call('/api/staff/orders', {
+      method: 'POST',
+      body: {
+        type: 'table',
+        location: table.id,
+        items: [{ id: a.id, quantity: 1 }],
+        note: 'e2e completed void fixture'
+      }
+    });
+    const completedId = completed.json?.order?.id ?? null;
+    for (const status of ['preparing', 'ready', 'delivered']) {
+      await call(`/api/orders/${completedId}/status`, { method: 'POST', body: { status } });
+    }
+    const deliveredBefore = readRows('SELECT delivered_at, status FROM ORDERS WHERE id = ?', completedId)[0];
+    const voidCompleted = await call(`/api/orders/${completedId}/void`, {
+      method: 'POST',
+      body: { reason: 'e2e completed void' }
+    });
+    const completedRow = readRows('SELECT delivered_at, status, voided_at, void_reason FROM ORDERS WHERE id = ?', completedId)[0];
+    check('the manager can void an order that was already Completed',
+      voidCompleted.status === 200 && completedRow?.status === 'delivered' &&
+      completedRow?.delivered_at === deliveredBefore?.delivered_at &&
+      completedRow?.void_reason === 'e2e completed void' && !!completedRow?.voided_at,
+      `got ${voidCompleted.status}`);
+    const historyCompleted = await call(`/api/history?ref=${encodeURIComponent(completedId ?? '')}`);
+    check('  ...and it stays in history marked with the preserved completion stamp',
+      historyCompleted.json?.orders?.some((o) =>
+        o.id === completedId && o.voided_at === completedRow?.voided_at &&
+        o.delivered_at === deliveredBefore?.delivered_at));
+
+    const normal = await call('/api/staff/orders', {
+      method: 'POST',
+      body: { type: 'table', location: table.id, items: [{ id: a.id, quantity: 1 }] }
+    });
+    const normalId = normal.json?.order?.id ?? null;
+    const normalPrint = await call(`/api/orders/${normalId}/print`, { method: 'POST' });
+    check('a normal receipt still prints after the void checks',
+      normalPrint.status === 200 && normalPrint.json?.print_number === 1 && normalPrint.json?.reprint === false,
+      `got ${normalPrint.status} ${JSON.stringify(normalPrint.json)}`);
+    for (const status of ['preparing', 'ready', 'delivered']) {
+      await call(`/api/orders/${normalId}/status`, { method: 'POST', body: { status } });
+    }
+  }
+}
+
 /* 8. The QR codes. */
 group('8. QR codes');
 {

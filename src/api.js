@@ -236,7 +236,11 @@ function receiptView(order) {
     currency: c.currency ?? null,
     brand: c.brand?.name ?? null,
     created_by: order.created_by ?? null,
-    created_by_name: order.created_by_name ?? null
+    created_by_name: order.created_by_name ?? null,
+    voided_at: order.voided_at ?? null,
+    voided_by: order.voided_by ?? null,
+    voided_by_name: order.voided_by_name ?? null,
+    void_reason: order.void_reason ?? null
   };
 }
 
@@ -432,7 +436,7 @@ const routes = [
        * guest on every address.
        */
       const openOrders = db
-        .prepare("SELECT COUNT(*) AS n FROM ORDERS WHERE status IN ('new','preparing','ready')")
+        .prepare("SELECT COUNT(*) AS n FROM ORDERS WHERE status IN ('new','preparing','ready') AND voided_at IS NULL")
         .get().n;
       if (demoMode() && openOrders >= OPEN_ORDER_LIMIT) {
         return json(res, 503, {
@@ -450,7 +454,7 @@ const routes = [
       // Wait time scales with how much is already in the kitchen, so the number
       // the guest is shown stays honest as the room fills up.
       const open = db
-        .prepare("SELECT COUNT(*) AS n FROM ORDERS WHERE status IN ('new','preparing')")
+        .prepare("SELECT COUNT(*) AS n FROM ORDERS WHERE status IN ('new','preparing') AND voided_at IS NULL")
         .get().n;
       const wait = estimateWait(open, cleaned.reduce((n, c2) => n + c2.quantity, 0));
 
@@ -679,6 +683,11 @@ const routes = [
         const order = readOrder(id);
         if (!order) {
           failure = { status: 404, body: { error: 'no such order', code: 'NOT_FOUND' } };
+        } else if (order.voided_at) {
+          failure = {
+            status: 409,
+            body: { error: 'a voided order cannot be printed', code: 'ORDER_VOIDED' }
+          };
         } else if (!order.created_by) {
           failure = {
             status: 409,
@@ -718,6 +727,100 @@ const routes = [
   },
 
   {
+    /*
+     * Manager-only void with a mandatory 3-200 character reason. The order row
+     * and its lines are kept; only the four void columns are set, once. The
+     * actor is taken from the session and never from the request body. The
+     * existence/voided check, write and audit entry share one BEGIN IMMEDIATE
+     * transaction, so a repeat or a concurrent void cannot overwrite the first
+     * actor or reason, and a refused request writes nothing.
+     */
+    method: 'POST',
+    path: /^\/api\/orders\/([^/]+)\/void$/,
+    staffOnly: true,
+    roles: ['manager'],
+    handle: async (req, res, ctx) => {
+      const id = decodeURIComponent(ctx.match[1]);
+      const body = await readBody(req);
+      const rawReason = body?.reason;
+      const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
+      if (!reason) {
+        return json(res, 400, { error: 'a reason is required', code: 'REASON_REQUIRED' });
+      }
+      if (reason.length < 3) {
+        return json(res, 400, {
+          error: 'the reason must be at least 3 characters',
+          code: 'REASON_TOO_SHORT'
+        });
+      }
+      if (reason.length > 200) {
+        return json(res, 400, {
+          error: 'the reason must be 200 characters or fewer',
+          code: 'REASON_TOO_LONG'
+        });
+      }
+
+      let failure = null;
+      let result = null;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const order = db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id);
+        if (!order) {
+          failure = { status: 404, body: { error: 'no such order', code: 'NOT_FOUND' } };
+        } else if (order.voided_at) {
+          failure = {
+            status: 409,
+            body: { error: 'that order is already voided', code: 'ALREADY_VOIDED' }
+          };
+        } else {
+          const stamp = nowIso();
+          const changed = db.prepare(`
+            UPDATE ORDERS
+               SET voided_at = ?,
+                   voided_by = ?,
+                   voided_by_name = ?,
+                   void_reason = ?
+             WHERE id = ? AND voided_at IS NULL
+          `).run(stamp, ctx.staff.username, ctx.staff.name, reason, id);
+          if (changed.changes !== 1) throw new Error('the order was not voided');
+          audit({
+            actor: ctx.staff.username,
+            actorName: ctx.staff.name,
+            role: ctx.staff.role,
+            action: 'order.voided',
+            subject: id,
+            before: {
+              status: order.status,
+              delivered_at: order.delivered_at ?? null,
+              voided_at: null,
+              voided_by: null,
+              voided_by_name: null,
+              void_reason: null
+            },
+            after: {
+              status: order.status,
+              delivered_at: order.delivered_at ?? null,
+              voided_at: stamp,
+              voided_by: ctx.staff.username,
+              voided_by_name: ctx.staff.name,
+              void_reason: reason,
+              reason
+            }
+          });
+          result = readOrder(id);
+        }
+        db.exec(failure ? 'ROLLBACK' : 'COMMIT');
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+        throw err;
+      }
+
+      if (failure) return json(res, failure.status, failure.body);
+      json(res, 200, { order: result });
+    }
+  },
+
+  {
     method: 'POST',
     path: /^\/api\/orders\/([^/]+)\/status$/,
     staffOnly: true,
@@ -732,82 +835,98 @@ const routes = [
           code: 'INVALID_STATUS'
         });
       }
-      const order = db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id);
-      if (!order) return json(res, 404, { error: 'no such order', code: 'NOT_FOUND' });
 
       /*
-       * Repeating the current status is not a transition. It is refused rather
-       * than answered 200, so a stale board cannot quietly claim a move that
-       * never happened.
+       * Every decision uses the row re-read inside BEGIN IMMEDIATE. A void that
+       * committed first is seen here and refused with ORDER_VOIDED; a status
+       * move that committed first is seen by a later void. Either way the order
+       * is never both voided and moved on a stale read, and a refused move
+       * writes no audit row.
        */
-      if (order.status === next) {
-        return json(res, 409, {
-          error: 'that order is already in that status',
-          code: 'STATUS_UNCHANGED'
-        });
-      }
-
-      /*
-       * The role matrix decides the move, not the button that sent it. A waiter
-       * may only finish food that is Ready; the kitchen owns New -> Preparing
-       * and Preparing -> Ready and stops there; the manager may do all of those
-       * and may step a mis-tap backwards. A pair that is not listed here -
-       * including a jump such as New -> Completed invented by hand - is an
-       * invalid transition, not a role refusal.
-       */
-      const from = order.status;
-      const allowed = MOVE_ROLES[`${from}>${next}`];
-      if (!allowed) {
-        return json(res, 409, {
-          error: 'that is not a valid status transition',
-          code: 'INVALID_TRANSITION'
-        });
-      }
-      if (!allowed.includes(ctx.staff.role)) {
-        return json(res, 403, {
-          error: 'your role cannot make that change',
-          code: 'FORBIDDEN'
-        });
-      }
-
-      /*
-       * The status write and its audit entry are one transaction: a status that
-       * moved with no record, or a record with no move, is not a state this
-       * server can leave behind. delivered_at stays WRITE-ONCE, so a back-step
-       * keeps the first honest delivery time; updated_at keeps its existing
-       * meaning, last modification, and moves on every write including a step
-       * backwards. Nothing that displays a delivery time may read updated_at.
-       */
-      const stamp = nowIso();
-      const action = isBackward(from, next)
-        ? 'order.status.corrected'
-        : `order.status.${STATUS_AUDIT_NAMES[next] ?? next}`;
+      let failure = null;
       db.exec('BEGIN IMMEDIATE');
       try {
-        db.prepare(`
-          UPDATE ORDERS
-             SET status = ?,
-                 updated_at = ?,
-                 delivered_at = CASE
-                   WHEN ? = 'delivered' THEN COALESCE(delivered_at, ?)
-                   ELSE delivered_at
-                 END
-           WHERE id = ?
-        `).run(next, stamp, next, stamp, id);
-        audit({
-          actor: ctx.staff.username,
-          actorName: ctx.staff.name,
-          role: ctx.staff.role,
-          action,
-          subject: id,
-          before: { from },
-          after: { to: next }
-        });
-        db.exec('COMMIT');
+        const order = db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id);
+        if (!order) {
+          failure = { status: 404, body: { error: 'no such order', code: 'NOT_FOUND' } };
+        } else if (order.voided_at) {
+          failure = {
+            status: 409,
+            body: { error: 'a voided order cannot change status', code: 'ORDER_VOIDED' }
+          };
+        } else if (order.status === next) {
+          /*
+           * Repeating the current status is not a transition. It is refused rather
+           * than answered 200, so a stale board cannot quietly claim a move that
+           * never happened.
+           */
+          failure = {
+            status: 409,
+            body: { error: 'that order is already in that status', code: 'STATUS_UNCHANGED' }
+          };
+        } else {
+          /*
+           * The role matrix decides the move, not the button that sent it. A waiter
+           * may only finish food that is Ready; the kitchen owns New -> Preparing
+           * and Preparing -> Ready and stops there; the manager may do all of those
+           * and may step a mis-tap backwards. A pair that is not listed here -
+           * including a jump such as New -> Completed invented by hand - is an
+           * invalid transition, not a role refusal.
+           */
+          const from = order.status;
+          const allowed = MOVE_ROLES[`${from}>${next}`];
+          if (!allowed) {
+            failure = {
+              status: 409,
+              body: { error: 'that is not a valid status transition', code: 'INVALID_TRANSITION' }
+            };
+          } else if (!allowed.includes(ctx.staff.role)) {
+            failure = {
+              status: 403,
+              body: { error: 'your role cannot make that change', code: 'FORBIDDEN' }
+            };
+          } else {
+            /*
+             * The status write and its audit entry are one transaction: a status that
+             * moved with no record, or a record with no move, is not a state this
+             * server can leave behind. delivered_at stays WRITE-ONCE, so a back-step
+             * keeps the first honest delivery time; updated_at keeps its existing
+             * meaning, last modification, and moves on every write including a step
+             * backwards. Nothing that displays a delivery time may read updated_at.
+             */
+            const stamp = nowIso();
+            const action = isBackward(from, next)
+              ? 'order.status.corrected'
+              : `order.status.${STATUS_AUDIT_NAMES[next] ?? next}`;
+            const changed = db.prepare(`
+              UPDATE ORDERS
+                 SET status = ?,
+                     updated_at = ?,
+                     delivered_at = CASE
+                       WHEN ? = 'delivered' THEN COALESCE(delivered_at, ?)
+                       ELSE delivered_at
+                     END
+               WHERE id = ? AND voided_at IS NULL
+            `).run(next, stamp, next, stamp, id);
+            if (changed.changes !== 1) throw new Error('the status was not changed');
+            audit({
+              actor: ctx.staff.username,
+              actorName: ctx.staff.name,
+              role: ctx.staff.role,
+              action,
+              subject: id,
+              before: { from },
+              after: { to: next }
+            });
+          }
+        }
+        db.exec(failure ? 'ROLLBACK' : 'COMMIT');
       } catch (err) {
         try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
         throw err;
       }
+
+      if (failure) return json(res, failure.status, failure.body);
       json(res, 200, { order: hydrate(id) });
     }
   },

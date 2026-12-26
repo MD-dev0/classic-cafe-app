@@ -72,6 +72,7 @@ function functionSource(name) {
 const prelude = [
   constBlock('BOARD_TEXT', /const BOARD_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/),
   constBlock('COMPOSER_TEXT', /const COMPOSER_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/),
+  constBlock('VOID_TEXT', /const VOID_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/),
   simpleConst('RECEIPT_ROLES'),
   simpleConst('LATE_MINS'),
   simpleConst('LANES'),
@@ -251,6 +252,16 @@ check('owner has no board view label', (() => {
   const board = boardFactory(makeState('owner', []), escapeHtml, sinceSent, deliveredClock, fulfilment);
   return board.boardViewText() === '';
 })());
+
+const managerVoidCard = renderCard('manager', 'new');
+check('manager card offers a labelled Void order action', managerVoidCard.includes('class="card__void"') &&
+  managerVoidCard.includes('data-void="CC-0008"') && managerVoidCard.includes('Void order') &&
+  managerVoidCard.includes('aria-label="Void order CC-0008"'));
+check('waiter, kitchen and owner cards expose no Void action',
+  ['waiter', 'kitchen', 'owner'].every((role) =>
+    !renderCard(role, 'new').includes('data-void') && !renderCard(role, 'ready').includes('data-void')));
+check('a voided order renders no board card',
+  renderCard('manager', 'new', { voided_at: '2026-12-26T10:00:00.000Z' }) === '');
 
 /* ---------------------------------------------------- card visual content */
 

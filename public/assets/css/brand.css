@@ -8121,3 +8121,160 @@ img.logo {
     }
   }
 }
+
+/* =============================================================================
+   Phase 7D-1 - manager order voiding and voided history markers.
+
+   Screen-only and token-based. The receipt VOID marker also prints, so its
+   paper rules live in receipt.css instead.
+   ========================================================================== */
+@media screen {
+  .staff .hist__status--void {
+    border-color: var(--err);
+    background: var(--nbg);
+    color: var(--err);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+
+  .staff .hist__status--void::before { background: var(--err); }
+
+  .hist__voidwrap {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .hist__voidmeta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: var(--t-xs);
+    line-height: 1.35;
+    text-align: right;
+  }
+
+  .hist__voidby { color: var(--ink); font-weight: 700; overflow-wrap: anywhere; }
+  .hist__voidreason { color: var(--mut); overflow-wrap: anywhere; }
+  .hist__row--void .hist__ref { color: var(--err); }
+
+  .staff .hist__detailvoidinfo {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .staff .hist__detailactions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .staff .hist__detailactions .plate { flex: 1 1 140px; width: auto; min-height: 44px; }
+  .staff .hist__detailvoid { border-color: var(--err); color: var(--err); background: var(--sf); }
+  .staff .hist__detailvoid:hover { background: var(--nbg); border-color: var(--err); color: var(--err); }
+
+  .staff .card__void {
+    flex: 0 1 auto;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1.5px solid var(--err);
+    border-radius: var(--rs);
+    background: var(--surface);
+    color: var(--err);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .staff .card__void:hover { background: var(--nbg); border-color: var(--err); color: var(--err); }
+
+  #voidDialog {
+    width: min(92vw, 460px);
+    max-width: calc(100vw - 32px);
+  }
+
+  .void__title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--t-lg);
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--ink);
+  }
+
+  .void__order {
+    margin-top: var(--s2);
+    font-size: var(--t-sm);
+    font-weight: 700;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .void__text {
+    margin-top: var(--s2);
+    font-size: var(--t-sm);
+    line-height: 1.5;
+    color: var(--ink2);
+  }
+
+  .void__field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    margin-top: var(--s4);
+  }
+
+  .void__label { font-size: var(--t-sm); font-weight: 600; color: var(--ink2); }
+
+  .void__input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 96px;
+    padding: var(--s3);
+    border: 1.5px solid var(--edge);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: var(--t-sm);
+    line-height: 1.45;
+    resize: vertical;
+  }
+
+  .void__input:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-color: var(--b600);
+  }
+
+  .void__count {
+    margin-top: var(--s1);
+    font-size: var(--t-xs);
+    color: var(--mut);
+    text-align: right;
+  }
+
+  .void__error {
+    margin-top: var(--s2);
+    padding: var(--s2) var(--s3);
+    border: 1.5px solid var(--err);
+    border-radius: var(--rs);
+    background: var(--sf);
+    color: var(--err);
+    font-size: var(--t-sm);
+  }
+
+  .void__error[hidden] { display: none; }
+
+  .void__foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin-top: var(--s4);
+  }
+
+  .void__foot .plate { flex: 1 1 140px; min-height: 44px; }
+  .void__foot .plate--danger { background: var(--sf); border-color: var(--err); color: var(--err); }
+  .void__foot .plate--danger:hover { background: var(--nbg); border-color: var(--err); color: var(--err); }
+  .void__foot .plate--danger[disabled] { background: var(--dbg); border-color: var(--dbg); color: var(--mut); opacity: 1; }
+}

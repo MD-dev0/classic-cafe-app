@@ -698,6 +698,29 @@
   </div>
 </dialog>
 
+<!-- ============================== void order confirm (manager only) ============================== -->
+<!--
+  Manager-only confirmation for POST /api/orders/:id/void. The order is named,
+  the reason is required (3-200 characters), and the server refuses every other
+  role. The button stays disabled while the request is in flight.
+-->
+<dialog id="voidDialog" class="void" aria-labelledby="voidTitle" aria-describedby="voidText">
+  <h2 class="void__title" id="voidTitle"></h2>
+  <p class="void__order" id="voidOrder"></p>
+  <p class="void__text" id="voidText"></p>
+  <label class="void__field" for="voidReason">
+    <span class="void__label" id="voidReasonLabel"></span>
+    <textarea class="void__input" id="voidReason" rows="3" maxlength="200"
+              autocomplete="off" required></textarea>
+  </label>
+  <p class="void__count" id="voidCount"></p>
+  <p class="void__error" id="voidError" role="alert" hidden></p>
+  <div class="void__foot">
+    <button class="plate plate--quiet" type="button" id="voidCancel"></button>
+    <button class="plate plate--danger" type="button" id="voidConfirm"></button>
+  </div>
+</dialog>
+
 <!--
   The one-time temporary password. It lives in this dialog's text until the
   dialog is closed; closing clears the text, so reopening cannot show it again.

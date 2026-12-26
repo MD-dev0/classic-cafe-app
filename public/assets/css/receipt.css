@@ -170,6 +170,43 @@
 
 .paper__reprint span { color: var(--ink-mute); }
 
+.paper__void {
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+  margin-bottom: 4mm;
+  padding: 3mm 2mm;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--ink);
+}
+
+.paper__void[hidden] { display: none; }
+
+.paper__voidlabel {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1.1;
+}
+
+.paper__voidnote {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.paper__voidmeta,
+.paper__voidreason {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.paper__voidreason { font-weight: 600; }
+
 .paper__head {
   padding-bottom: 3mm;
   border-bottom: 1px solid var(--ink);
@@ -319,6 +356,12 @@
   .paper__amount,
   .paper__total,
   .paper__taken {
+    color: #000;
+  }
+
+  .paper__void:not([hidden]) {
+    display: flex;
+    border: 2px solid #000;
     color: #000;
   }
 

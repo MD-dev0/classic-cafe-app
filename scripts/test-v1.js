@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync,
@@ -34,6 +35,10 @@ import { encodeQR, qrToSVG } from '../src/qr.js';
 import { cardTarget } from '../public/assets/js/qr-links.js';
 import * as menuPhoto from '../public/assets/js/menu-photo.js';
 import * as passwordReveal from '../public/assets/js/password-reveal.js';
+import {
+  createdClock, deliveredClock, deliveredDate, elapsed, fulfilment,
+  historyEventAt, historyEventDate, historyEventClock, voidedClock
+} from '../public/assets/js/i18n.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'classic-cafe-v1-'));
@@ -5367,5 +5372,1336 @@ test('the staff Menu tab shows fixed 64x48 thumbnails that match the guest photo
   assert.equal(guestRemoved.image_url, null, 'guest menu has no photo after removal');
   assert.equal(staffRemoved.image_url, null, 'staff row matches the guest after removal');
   assert.ok(menuThumbHtml(staffRemoved).includes('menu__photo--empty'), 'staff row shows the placeholder after removal');
+});
+
+/* ------------------------------------------- Phase 7D-1: manager order voiding */
+
+async function signInVoidRoles() {
+  await signIn('winta');
+  await signIn('kebede');
+  await signIn('makeda', MAKEDA_SCRIPT);
+  await signIn('omar', OMAR_NEW);
+  await signIn('nobody', ACCOUNTS.find((a) => a.username === 'winta').password);
+}
+
+function voidRequest(cookie, id, body) {
+  return api(`/api/orders/${encodeURIComponent(id)}/void`, {
+    method: 'POST',
+    cookie,
+    body
+  });
+}
+
+/** POST JSON, but hold the body until gate resolves so another request can commit first. */
+function gatedBodyPost(path, cookie, body, gate) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const req = httpRequest(`${base()}${path}`, {
+      method: 'POST',
+      agent: false,
+      headers: {
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(payload),
+        cookie,
+        connection: 'close'
+      }
+    }, (res) => {
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { raw += chunk; });
+      res.on('end', () => {
+        let parsed = {};
+        try { parsed = JSON.parse(raw || '{}'); } catch { /* keep empty */ }
+        resolve({ status: res.statusCode, body: parsed });
+      });
+    });
+    req.on('error', reject);
+    req.flushHeaders();
+    Promise.resolve(gate).then(() => req.end(payload), reject);
+  });
+}
+
+/** Hold the entire request until gate resolves, then send it and read the answer. */
+function gatedPost(path, cookie, body, gate) {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const headers = { cookie, connection: 'close' };
+    if (payload !== undefined) {
+      headers['content-type'] = 'application/json';
+      headers['content-length'] = Buffer.byteLength(payload);
+    }
+    const req = httpRequest(`${base()}${path}`, { method: 'POST', agent: false, headers }, (res) => {
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { raw += chunk; });
+      res.on('end', () => {
+        let parsed = {};
+        try { parsed = JSON.parse(raw || '{}'); } catch { /* keep empty */ }
+        resolve({ status: res.statusCode, body: parsed });
+      });
+    });
+    req.on('error', reject);
+    Promise.resolve(gate).then(() => req.end(payload), reject);
+  });
+}
+
+function makeStubElement() {
+  const classes = new Set();
+  return {
+    textContent: '',
+    innerHTML: '',
+    hidden: false,
+    disabled: false,
+    href: '',
+    value: '',
+    open: false,
+    attributes: {},
+    classList: {
+      toggle(name, force) {
+        if (force === undefined) {
+          if (classes.has(name)) classes.delete(name);
+          else classes.add(name);
+        } else if (force) classes.add(name);
+        else classes.delete(name);
+      },
+      contains(name) { return classes.has(name); },
+      add(name) { classes.add(name); },
+      remove(name) { classes.delete(name); }
+    },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    addEventListener() {},
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    querySelectorAll() { return []; }
+  };
+}
+
+function makeStubDocument() {
+  const elements = new Map();
+  const element = (id) => {
+    if (!elements.has(id)) elements.set(id, makeStubElement());
+    return elements.get(id);
+  };
+  return {
+    elements,
+    document: {
+      title: '',
+      body: makeStubElement(),
+      getElementById: element
+    }
+  };
+}
+
+function historyTestI18n() {
+  const copy = JSON.parse(readFileSync(join(ROOT, 'data', 'config.example.json'), 'utf8')).copy;
+  const t = (path) => {
+    const value = path.split('.').reduce((node, key) => (node == null ? undefined : node[key]), copy);
+    if (value == null) return path;
+    if (typeof value === 'string') return value;
+    return value.en ?? Object.values(value)[0] ?? '';
+  };
+  return {
+    code: 'en',
+    t,
+    pick(name) {
+      if (!name) return '';
+      if (typeof name === 'string') return name;
+      return name.en ?? Object.values(name)[0] ?? '';
+    }
+  };
+}
+
+function extractFunctionSource(source, name) {
+  const match = source.match(new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{\\n[\\s\\S]*?\\n\\}`));
+  assert.ok(match, `function ${name}() is present`);
+  return match[0];
+}
+
+function extractHistoryConstants(source) {
+  return [
+    source.match(/const HISTORY_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '',
+    source.match(/const VOID_TEXT = Object\.freeze\(\{[\s\S]*?\n\}\);/)?.[0] ?? '',
+    source.match(/const RECEIPT_ROLES = \[[^\]]*\];/)?.[0] ?? ''
+  ].join('\n');
+}
+
+function makeHistoryHarness(kind) {
+  const file = kind === 'staff' ? 'staff.js' : 'history.js';
+  const source = readFileSync(join(ROOT, 'public', 'assets', 'js', file), 'utf8');
+  const names = kind === 'staff'
+    ? [
+      'placeFilterKey', 'historyPlaceLabel', 'historyMoney', 'historyNotRecorded',
+      'historyStaffName', 'historyItemCountText', 'historyVoidStatusCell',
+      'renderHistoryRows', 'historyDetailHtml', 'paintHistoryDetail', 'openHistoryDetail'
+    ]
+    : [
+      'placeFilterKey', 'placeLabel', 'historyMoney', 'notRecordedText',
+      'itemCountText', 'historyStaffName', 'voidStatusCell',
+      'renderRows', 'historyDetailHtml', 'paintHistoryDetail', 'openHistoryDetail'
+    ];
+  const prelude = `${extractHistoryConstants(source)}
+${names.map((name) => extractFunctionSource(source, name)).join('\n\n')}`;
+  const { document, elements } = makeStubDocument();
+  const $ = (id) => document.getElementById(id);
+  const state = kind === 'staff'
+    ? {
+      config: { locations: { tables: [{ id: 'T1', number: '1' }], rooms: [] } },
+      i18n: historyTestI18n(),
+      money: (amount) => `Br ${amount}`,
+      staff: { role: 'manager' },
+      historyOrders: [],
+      historyFilter: 'all',
+      historySelected: null,
+      historyLoaded: true
+    }
+    : {
+      config: { locations: { tables: [{ id: 'T1', number: '1' }], rooms: [] } },
+      i18n: historyTestI18n(),
+      money: (amount) => `Br ${amount}`,
+      staff: { role: 'manager' },
+      orders: [],
+      historyFilter: 'all',
+      selectedOrderId: null
+    };
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const factory = new Function(
+    'state', '$', 'escapeHtml', 'elapsed', 'deliveredClock', 'createdClock', 'voidedClock',
+    'fulfilment', 'historyEventDate', 'historyEventClock', 'PAGE_LIMIT',
+    'closeHistoryDetail', 'syncHistoryDetail', 'syncHistorySelection',
+    `${prelude}
+     return {
+       render: ${kind === 'staff' ? 'renderHistoryRows' : 'renderRows'},
+       detailHtml: historyDetailHtml,
+       paintDetail: paintHistoryDetail,
+       openDetail: openHistoryDetail
+     };`
+  );
+  const api = factory(
+    state, $, escapeHtml, elapsed, deliveredClock, createdClock, voidedClock,
+    fulfilment, historyEventDate, historyEventClock, 100,
+    () => {}, () => {}, () => {}
+  );
+  return {
+    kind,
+    state,
+    elements,
+    rowsId: kind === 'staff' ? 'hRows' : 'rows',
+    details: api,
+    setOrders(orders) {
+      if (kind === 'staff') state.historyOrders = orders;
+      else state.orders = orders;
+    }
+  };
+}
+
+const escapeRegExp = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function rowWhenCell(html, id) {
+  const row = html.match(
+    new RegExp(`<tr[^>]*data-order-id="${escapeRegExp(id)}"[^>]*>[\\s\\S]*?<\\/tr>`)
+  )?.[0] ?? '';
+  return row.match(/<td class="hist__cell hist__cell--when"[\s\S]*?<\/td>/)?.[0] ?? '';
+}
+
+function makeReceiptHarness(handler) {
+  const receiptBody = readFileSync(join(ROOT, 'public', 'assets', 'js', 'receipt.js'), 'utf8')
+    .replace(/^import .*?;\r?\n/gm, '')
+    .replace(/\nboot\(\);\s*$/, '\n');
+  const { document, elements } = makeStubDocument();
+  const fetchCalls = [];
+  const fetchStub = async (path, options = {}) => {
+    fetchCalls.push({ path, method: options.method ?? 'GET' });
+    return handler(path, options);
+  };
+  let printCalls = 0;
+  const windowStub = { print() { printCalls += 1; } };
+  const locationStub = { search: '' };
+  const factory = new Function(
+    'applyTheme', 'makeMoney', 'document', 'fetch', 'window', 'location',
+    `${receiptBody}
+     return { state, render, printReceipt, RECEIPT_TEXT };`
+  );
+  const api = factory(() => {}, () => () => '', document, fetchStub, windowStub, locationStub);
+  api.state.money = (amount) => `Br ${amount}`;
+  api.state.config = { brand: { name: { en: 'Test Cafe' } } };
+  return {
+    api,
+    elements,
+    document,
+    fetchCalls,
+    get printCalls() { return printCalls; }
+  };
+}
+
+function orderVoidColumns() {
+  return readDatabase((db) => {
+    const columns = db.prepare('PRAGMA table_info(ORDERS)').all();
+    return Object.fromEntries(columns.map((c) => [c.name, c]));
+  });
+}
+
+test('a fresh database gets the four nullable void columns on ORDERS', () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'void-fresh-schema-'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'config.json'), configText);
+  const script = `
+    import { db } from './src/db.js';
+    const columns = db.prepare('PRAGMA table_info(ORDERS)').all()
+      .map((c) => ({ name: c.name, notnull: c.notnull, dflt: c.dflt_value }));
+    console.log('SCHEMA:' + JSON.stringify(columns));
+    db.close();
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dir }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const line = run.stdout.split(/\r?\n/).find((entry) => entry.startsWith('SCHEMA:'));
+  assert.ok(line, 'the child reported the fresh ORDER columns');
+  const columns = Object.fromEntries(JSON.parse(line.slice('SCHEMA:'.length)).map((c) => [c.name, c]));
+  for (const name of ['voided_at', 'voided_by', 'voided_by_name', 'void_reason']) {
+    assert.ok(columns[name], `fresh ORDERS has ${name}`);
+    assert.equal(columns[name].notnull, 0, `${name} is nullable`);
+    assert.equal(columns[name].dflt, null, `${name} has no invented default`);
+  }
+  for (const existing of ['id', 'table_or_room', 'status', 'created_at', 'updated_at', 'delivered_at']) {
+    assert.ok(columns[existing], `fresh ORDERS keeps ${existing}`);
+  }
+});
+
+test('an older ORDERS database migrates additively and keeps historical orders and prices', () => {
+  const dir = mkdtempSync(join(TEMP_ROOT, 'void-migration-'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'config.json'), configText);
+  const stamp = '2026-01-02T03:04:05.000Z';
+  const delivered = '2026-01-02T03:14:05.000Z';
+  const preVoid = new DatabaseSync(join(dir, 'orders.db'));
+  try {
+    preVoid.exec(`
+      CREATE TABLE MENU_ITEMS (
+        id INTEGER PRIMARY KEY, category TEXT NOT NULL, name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL, image_url TEXT,
+        available INTEGER NOT NULL DEFAULT 1, photo_note TEXT NOT NULL DEFAULT '',
+        retired INTEGER NOT NULL DEFAULT 0, sold_out INTEGER NOT NULL DEFAULT 0,
+        stock_state TEXT NOT NULL DEFAULT 'available' CHECK (stock_state IN ('available', 'low', 'finished')),
+        featured INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE ORDERS (
+        id TEXT PRIMARY KEY, table_or_room TEXT NOT NULL, order_type TEXT NOT NULL DEFAULT 'table',
+        created_by TEXT, created_by_name TEXT, status TEXT NOT NULL DEFAULT 'new',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+        guest_language TEXT NOT NULL DEFAULT 'en', wait_minutes INTEGER NOT NULL DEFAULT 15,
+        delivered_at TEXT
+      );
+      CREATE TABLE ORDER_ITEMS (
+        order_id TEXT NOT NULL REFERENCES ORDERS(id) ON DELETE CASCADE,
+        menu_item_id INTEGER NOT NULL REFERENCES MENU_ITEMS(id),
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        unit_price INTEGER,
+        PRIMARY KEY (order_id, menu_item_id)
+      );
+    `);
+    preVoid.prepare(
+      "INSERT INTO MENU_ITEMS (id, category, name, price, available) VALUES (1, 'Mains', 'Old Dish', 100, 1), (2, 'Drinks', 'Old Tea', 250, 1)"
+    ).run();
+    preVoid.prepare(`
+      INSERT INTO ORDERS (id, table_or_room, order_type, created_by, created_by_name, status,
+                          created_at, updated_at, note, guest_language, wait_minutes, delivered_at)
+      VALUES ('CC-HIST1', 'T1', 'table', 'winta', 'Winta Waiter', 'delivered',
+              ?, ?, 'historical note', 'en', 0, ?),
+             ('CC-HIST2', 'T1', 'table', 'winta', 'Winta Waiter', 'new',
+              ?, ?, '', '', 0, NULL)
+    `).run(stamp, delivered, delivered, stamp, stamp);
+    preVoid.prepare(
+      'INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity, unit_price) VALUES (?, ?, ?, ?), (?, ?, ?, ?)'
+    ).run('CC-HIST1', 1, 2, 100, 'CC-HIST1', 2, 1, 250);
+  } finally {
+    preVoid.close();
+  }
+
+  const script = `
+    import { db, readOrder, readHistory } from './src/db.js';
+    const order = readOrder('CC-HIST1');
+    const history = readHistory();
+    const board = db.prepare('SELECT id FROM ORDERS ORDER BY id').all().map((r) => r.id);
+    const columns = db.prepare('PRAGMA table_info(ORDERS)').all().map((c) => c.name);
+    const counts = {
+      orders: db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n,
+      lines: db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n
+    };
+    console.log('MIG:' + JSON.stringify({ order, historyIds: history.map((o) => o.id), board, columns, counts }));
+    db.close();
+  `;
+  const migrateOnce = () => {
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: ROOT,
+      env: cleanEnv({ DATA_DIR: dir }),
+      encoding: 'utf8'
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const line = run.stdout.split(/\r?\n/).find((entry) => entry.startsWith('MIG:'));
+    assert.ok(line, 'the child reported the migrated historical order');
+    return JSON.parse(line.slice('MIG:'.length));
+  };
+
+  const first = migrateOnce();
+  for (const name of ['voided_at', 'voided_by', 'voided_by_name', 'void_reason']) {
+    assert.ok(first.columns.includes(name), `migration added ${name}`);
+  }
+  assert.deepEqual(first.counts, { orders: 2, lines: 2 }, 'no row was rebuilt or deleted');
+  assert.equal(first.order.id, 'CC-HIST1');
+  assert.equal(first.order.status, 'delivered');
+  assert.equal(first.order.delivered_at, delivered);
+  assert.equal(first.order.created_by, 'winta');
+  assert.equal(first.order.created_by_name, 'Winta Waiter');
+  assert.equal(first.order.note, 'historical note');
+  assert.equal(first.order.total, 450, 'the saved prices and total survive');
+  assert.deepEqual(
+    [...first.order.items]
+      .sort((x, y) => x.menu_item_id - y.menu_item_id)
+      .map((l) => [l.menu_item_id, l.quantity, l.price, l.line_total]),
+    [
+      [1, 2, 100, 200],
+      [2, 1, 250, 250]
+    ]
+  );
+  for (const field of ['voided_at', 'voided_by', 'voided_by_name', 'void_reason']) {
+    assert.equal(first.order[field], null, `an unvoided historical order reports null ${field}`);
+  }
+  assert.deepEqual(first.historyIds, ['CC-HIST1'], 'completed history is unchanged');
+  assert.deepEqual(first.board, ['CC-HIST1', 'CC-HIST2']);
+
+  const second = migrateOnce();
+  assert.deepEqual(second.counts, first.counts, 'a second boot changes no rows');
+  assert.deepEqual(
+    [...second.order.items]
+      .sort((x, y) => x.menu_item_id - y.menu_item_id)
+      .map((l) => [l.menu_item_id, l.quantity, l.price]),
+    [[1, 2, 100], [2, 1, 250]],
+    'a second boot keeps the historical prices'
+  );
+});
+
+test('the void endpoint refuses anonymous and every non-manager role without writing', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  const beforeAudit = auditRows().length;
+  const beforeRow = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  assert.equal(beforeRow.voided_at, null);
+
+  const anonymous = await api(`/api/orders/${id}/void`, {
+    method: 'POST',
+    body: { reason: 'anonymous void attempt' }
+  });
+  assert.equal(anonymous.status, 401, 'anonymous void is 401');
+  assert.equal(anonymous.body.code, 'UNAUTHENTICATED');
+
+  for (const [label, cookie] of [
+    ['waiter', cookies.winta],
+    ['kitchen', cookies.kebede],
+    ['owner', cookies.omar],
+    ['unknown role', cookies.nobody]
+  ]) {
+    const refused = await voidRequest(cookie, id, {
+      reason: `${label} must not void`,
+      actor: 'mallory',
+      voided_by: 'mallory',
+      role: 'manager'
+    });
+    assertDenied(refused, `${label} voiding an order`);
+  }
+
+  assert.equal(auditRows().length, beforeAudit, 'refused void attempts wrote no audit rows');
+  const afterRow = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  assert.deepEqual(afterRow, beforeRow, 'refused void attempts changed nothing');
+
+  const deleteOrder = await api(`/api/orders/${id}`, { method: 'DELETE', cookie: cookies.makeda });
+  assert.equal(deleteOrder.status, 404, 'there is no order DELETE route');
+  assert.equal(
+    readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS WHERE id = ?').get(id)).n,
+    1,
+    'the order row still exists after a hand-made DELETE'
+  );
+});
+
+test('a manager voids an order with a trimmed reason, preserving the row, lines, prices and totals', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 2 }],
+    note: 'void keeps this note'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  const beforeRow = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  const beforeLines = readDatabase((db) =>
+    db.prepare('SELECT * FROM ORDER_ITEMS WHERE order_id = ? ORDER BY menu_item_id').all(id)
+  );
+  const beforeOrder = readDatabase((db) => ({
+    orders: db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n,
+    lines: db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n
+  }));
+  const beforePayload = readDatabase((db) => db.prepare('SELECT status, created_at, updated_at FROM ORDERS WHERE id = ?').get(id));
+
+  const result = await voidRequest(cookies.makeda, id, {
+    reason: '  wrong table  ',
+    actor: 'mallory',
+    voided_by: 'mallory',
+    voided_by_name: 'Mallory Fake',
+    role: 'owner'
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const returned = result.body.order;
+  assert.equal(returned.id, id);
+  assert.equal(returned.void_reason, 'wrong table', 'the reason is trimmed before storing');
+  assert.equal(returned.voided_by, 'makeda', 'the actor comes from the session, not the body');
+  assert.equal(returned.voided_by_name, 'Makeda Manager');
+  assert.ok(Number.isFinite(Date.parse(returned.voided_at)), 'voided_at is a real timestamp');
+  assert.equal(returned.total, itemPrice * 2, 'the total is unchanged');
+  assert.equal(returned.item_count, 2);
+  assert.equal(returned.items[0].price, itemPrice, 'the saved unit price is unchanged');
+
+  const afterRow = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  assert.ok(afterRow, 'the order row still exists');
+  assert.equal(afterRow.voided_at, returned.voided_at);
+  assert.equal(afterRow.voided_by, 'makeda');
+  assert.equal(afterRow.voided_by_name, 'Makeda Manager');
+  assert.equal(afterRow.void_reason, 'wrong table');
+  assert.equal(afterRow.status, beforeRow.status, 'voiding does not invent a new status');
+  assert.equal(afterRow.created_at, beforeRow.created_at);
+  assert.equal(afterRow.updated_at, beforeRow.updated_at);
+  assert.equal(afterRow.created_by, beforeRow.created_by);
+  assert.equal(afterRow.created_by_name, beforeRow.created_by_name);
+  assert.equal(afterRow.note, beforeRow.note);
+  assert.equal(afterRow.total ?? null, null, 'no total column was added');
+  const afterLines = readDatabase((db) =>
+    db.prepare('SELECT * FROM ORDER_ITEMS WHERE order_id = ? ORDER BY menu_item_id').all(id)
+  );
+  assert.deepEqual(afterLines, beforeLines, 'ORDER_ITEMS rows and unit_price snapshots are unchanged');
+  const afterOrder = readDatabase((db) => ({
+    orders: db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n,
+    lines: db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n
+  }));
+  assert.deepEqual(afterOrder, beforeOrder, 'no order or line count changed');
+  assert.deepEqual(
+    readDatabase((db) => db.prepare('SELECT status, created_at, updated_at FROM ORDERS WHERE id = ?').get(id)),
+    beforePayload,
+    'the original order status and timestamps are preserved'
+  );
+
+  const entries = auditRows().filter((row) => row.subject === id && row.action === 'order.voided');
+  assert.equal(entries.length, 1, 'the void wrote one audit entry');
+  const entry = entries[0];
+  assert.equal(entry.actor, 'makeda');
+  assert.equal(entry.actor_name, 'Makeda Manager');
+  assert.equal(entry.role, 'manager');
+  assert.ok(Number.isFinite(Date.parse(entry.at)), 'the audit entry has a timestamp');
+  const before = JSON.parse(entry.before_json);
+  const after = JSON.parse(entry.after_json);
+  assert.equal(before.status, beforeRow.status);
+  assert.equal(before.delivered_at, null);
+  assert.equal(before.voided_at, null);
+  assert.equal(before.voided_by, null);
+  assert.equal(before.voided_by_name, null);
+  assert.equal(before.void_reason, null);
+  assert.equal(after.status, beforeRow.status);
+  assert.equal(after.delivered_at, null);
+  assert.equal(after.voided_at, afterRow.voided_at);
+  assert.equal(after.voided_by, 'makeda');
+  assert.equal(after.voided_by_name, 'Makeda Manager');
+  assert.equal(after.void_reason, 'wrong table');
+  assert.equal(after.reason, 'wrong table');
+  assert.ok(!JSON.stringify(entry).includes('scrypt$'), 'the audit entry has no password hash');
+  assert.ok(!JSON.stringify(entry).includes('Mallory'), 'body-supplied actor data never reaches the audit log');
+});
+
+test('void reasons must be 3-200 trimmed characters and invalid requests write nothing', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  const beforeAudit = auditRows().length;
+  const beforeRow = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+
+  const attempts = [
+    ['missing body', undefined, 'REASON_REQUIRED'],
+    ['missing reason', {}, 'REASON_REQUIRED'],
+    ['blank reason', { reason: '   ' }, 'REASON_REQUIRED'],
+    ['non-string reason', { reason: 42 }, 'REASON_REQUIRED'],
+    ['two characters', { reason: 'ab' }, 'REASON_TOO_SHORT'],
+    ['two characters padded', { reason: '  ab  ' }, 'REASON_TOO_SHORT'],
+    ['201 characters', { reason: 'x'.repeat(201) }, 'REASON_TOO_LONG']
+  ];
+  for (const [label, body, code] of attempts) {
+    const refused = await voidRequest(cookies.makeda, id, body);
+    assert.equal(refused.status, 400, `${label} is refused with 400`);
+    assert.equal(refused.body.code, code, `${label} carries ${code}`);
+  }
+  assert.equal(auditRows().length, beforeAudit, 'invalid reasons write no audit rows');
+  assert.deepEqual(
+    readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id)),
+    beforeRow,
+    'invalid reasons leave the order untouched'
+  );
+
+  for (const [label, raw, stored] of [
+    ['minimum 3', '  abc  ', 'abc'],
+    ['maximum 200', `  ${'z'.repeat(200)}  `, 'z'.repeat(200)]
+  ]) {
+    const order = await createStaffOrder(cookies.makeda);
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const result = await voidRequest(cookies.makeda, order.body.order.id, { reason: raw });
+    assert.equal(result.status, 200, `${label}: ${JSON.stringify(result.body)}`);
+    const row = readDatabase((db) =>
+      db.prepare('SELECT void_reason FROM ORDERS WHERE id = ?').get(order.body.order.id)
+    );
+    assert.equal(row.void_reason, stored, `${label} is trimmed and stored`);
+  }
+});
+
+test('a repeated void is refused and never overwrites the original actor, time or reason', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 1 }]
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  const first = await voidRequest(cookies.makeda, id, { reason: 'first recorded reason' });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const original = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  const auditCount = auditRows().length;
+
+  const repeated = await voidRequest(cookies.makeda, id, {
+    reason: 'a second reason must not win',
+    voided_by: 'mallory',
+    voided_by_name: 'Mallory Fake'
+  });
+  assert.equal(repeated.status, 409, 'a second void is refused');
+  assert.equal(repeated.body.code, 'ALREADY_VOIDED');
+  assert.deepEqual(
+    readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id)),
+    original,
+    'the first void record is never rewritten'
+  );
+  assert.equal(auditRows().length, auditCount, 'a refused repeat writes no audit row');
+  assert.equal(
+    auditRows().filter((row) => row.subject === id && row.action === 'order.voided').length,
+    1
+  );
+});
+
+test('voided orders leave the board but stay in history, including never-completed orders', async () => {
+  await signInVoidRoles();
+  const open = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 1 }],
+    note: 'voided while new'
+  });
+  assert.equal(open.status, 201, JSON.stringify(open.body));
+  const openId = open.body.order.id;
+
+  const completed = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 2 }]
+  });
+  assert.equal(completed.status, 201, JSON.stringify(completed.body));
+  const completedId = completed.body.order.id;
+  for (const status of ['preparing', 'ready', 'delivered']) {
+    const moved = await api(`/api/orders/${completedId}/status`, {
+      method: 'POST',
+      body: { status },
+      cookie: cookies.makeda
+    });
+    assert.equal(moved.status, 200, `${status}: ${JSON.stringify(moved.body)}`);
+  }
+  const completedBefore = readDatabase((db) =>
+    db.prepare('SELECT delivered_at, status FROM ORDERS WHERE id = ?').get(completedId)
+  );
+  assert.ok(completedBefore.delivered_at, 'the completed fixture really was completed');
+
+  const control = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 1 }]
+  });
+  assert.equal(control.status, 201, JSON.stringify(control.body));
+  const controlId = control.body.order.id;
+  for (const status of ['preparing', 'ready', 'delivered']) {
+    assert.equal((await api(`/api/orders/${controlId}/status`, {
+      method: 'POST',
+      body: { status },
+      cookie: cookies.makeda
+    })).status, 200);
+  }
+
+  const voidOpen = await voidRequest(cookies.makeda, openId, { reason: 'never completed void' });
+  assert.equal(voidOpen.status, 200, JSON.stringify(voidOpen.body));
+  const voidCompleted = await voidRequest(cookies.makeda, completedId, { reason: 'completed then voided' });
+  assert.equal(voidCompleted.status, 200, JSON.stringify(voidCompleted.body));
+
+  const board = await api('/api/orders', { cookie: cookies.winta });
+  assert.equal(board.status, 200);
+  const boardIds = board.body.orders.map((o) => o.id);
+  assert.ok(!boardIds.includes(openId), 'the voided open order is off the board');
+  assert.ok(!boardIds.includes(completedId), 'the voided completed order is off the board');
+  assert.ok(boardIds.includes(controlId), 'a non-voided order remains on the board');
+
+  /*
+   * GET /api/orders is the active board feed. Its `since` parameter narrows
+   * that same feed by created_at; it is not a historical retrieval endpoint.
+   * Voided orders therefore stay excluded with `since` too, while history keeps
+   * them reviewable through /api/history.
+   */
+  const sinceBoard = await api(`/api/orders?since=${encodeURIComponent('2000-01-01T00:00:00.000Z')}`, {
+    cookie: cookies.winta
+  });
+  assert.equal(sinceBoard.status, 200);
+  const sinceIds = sinceBoard.body.orders.map((o) => o.id);
+  assert.ok(!sinceIds.includes(openId), 'since feed keeps the voided open order off the board');
+  assert.ok(!sinceIds.includes(completedId), 'since feed keeps the voided completed order off the board');
+  assert.ok(sinceIds.includes(controlId), 'since feed keeps normal active orders');
+
+  const history = await api('/api/history', { cookie: cookies.winta });
+  assert.equal(history.status, 200);
+  const byId = Object.fromEntries(history.body.orders.map((o) => [o.id, o]));
+  for (const [id, reason] of [[openId, 'never completed void'], [completedId, 'completed then voided']]) {
+    const listed = byId[id];
+    assert.ok(listed, `voided order ${id} is in history`);
+    assert.equal(listed.voided_by, 'makeda');
+    assert.equal(listed.voided_by_name, 'Makeda Manager');
+    assert.equal(listed.void_reason, reason);
+    assert.ok(Number.isFinite(Date.parse(listed.voided_at)));
+  }
+  assert.equal(byId[openId].delivered_at, null, 'the never-completed order stays honestly undelivered');
+  assert.equal(byId[completedId].delivered_at, completedBefore.delivered_at, 'the completion stamp is preserved');
+  assert.ok(byId[controlId], 'the non-voided completed control remains in history');
+  assert.equal(byId[controlId].voided_at, null);
+  assert.equal(byId[controlId].void_reason, null);
+  assert.equal(byId[controlId].voided_by, null);
+  assert.equal(byId[controlId].voided_by_name, null);
+
+  const byRef = await api(`/api/history?ref=${encodeURIComponent(openId)}`, { cookie: cookies.winta });
+  assert.equal(byRef.status, 200);
+  assert.ok(byRef.body.orders.some((o) => o.id === openId), 'a reference filter finds a voided order');
+});
+
+test('a voided order refuses every further status transition and writes no status audit', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  assert.equal((await api(`/api/orders/${id}/status`, {
+    method: 'POST', body: { status: 'ready' }, cookie: cookies.makeda
+  })).status, 409, 'the fixture skipped a step as expected');
+  for (const status of ['preparing', 'ready']) {
+    assert.equal((await api(`/api/orders/${id}/status`, {
+      method: 'POST', body: { status }, cookie: cookies.makeda
+    })).status, 200);
+  }
+  const voided = await voidRequest(cookies.makeda, id, { reason: 'ready order now void' });
+  assert.equal(voided.status, 200, JSON.stringify(voided.body));
+  const rowBefore = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  const auditBefore = auditRows().length;
+
+  for (const [label, cookie] of [
+    ['manager', cookies.makeda],
+    ['waiter', cookies.winta],
+    ['kitchen', cookies.kebede]
+  ]) {
+    for (const status of ['new', 'preparing', 'ready', 'delivered']) {
+      const refused = await api(`/api/orders/${id}/status`, {
+        method: 'POST',
+        body: { status },
+        cookie
+      });
+      assert.equal(refused.status, 409, `${label} ${status} is refused`);
+      assert.equal(refused.body.code, 'ORDER_VOIDED');
+    }
+  }
+  assert.equal(auditRows().length, auditBefore, 'no refused transition wrote an audit row');
+  assert.deepEqual(
+    readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id)),
+    rowBefore,
+    'refused transitions left the voided order untouched'
+  );
+});
+
+test('voided receipts keep original items and prices, are marked VOID, and cannot be printed', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 2 }],
+    note: 'receipt void test'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  const beforeReceipt = await api(`/api/orders/${id}`, { cookie: cookies.winta });
+  assert.equal(beforeReceipt.status, 200);
+  const originalReceipt = beforeReceipt.body.order;
+  assert.equal(originalReceipt.voided_at, null);
+  assert.equal(originalReceipt.total, itemPrice * 2);
+
+  const firstPrint = await api(`/api/orders/${id}/print`, { method: 'POST', cookie: cookies.winta });
+  assert.equal(firstPrint.status, 200, JSON.stringify(firstPrint.body));
+  assert.equal(firstPrint.body.print_number, 1);
+
+  const voided = await voidRequest(cookies.makeda, id, { reason: 'receipt is now void' });
+  assert.equal(voided.status, 200, JSON.stringify(voided.body));
+  const afterReceipt = await api(`/api/orders/${id}`, { cookie: cookies.winta });
+  assert.equal(afterReceipt.status, 200, 'historical receipt access is preserved');
+  const receipt = afterReceipt.body.order;
+  assert.ok(receipt.voided_at, 'the receipt payload carries voided_at');
+  assert.equal(receipt.voided_by, 'makeda');
+  assert.equal(receipt.voided_by_name, 'Makeda Manager');
+  assert.equal(receipt.void_reason, 'receipt is now void');
+  assert.equal(receipt.total, originalReceipt.total, 'the original total is preserved');
+  assert.equal(receipt.items.length, originalReceipt.items.length);
+  assert.deepEqual(receipt.items.map((l) => [l.menu_item_id, l.quantity, l.price, l.line_total]), [
+    [itemId, 2, itemPrice, itemPrice * 2]
+  ]);
+
+  const printAuditBefore = auditRows().filter(
+    (row) => row.subject === id && /^receipt\./.test(row.action)
+  ).length;
+  assert.equal(printAuditBefore, 1, 'only the pre-void print was recorded');
+  for (const cookie of [cookies.winta, cookies.makeda]) {
+    const refused = await api(`/api/orders/${id}/print`, { method: 'POST', cookie });
+    assert.equal(refused.status, 409, 'printing a voided receipt is refused');
+    assert.equal(refused.body.code, 'ORDER_VOIDED');
+  }
+  assert.equal(
+    auditRows().filter((row) => row.subject === id && /^receipt\./.test(row.action)).length,
+    printAuditBefore,
+    'refused voided prints do not increment the print count or write a receipt audit row'
+  );
+
+  const receiptHtml = readFileSync(join(ROOT, 'public', 'receipt.html'), 'utf8');
+  const receiptJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'receipt.js'), 'utf8');
+  const receiptCss = readFileSync(join(ROOT, 'public', 'assets', 'css', 'receipt.css'), 'utf8');
+  assert.ok(receiptHtml.includes('id="receiptVoid"'), 'the receipt markup has the VOID marker');
+  const paperStart = receiptHtml.indexOf('<article class="paper"');
+  const paperEnd = receiptHtml.indexOf('</article>', paperStart);
+  const voidAt = receiptHtml.indexOf('id="receiptVoid"');
+  assert.ok(paperStart >= 0 && voidAt > paperStart && voidAt < paperEnd,
+    'the VOID marker sits inside the printable paper, not only the screen toolbar');
+  assert.ok(receiptJs.includes("voidLabel: 'VOID'"), 'the VOID label lives in RECEIPT_TEXT');
+  assert.ok(receiptJs.includes("voidNote: 'Not a valid sale'"));
+  assert.ok(/receiptVoid'\)\.hidden = !voided/.test(receiptJs), 'the marker is shown only for voided orders');
+  assert.ok(receiptJs.includes('state.order.voided_at') && receiptJs.includes("err.code === 'ORDER_VOIDED'"),
+    'the receipt disables printing and refuses the server code');
+  assert.ok(/button\.disabled = state\.printing \|\| !state\.order \|\| voided/.test(receiptJs),
+    'the Print button is disabled for voided orders');
+  assert.ok(receiptCss.includes('.paper__void'), 'the receipt stylesheet styles the VOID marker');
+  assert.match(
+    receiptCss,
+    /@media print \{[\s\S]*?\.paper__void:not\(\[hidden\]\) \{\s*display: flex;\s*border: 2px solid #000;\s*color: #000;/,
+    'the VOID marker stays visible and styled in print output'
+  );
+
+  const normal = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 1 }]
+  });
+  assert.equal(normal.status, 201, JSON.stringify(normal.body));
+  const normalId = normal.body.order.id;
+  const normalRead = await api(`/api/orders/${normalId}`, { cookie: cookies.winta });
+  assert.equal(normalRead.status, 200);
+  assert.equal(normalRead.body.order.voided_at, null);
+  assert.equal(normalRead.body.order.void_reason, null);
+  const normalFirst = await api(`/api/orders/${normalId}/print`, {
+    method: 'POST', cookie: cookies.winta
+  });
+  assert.equal(normalFirst.status, 200, JSON.stringify(normalFirst.body));
+  assert.equal(normalFirst.body.print_number, 1);
+  assert.equal(normalFirst.body.reprint, false);
+  const normalSecond = await api(`/api/orders/${normalId}/print`, {
+    method: 'POST', cookie: cookies.makeda
+  });
+  assert.equal(normalSecond.status, 200, JSON.stringify(normalSecond.body));
+  assert.equal(normalSecond.body.print_number, 2);
+  assert.equal(normalSecond.body.reprint, true);
+  for (const status of ['preparing', 'ready', 'delivered']) {
+    assert.equal((await api(`/api/orders/${normalId}/status`, {
+      method: 'POST', body: { status }, cookie: cookies.makeda
+    })).status, 200);
+  }
+});
+
+test('simultaneous void taps produce one void and keep the original reason', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  const results = await Promise.all([
+    voidRequest(cookies.makeda, id, { reason: 'first simultaneous reason' }),
+    voidRequest(cookies.makeda, id, { reason: 'second simultaneous reason' })
+  ]);
+  const succeeded = results.filter((r) => r.status === 200);
+  const refused = results.filter((r) => r.status === 409 && r.body.code === 'ALREADY_VOIDED');
+  assert.equal(succeeded.length, 1, 'exactly one void tap succeeds');
+  assert.equal(refused.length, 1, 'the other void tap gets ALREADY_VOIDED');
+  const winner = succeeded[0].body.order;
+  const row = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+  assert.equal(row.void_reason, winner.void_reason);
+  assert.equal(row.voided_at, winner.voided_at);
+  assert.ok(['first simultaneous reason', 'second simultaneous reason'].includes(row.void_reason));
+  const voids = auditRows().filter((r) => r.subject === id && r.action === 'order.voided');
+  assert.equal(voids.length, 1, 'exactly one void audit entry exists');
+  const after = JSON.parse(voids[0].after_json);
+  assert.equal(after.void_reason, row.void_reason);
+  assert.equal(after.voided_at, row.voided_at);
+});
+
+test('a void racing a status transition stays consistent for both orders of commit', async () => {
+  await signInVoidRoles();
+  for (let round = 0; round < 6; round += 1) {
+    const created = await createStaffOrder(cookies.makeda);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const id = created.body.order.id;
+    const [voidResult, statusResult] = await Promise.all([
+      voidRequest(cookies.makeda, id, { reason: `race round ${round}` }),
+      api(`/api/orders/${id}/status`, {
+        method: 'POST',
+        body: { status: 'preparing' },
+        cookie: cookies.makeda
+      })
+    ]);
+    assert.equal(voidResult.status, 200, JSON.stringify(voidResult.body));
+    const row = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(id));
+    assert.equal(row.voided_by, 'makeda');
+    assert.equal(row.void_reason, `race round ${round}`);
+    const rows = auditRows().filter((r) => r.subject === id);
+    assert.equal(rows.filter((r) => r.action === 'order.voided').length, 1);
+    const statusRows = rows.filter((r) => r.action.startsWith('order.status.'));
+    if (statusResult.status === 200) {
+      assert.equal(row.status, 'preparing', 'the status move that committed first is preserved');
+      assert.equal(statusResult.body.order.status, 'preparing');
+      assert.equal(statusRows.length, 1, 'that move has one status audit row');
+      assert.equal(JSON.parse(statusRows[0].after_json).to, 'preparing');
+    } else {
+      assert.equal(statusResult.status, 409, `unexpected status response ${statusResult.status}`);
+      assert.equal(statusResult.body.code, 'ORDER_VOIDED');
+      assert.equal(row.status, 'new', 'a status move after void changes nothing');
+      assert.equal(statusRows.length, 0, 'a refused status move writes no audit row');
+    }
+  }
+});
+
+test('append-only audit protections remain intact for the void entry', async () => {
+  await signInVoidRoles();
+  const created = await createStaffOrder(cookies.makeda);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.order.id;
+  const result = await voidRequest(cookies.makeda, id, { reason: 'append only check' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const entry = auditRows().find((row) => row.subject === id && row.action === 'order.voided');
+  assert.ok(entry, 'the void audit entry exists before the append-only probes');
+  database((db) => {
+    assert.throws(
+      () => db.prepare("UPDATE AUDIT_LOG SET after_json = '{}' WHERE id = ?").run(entry.id),
+      /append-only/
+    );
+    assert.throws(
+      () => db.prepare('DELETE FROM AUDIT_LOG WHERE id = ?').run(entry.id),
+      /append-only/
+    );
+  });
+  assert.deepEqual(
+    auditRows().find((row) => row.id === entry.id),
+    entry,
+    'the void audit row is unchanged after refused updates and deletes'
+  );
+});
+
+test('backup and restore preserve the void columns alongside the original order data', () => {
+  const src = makeBackupFixture(mkdtempSync(join(TEMP_ROOT, 'backup-void-src-')));
+  const root = mkdtempSync(join(TEMP_ROOT, 'backup-void-root-'));
+  const at = '2026-12-26T10:15:00.000Z';
+  const mark = `
+    import { db, checkpointWAL } from './src/db.js';
+    db.prepare('UPDATE ORDERS SET voided_at = ?, voided_by = ?, voided_by_name = ?, void_reason = ? WHERE id = ?')
+      .run(${JSON.stringify(at)}, 'makeda', 'Makeda Manager', 'fixture void reason', 'CC-0001');
+    checkpointWAL();
+    db.close();
+  `;
+  const marked = spawnSync(process.execPath, ['--input-type=module', '-e', mark], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: src }),
+    encoding: 'utf8'
+  });
+  assert.equal(marked.status, 0, marked.stderr);
+
+  const backupRun = runScript(['scripts/backup.js', 'void-fields'], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(backupRun.status, 0, backupRun.stderr);
+  const backupName = backupFolders(root).find((name) => name.endsWith('-void-fields'));
+  assert.ok(backupName, 'the backup folder was written');
+  const backup = join(root, backupName);
+  const checked = runScript(['scripts/restore-check.js', backup], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(checked.status, 0, checked.stderr);
+
+  const restored = join(TEMP_ROOT, `backup-void-restored-${process.pid}`);
+  const copy = runScript(['scripts/restore-copy.js', backup, restored], { DATA_DIR: src });
+  assert.equal(copy.status, 0, copy.stderr);
+  const originalRow = readBackupDb(join(src, 'orders.db'), (db) =>
+    db.prepare('SELECT * FROM ORDERS WHERE id = ?').get('CC-0001')
+  );
+  const restoredRow = readBackupDb(join(restored, 'orders.db'), (db) =>
+    db.prepare('SELECT * FROM ORDERS WHERE id = ?').get('CC-0001')
+  );
+  assert.ok(restoredRow, 'the restored database has the order');
+  for (const field of ['id', 'table_or_room', 'order_type', 'status', 'created_at', 'updated_at',
+    'note', 'guest_language', 'wait_minutes', 'delivered_at',
+    'voided_at', 'voided_by', 'voided_by_name', 'void_reason']) {
+    assert.equal(restoredRow[field], originalRow[field], `restore keeps ORDERS.${field}`);
+  }
+  assert.equal(restoredRow.voided_at, at);
+  assert.equal(restoredRow.voided_by, 'makeda');
+  assert.equal(restoredRow.voided_by_name, 'Makeda Manager');
+  assert.equal(restoredRow.void_reason, 'fixture void reason');
+  const restoredLines = readBackupDb(join(restored, 'orders.db'), (db) =>
+    db.prepare('SELECT menu_item_id, quantity, unit_price FROM ORDER_ITEMS WHERE order_id = ?').all('CC-0001')
+  ).map((line) => ({
+    menu_item_id: line.menu_item_id,
+    quantity: line.quantity,
+    unit_price: line.unit_price
+  }));
+  assert.deepEqual(restoredLines, [{ menu_item_id: 1, quantity: 1, unit_price: 100 }],
+    'the restored order lines and saved unit price are kept');
+});
+
+test('manager void controls and the confirmation dialog are present only behind the manager gate', () => {
+  const staffHtml = readFileSync(join(ROOT, 'public', 'staff.html'), 'utf8');
+  const historyHtml = readFileSync(join(ROOT, 'public', 'history.html'), 'utf8');
+  const staffJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'staff.js'), 'utf8');
+  const historyJs = readFileSync(join(ROOT, 'public', 'assets', 'js', 'history.js'), 'utf8');
+
+  for (const [name, html] of [['staff.html', staffHtml], ['history.html', historyHtml]]) {
+    for (const id of [
+      'voidDialog', 'voidTitle', 'voidOrder', 'voidText', 'voidReason', 'voidReasonLabel',
+      'voidCount', 'voidError', 'voidCancel', 'voidConfirm'
+    ]) {
+      assert.ok(html.includes(`id="${id}"`), `${name} carries #${id}`);
+    }
+    const dialog = html.match(/<dialog[^>]*id="voidDialog"[\s\S]*?<\/dialog>/)?.[0] ?? '';
+    assert.ok(dialog.includes('aria-labelledby="voidTitle"'), `${name} labels the void dialog`);
+    assert.ok(dialog.includes('id="voidError"') && dialog.includes('role="alert"'), `${name} shows void errors in an alert`);
+    assert.ok(/id="voidReason"[^>]*maxlength="200"/.test(dialog), `${name} caps the reason field at 200`);
+    assert.ok(dialog.includes('id="voidConfirm"') && dialog.includes('id="voidCancel"'), `${name} has confirm and cancel actions`);
+  }
+
+  for (const [name, source] of [['staff.js', staffJs], ['history.js', historyJs]]) {
+    assert.ok(/const VOID_TEXT = Object\.freeze\(\{/.test(source), `${name} keeps void labels in one constants block`);
+    assert.ok(source.includes("state.staff?.role === 'manager'"), `${name} gates void controls to managers`);
+    assert.ok(source.includes('data-void='), `${name} exposes a void action hook`);
+    assert.ok(source.includes('VOID_TEXT.irreversible'), `${name} explains voiding cannot be reversed normally`);
+    assert.ok(source.includes('VOID_TEXT.errorRequired') &&
+      source.includes('VOID_TEXT.errorShort') && source.includes('VOID_TEXT.errorLong'),
+      `${name} validates reason length before submitting`);
+    assert.ok(source.includes('state.voiding') && source.includes('confirm.disabled = state.voiding'),
+      `${name} prevents accidental double submission`);
+    assert.ok(source.includes('voided_by_name') && source.includes('void_reason'),
+      `${name} displays the void actor and reason`);
+    assert.ok(source.includes('hist__status--void') && source.includes('VOID_TEXT.voidLabel'),
+      `${name} marks voided history rows clearly`);
+    assert.ok(source.includes('/void`'), `${name} submits to the void endpoint`);
+  }
+  assert.match(
+    staffJs,
+    /const canVoid = state\.staff\?\.role === 'manager' && !order\.voided_at;/,
+    'board cards gate the Void action to an unvoided manager order'
+  );
+  assert.ok(staffJs.includes('state.historyLoaded') && staffJs.includes('await loadHistory()'),
+    'the board refreshes history after a void');
+  assert.match(
+    historyJs,
+    /const canVoid = state\.staff\?\.role === 'manager' && !o\.voided_at;/,
+    'history details gate the Void action to an unvoided manager order'
+  );
+  assert.ok(historyJs.includes('data-void') && historyJs.includes('submitVoidOrder'),
+    'the standalone history page wires the void dialog');
+});
+
+test('voiding a nonexistent order returns 404 and writes nothing', async () => {
+  await signInVoidRoles();
+  const missingId = 'CC-NO-SUCH-ORDER';
+  assert.equal(
+    readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS WHERE id = ?').get(missingId)).n,
+    0,
+    'the chosen id really does not exist'
+  );
+  const beforeAudit = auditRows().length;
+  const result = await voidRequest(cookies.makeda, missingId, { reason: 'this order does not exist' });
+  assert.equal(result.status, 404);
+  assert.equal(result.body.code, 'NOT_FOUND');
+  assert.equal(auditRows().length, beforeAudit, 'a missing order writes no audit row');
+});
+
+test('void racing print stays consistent for both transaction orderings', async () => {
+  await signInVoidRoles();
+
+  /* Ordering 1: print commits first, then the delayed void body reaches the server. */
+  const printFirstOrder = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 1 }]
+  });
+  assert.equal(printFirstOrder.status, 201, JSON.stringify(printFirstOrder.body));
+  const printFirstId = printFirstOrder.body.order.id;
+  let releaseVoidBody;
+  const voidBodyGate = new Promise((resolve) => { releaseVoidBody = resolve; });
+  const delayedVoid = gatedBodyPost(
+    `/api/orders/${encodeURIComponent(printFirstId)}/void`,
+    cookies.makeda,
+    { reason: 'print committed before void' },
+    voidBodyGate
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const printWon = await api(`/api/orders/${printFirstId}/print`, {
+    method: 'POST',
+    cookie: cookies.winta
+  });
+  assert.equal(printWon.status, 200, JSON.stringify(printWon.body));
+  assert.equal(printWon.body.print_number, 1);
+  releaseVoidBody();
+  const voidAfterPrint = await delayedVoid;
+  assert.equal(voidAfterPrint.status, 200, JSON.stringify(voidAfterPrint.body));
+  const firstRow = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(printFirstId));
+  assert.ok(firstRow.voided_at, 'the order is voided after both transactions commit');
+  const firstAudit = auditRows().filter((row) => row.subject === printFirstId);
+  assert.equal(firstAudit.filter((row) => row.action === 'receipt.printed').length, 1);
+  assert.equal(firstAudit.filter((row) => row.action === 'order.voided').length, 1);
+  const printAfterVoid = await api(`/api/orders/${printFirstId}/print`, {
+    method: 'POST',
+    cookie: cookies.winta
+  });
+  assert.equal(printAfterVoid.status, 409);
+  assert.equal(printAfterVoid.body.code, 'ORDER_VOIDED');
+  assert.equal(
+    auditRows().filter((row) => row.subject === printFirstId && /^receipt\./.test(row.action)).length,
+    1,
+    'a print after the later void writes no receipt audit row'
+  );
+
+  /* Ordering 2: void commits first, then the held print request is sent. */
+  const voidFirstOrder = await createStaffOrder(cookies.makeda, {
+    items: [{ id: itemId, quantity: 1 }]
+  });
+  assert.equal(voidFirstOrder.status, 201, JSON.stringify(voidFirstOrder.body));
+  const voidFirstId = voidFirstOrder.body.order.id;
+  let releasePrintRequest;
+  const printRequestGate = new Promise((resolve) => { releasePrintRequest = resolve; });
+  const heldPrint = gatedPost(
+    `/api/orders/${encodeURIComponent(voidFirstId)}/print`,
+    cookies.winta,
+    undefined,
+    printRequestGate
+  );
+  const voidWon = await voidRequest(cookies.makeda, voidFirstId, {
+    reason: 'void committed before print'
+  });
+  assert.equal(voidWon.status, 200, JSON.stringify(voidWon.body));
+  releasePrintRequest();
+  const blockedPrint = await heldPrint;
+  assert.equal(blockedPrint.status, 409);
+  assert.equal(blockedPrint.body.code, 'ORDER_VOIDED');
+  const secondRow = readDatabase((db) => db.prepare('SELECT * FROM ORDERS WHERE id = ?').get(voidFirstId));
+  assert.ok(secondRow.voided_at);
+  const secondAudit = auditRows().filter((row) => row.subject === voidFirstId);
+  assert.equal(secondAudit.filter((row) => row.action === 'order.voided').length, 1);
+  assert.equal(secondAudit.filter((row) => /^receipt\./.test(row.action)).length, 0,
+    'the refused print after void writes no receipt audit row');
+});
+
+test('a stale receipt refreshes to VOID after ORDER_VOIDED and a failed refresh never shows a valid sale', async () => {
+  const normalOrder = {
+    id: 'CC-VOID-01',
+    brand: { en: 'Test Cafe' },
+    place: 'Table 1',
+    created_at: '2026-12-26T09:00:00.000Z',
+    created_by: 'winta',
+    created_by_name: 'Winta Waiter',
+    total: 200,
+    items: [{ quantity: 2, name: { en: 'Test Dish' }, line_total: 200 }],
+    voided_at: null,
+    voided_by: null,
+    voided_by_name: null,
+    void_reason: null
+  };
+  const voidedOrder = {
+    ...normalOrder,
+    voided_at: '2026-12-26T10:15:00.000Z',
+    voided_by: 'makeda',
+    voided_by_name: 'Makeda Manager',
+    void_reason: 'wrong table'
+  };
+  let mode = 'success';
+  const harness = makeReceiptHarness((path, options) => {
+    const method = options.method ?? 'GET';
+    if (path === '/api/orders/CC-VOID-01/print' && method === 'POST') {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({ error: 'a voided order cannot be printed', code: 'ORDER_VOIDED' })
+      };
+    }
+    if (path === '/api/orders/CC-VOID-01' && method === 'GET') {
+      if (mode === 'success') {
+        return { ok: true, status: 200, json: async () => ({ order: voidedOrder }) };
+      }
+      if (mode === 'stale') {
+        return { ok: true, status: 200, json: async () => ({ order: normalOrder }) };
+      }
+      throw new Error('network unavailable');
+    }
+    throw new Error(`unexpected request ${method} ${path}`);
+  });
+  const el = (id) => harness.elements.get(id);
+
+  harness.api.render(normalOrder);
+  assert.equal(el('receiptVoid').hidden, true);
+  assert.equal(el('receiptPrint').disabled, false);
+
+  await harness.api.printReceipt();
+  assert.equal(harness.printCalls, 0, 'the refused print never calls window.print()');
+  assert.deepEqual(
+    harness.fetchCalls.map((call) => `${call.method} ${call.path}`),
+    ['POST /api/orders/CC-VOID-01/print', 'GET /api/orders/CC-VOID-01'],
+    'ORDER_VOIDED triggers one refresh read of the order'
+  );
+  assert.equal(harness.document.body.classList.contains('receipt--void'), true);
+  assert.equal(el('receiptVoid').hidden, false, 'the VOID banner is shown after the refresh');
+  assert.equal(el('receiptVoidLabel').textContent, 'VOID');
+  assert.equal(el('receiptVoidNote').textContent, 'Not a valid sale');
+  assert.equal(el('receiptVoidBy').textContent, 'Voided by Makeda Manager');
+  assert.match(el('receiptVoidAt').textContent, /^Voided .+/);
+  assert.equal(el('receiptVoidReason').textContent, 'Reason: wrong table');
+  assert.equal(el('receiptTotalLabel').textContent, 'Original total');
+  assert.equal(el('receiptPrint').disabled, true, 'printing stays disabled after the refresh');
+  assert.equal(el('receiptPrint').textContent, 'Print disabled (voided)');
+  assert.equal(el('receiptError').hidden, false);
+  assert.equal(el('receiptError').textContent, 'Voided orders cannot be printed.');
+  assert.equal(el('receiptWrap').hidden, false);
+
+  /* A failed refresh must never leave the old normal receipt looking printable. */
+  mode = 'fail';
+  harness.api.render(normalOrder);
+  assert.equal(el('receiptWrap').hidden, false);
+  await harness.api.printReceipt();
+  assert.equal(harness.printCalls, 0);
+  assert.equal(el('receiptWrap').hidden, true, 'the stale receipt is hidden on refresh failure');
+  assert.equal(el('receiptRefused').hidden, false, 'the refusal screen replaces the stale receipt');
+  assert.match(el('receiptRefusedText').textContent, /voided/i);
+  assert.match(el('receiptRefusedText').textContent, /could not be refreshed/i);
+  assert.equal(el('receiptPrint').disabled, true);
+
+  /* A refresh that unexpectedly returns an unvoided order is equally unsafe. */
+  mode = 'stale';
+  harness.api.render(normalOrder);
+  await harness.api.printReceipt();
+  assert.equal(harness.printCalls, 0);
+  assert.equal(el('receiptWrap').hidden, true);
+  assert.equal(el('receiptRefused').hidden, false);
+});
+
+test('history filters exclude voided orders from Completed but keep them in All with VOID', () => {
+  const i18n = historyTestI18n();
+  const deliveredAt = '2026-12-20T09:00:00.000Z';
+  const voidedAt = '2026-12-26T14:15:30.000Z';
+  const baseItems = [{ quantity: 1, name: { en: 'Test Dish' }, line_total: 100 }];
+  const completed = {
+    id: 'CC-OK-01', status: 'delivered', order_type: 'table', table_or_room: 'T1',
+    created_at: '2026-12-20T08:00:00.000Z', delivered_at: deliveredAt,
+    voided_at: null, voided_by: null, voided_by_name: null, void_reason: null,
+    created_by: 'winta', created_by_name: 'Winta Waiter',
+    note: '', wait_minutes: 0, item_count: 1, total: 100, items: baseItems
+  };
+  const voidedCompleted = {
+    ...completed,
+    id: 'CC-VOID-DONE',
+    voided_at: '2026-12-26T15:00:00.000Z',
+    voided_by: 'makeda',
+    voided_by_name: 'Makeda Manager',
+    void_reason: 'completed then voided'
+  };
+  const voidedNever = {
+    ...completed,
+    id: 'CC-VOID-OPEN',
+    status: 'new',
+    created_at: '2026-12-26T13:00:00.000Z',
+    delivered_at: null,
+    voided_at: voidedAt,
+    voided_by: 'makeda',
+    voided_by_name: 'Makeda Manager',
+    void_reason: 'never delivered void'
+  };
+  const orders = [voidedNever, voidedCompleted, completed];
+
+  assert.equal(historyEventAt(completed), deliveredAt, 'delivery time wins when present');
+  assert.equal(historyEventAt(voidedCompleted), deliveredAt, 'a completed-then-voided order keeps its delivery time');
+  assert.equal(historyEventAt(voidedNever), voidedAt, 'a never-delivered void uses its void time');
+  assert.equal(
+    historyEventDate(voidedNever),
+    deliveredDate({ delivered_at: voidedAt }),
+    'history event date uses the same fallback as the server COALESCE'
+  );
+  assert.equal(
+    historyEventClock(voidedNever, i18n),
+    deliveredClock({ delivered_at: voidedAt }, i18n),
+    'history event clock uses the same fallback as the server COALESCE'
+  );
+
+  const deliveredDateText = historyEventDate(completed);
+  const deliveredClockText = historyEventClock(completed, i18n);
+  const voidedDateText = historyEventDate(voidedNever);
+  const voidedClockText = historyEventClock(voidedNever, i18n);
+  const voidedCompletedWhen = historyEventDate(voidedCompleted);
+  const voidedCompletedClock = historyEventClock(voidedCompleted, i18n);
+  const completedAtLabel = i18n.t('staff.deliveredAt');
+  const rawNotRecorded = i18n.t('staff.notRecorded');
+  const notRecorded = rawNotRecorded.charAt(0).toLocaleUpperCase(i18n.code) + rawNotRecorded.slice(1);
+
+  for (const kind of ['staff', 'history']) {
+    const harness = makeHistoryHarness(kind);
+    harness.setOrders(orders);
+    const htmlOf = () => harness.elements.get(harness.rowsId).innerHTML;
+
+    harness.state.historyFilter = 'delivered';
+    harness.details.render();
+    const completedHtml = htmlOf();
+    assert.ok(completedHtml.includes('CC-OK-01'), `${kind}: normal completed order remains visible`);
+    assert.ok(!completedHtml.includes('CC-VOID-DONE'), `${kind}: voided completed order is excluded from Completed`);
+    assert.ok(!completedHtml.includes('CC-VOID-OPEN'), `${kind}: voided never-delivered order is excluded from Completed`);
+    assert.ok(completedHtml.includes(deliveredDateText), `${kind}: completed row shows its delivery date`);
+    assert.ok(completedHtml.includes(deliveredClockText), `${kind}: completed row shows its delivery time`);
+
+    harness.state.historyFilter = 'all';
+    harness.details.render();
+    const allHtml = htmlOf();
+    for (const id of ['CC-OK-01', 'CC-VOID-DONE', 'CC-VOID-OPEN']) {
+      assert.ok(allHtml.includes(id), `${kind}: ${id} stays visible in All History`);
+    }
+    assert.ok(allHtml.includes('hist__status--void') && allHtml.includes('VOID'),
+      `${kind}: voided rows keep the VOID marker`);
+    assert.ok(allHtml.includes('/staff/receipt?id=CC-VOID-OPEN'),
+      `${kind}: a voided row keeps its receipt link`);
+
+    const neverWhen = rowWhenCell(allHtml, 'CC-VOID-OPEN');
+    assert.ok(neverWhen.includes(voidedDateText), `${kind}: never-delivered void row shows void date`);
+    assert.ok(neverWhen.includes(voidedClockText), `${kind}: never-delivered void row shows void time`);
+
+    const completedVoidWhen = rowWhenCell(allHtml, 'CC-VOID-DONE');
+    assert.ok(completedVoidWhen.includes(voidedCompletedWhen),
+      `${kind}: completed-then-voided row shows its delivery date`);
+    assert.ok(completedVoidWhen.includes(voidedCompletedClock),
+      `${kind}: completed-then-voided row shows its delivery time`);
+    assert.ok(!completedVoidWhen.includes(voidedClockText),
+      `${kind}: completed-then-voided row does not replace delivery time with void time`);
+
+    harness.details.openDetail('CC-VOID-OPEN');
+    const detailHtml = harness.elements.get('historyDetailBody').innerHTML;
+    assert.ok(detailHtml.includes('VOID'), `${kind}: detail keeps the VOID status`);
+    assert.ok(detailHtml.includes('Makeda Manager'), `${kind}: detail shows the voiding manager`);
+    assert.ok(detailHtml.includes('never delivered void'), `${kind}: detail shows the void reason`);
+    assert.ok(detailHtml.includes(voidedClockText), `${kind}: detail keeps the separate void timestamp`);
+    assert.ok(detailHtml.includes(voidedDateText), `${kind}: detail event date matches the row`);
+    assert.ok(
+      detailHtml.includes(`<dt>${completedAtLabel}</dt><dd>${notRecorded}</dd>`),
+      `${kind}: detail still says Completed at is not recorded for a never-delivered void`
+    );
+  }
 });
 

@@ -215,6 +215,14 @@ export function deliveredClock(order, i18n) {
   });
 }
 
+/** Exact void time, same clock format as deliveredClock(). */
+export function voidedClock(order, i18n) {
+  if (!order?.voided_at) return i18n.t('staff.notRecorded');
+  return new Date(order.voided_at).toLocaleTimeString([], {
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  });
+}
+
 /** Exact creation time, same convention as deliveredClock(). */
 export function createdClock(order, i18n) {
   if (!order?.created_at) return i18n.t('staff.notRecorded');
@@ -228,6 +236,32 @@ export function deliveredDate(order) {
   if (!order?.delivered_at) return '';
   const d = new Date(order.delivered_at);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString();
+}
+
+/**
+ * History event timestamp, matching readHistory()'s COALESCE(delivered_at,
+ * voided_at): a completed order keeps its delivery time even after a void,
+ * while a never-delivered voided order is dated and ordered by its void time.
+ */
+export function historyEventAt(order) {
+  return order?.delivered_at || order?.voided_at || null;
+}
+
+/** Calendar date of the history event, using the same timestamp as the server. */
+export function historyEventDate(order) {
+  const at = historyEventAt(order);
+  if (!at) return '';
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString();
+}
+
+/** Exact time of the history event, same format as deliveredClock(). */
+export function historyEventClock(order, i18n) {
+  const at = historyEventAt(order);
+  if (!at) return i18n.t('staff.notRecorded');
+  return new Date(at).toLocaleTimeString([], {
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  });
 }
 
 /** YYYY-MM-DD in local time, which is what an <input type="date"> produces. */
