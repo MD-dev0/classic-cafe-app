@@ -741,16 +741,25 @@ That matters because the database is in WAL mode: a plain file copy of
 `orders.db` taken mid-service is missing whatever the `-wal` still holds, which
 is to say the most recent orders. `VACUUM INTO` reads the database consistently
 itself and lands as a single file, so no `-wal` has to come along for the copy to
-be complete. `config.json` and `menu.json` are copied with it; the live
-`data/.session-secret` deliberately is not.
+be complete. `config.json` and `menu.json` are copied with it, along with the
+entire `DATA_DIR/menu-photos` and `DATA_DIR/menu-versions` folders (including
+nested files) when they exist; a venue with no uploaded photos or saved versions
+is backed up normally without those folders. `backup-manifest.json` records the
+size and SHA-256 of every copied file. The snapshot is staged in a hidden sibling
+folder and renamed to its final `data-backup-<timestamp>` name only after every
+copy succeeds, so a partial backup is never left looking complete. The live
+`data/.session-secret` deliberately is not copied.
 
 `npm run restore-check` opens the most recent backup under `BACKUP_ROOT` (or one
 you name; an absolute path is used as given), runs `PRAGMA integrity_check`, and
-counts the orders and lines in it. It only ever reads. A backup nobody has opened
-is a belief, not a backup. An empty copy fails when the live `DATA_DIR` database
-has orders, passes with a printed note when the live database is readable and
-empty, and fails with `No live database found in DATA_DIR - wrong folder?` when
-there is no live database at all.
+counts the orders and lines in it. It also verifies the manifest sizes and
+checksums when present, the optional `menu-photos` and `menu-versions` trees, and
+that every `/menu-photo/...` reference in `menu.json` resolves to a photo inside
+the backup. It only ever reads. A backup nobody has opened is a belief, not a
+backup. An empty copy fails when the live `DATA_DIR` database has orders, passes
+with a printed note when the live database is readable and empty, and fails with
+`No live database found in DATA_DIR - wrong folder?` when there is no live
+database at all.
 
 `npm run nightly` runs the same consistent backup with the `nightly` label,
 checks that exact new folder, and only after it passes keeps the newest 14 marked
@@ -767,9 +776,15 @@ storage, or put it on a cloud drive.
 
 `npm run restore-copy` writes a chosen backup into a new empty folder outside the
 repository and outside `DATA_DIR`. It refuses a non-empty target, a file, the
-live data folder or anything inside it, and any folder inside the repository. It
-copies `orders.db`, `config.json` and `menu.json`, never `.session-secret`, then
-runs `PRAGMA integrity_check` and prints the order and account counts.
+live data folder or anything inside or containing it, and any folder inside the
+repository. It validates the backup and its checksums before creating the target,
+copies `orders.db`, `config.json`, `menu.json`, and the complete `menu-photos`
+and `menu-versions` folders including nested files, never `.session-secret`,
+verifies each copied file against its checksum and that menu photo references
+resolve, then runs `PRAGMA integrity_check` and prints the order and account
+counts. To restore, stop the service, restore into a new empty folder, verify the
+output ends with `The restored copy opens and reads.`, then point `DATA_DIR` at
+that folder and start the service; never overwrite the live data folder.
 
 The server also folds the write-ahead log back into `orders.db` at boot and on a
 clean `SIGINT`/`SIGTERM`, after in-flight requests have finished, so an orderly

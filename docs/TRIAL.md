@@ -519,10 +519,13 @@ reboot before the café relies on it.
    folder, or `DATA_DIR` (or a folder inside either);
 2. takes a consistent copy with the existing `scripts/backup.js` mechanism
    (`VACUUM INTO`), not a plain file copy of a live SQLite file;
-3. writes `orders.db`, `config.json` and `menu.json` into
-   `BACKUP_ROOT\data-backup-<timestamp>-nightly\`; it never copies
-   `.session-secret`;
-4. runs `npm run restore-check` against that exact new folder;
+3. writes `orders.db`, `config.json`, `menu.json`, and the entire
+   `DATA_DIR\menu-photos` and `DATA_DIR\menu-versions` folders when present
+   (including nested files), plus `backup-manifest.json` with each file's size
+   and SHA-256, into `BACKUP_ROOT\data-backup-<timestamp>-nightly\`; it never
+   copies `.session-secret`; missing optional folders are skipped safely;
+4. runs `npm run restore-check` against that exact new folder, including
+   manifest checksum, optional-tree and `menu.json` photo-reference checks;
 5. only if that passes, keeps the newest 14 **marked nightly** folders and
    deletes older ones;
 6. optionally copies the new folder to `BACKUP_COPY_DIR`, the USB drive.
@@ -646,10 +649,22 @@ The command refuses:
 - any folder inside the repository;
 - a backup path that does not exist.
 
-It copies `orders.db`, `config.json` and `menu.json`, never `.session-secret`,
-runs `PRAGMA integrity_check`, and prints the order and account counts. A good
-result ends with `The restored copy opens and reads.` The live folder is not
-touched.
+It validates the backup checksums and photo references before creating the
+target, then copies `orders.db`, `config.json`, `menu.json`, and the complete
+`menu-photos` and `menu-versions` folders including nested files, never
+`.session-secret`. It verifies every copied file's checksum and that the
+restored menu photo references resolve, runs `PRAGMA integrity_check`, and
+prints the order and account counts. A good result ends with `The restored copy
+opens and reads.` The live folder is not touched.
+
+To restore the venue onto a restored folder, stop the server first, run
+`restore-copy` into a **new empty folder outside the repository and outside
+`DATA_DIR`**, confirm the output ends with `The restored copy opens and reads.`,
+then set `DATA_DIR` to that restored folder and start the server. The restored
+folder contains the database, config, menu, photos and version snapshots; the
+server creates a new `.session-secret` there. Never restore over the live data
+folder. Missing optional `menu-photos` or `menu-versions` folders are fine and
+stay absent.
 
 To open the rehearsal on another port:
 
@@ -982,11 +997,16 @@ does not come back, keep using paper and call the person who supports the PC.
   use A4 print styles with two columns and three rows, six cards per page, with
   the app chrome hidden.
 - `npm run backup` reads `DATA_DIR` and writes to `BACKUP_ROOT`; it copies
-  `orders.db`, `config.json` and `menu.json`, not `.session-secret`. `menu.json`
-  now falls back to the shipped menu when `DATA_DIR` has none.
+  `orders.db`, `config.json`, `menu.json` (falling back to the shipped menu when
+  `DATA_DIR` has none), the complete `menu-photos` and `menu-versions` folders
+  when present including nested files, and `backup-manifest.json` with sizes and
+  SHA-256 checksums. It never copies `.session-secret`; missing optional folders
+  are skipped safely.
 - `npm run restore-check` looks under `BACKUP_ROOT` when it is set, accepts an
   absolute Windows path, opens the copy read-only and runs
-  `PRAGMA integrity_check`.
+  `PRAGMA integrity_check`. It verifies manifest checksums, the optional
+  `menu-photos`/`menu-versions` trees, and that `menu.json` photo references
+  resolve inside the backup; incomplete or invalid backups fail non-zero.
 - The empty-backup rule is tested in both directions: an empty copy fails when
   the live database has orders, passes with a note when the live database is
   readable and empty, and fails with `No live database found in DATA_DIR - wrong
@@ -999,9 +1019,12 @@ does not come back, keep using paper and call the person who supports the PC.
   folder/repository, and a folder inside the repository before it starts a
   backup.
 - `npm run restore-copy` restores an identical separate copy: the order rows,
-  account rows and `config.json` match the backup, and the live database is not
-  touched. Every refusal (non-empty target, live `DATA_DIR`, a folder inside it,
-  the repository, a file, a missing backup, missing arguments) is tested.
+  account rows, `config.json`, `menu.json`, and all nested `menu-photos` and
+  `menu-versions` files match the backup, restored menu photo references resolve,
+  and the live database is not touched. It rejects incomplete, checksum-mismatched
+  or path-traversal backups before creating the target. Every refusal (non-empty
+  target, live `DATA_DIR`, a folder inside or containing it, the repository, a
+  file, a missing backup, missing arguments) is tested.
 - The server binds `127.0.0.1` without `HOST`, and the code prints the LAN
   addresses when `HOST=0.0.0.0`. The automated hosting suite covers the default
   loopback bind.

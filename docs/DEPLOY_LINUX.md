@@ -469,27 +469,38 @@ Backups contain staff password hashes and the venue config. Keep
 `0600` files, owned by `classic-cafe`). Never email, upload, or sync them to
 shared/cloud storage.
 
-What each command does:
+What each command protects and does:
 
-- `npm run backup` — takes a consistent snapshot with SQLite `VACUUM INTO`
-  while the server is running, copies `orders.db`, `config.json` and
-  `menu.json`, never `.session-secret`, and writes
-  `BACKUP_ROOT/data-backup-<timestamp>/`.
+- `npm run backup` — takes a consistent snapshot of the SQLite database with
+  `VACUUM INTO` while the server is running, copies `config.json`, copies
+  `menu.json` (or the shipped menu when the data folder has none), and copies
+  the **entire** `DATA_DIR/menu-photos` and `DATA_DIR/menu-versions` folders
+  including nested files when they exist. A venue that has never uploaded a
+  photo or saved a menu version simply has no optional folder; that is skipped,
+  not a failure. It never copies `.session-secret` or a `-wal`/`-shm` file.
+  Every copied file's size and SHA-256 is written to `backup-manifest.json` in
+  the backup folder. The backup is assembled in a hidden staging folder and
+  renamed to `BACKUP_ROOT/data-backup-<timestamp>/` only after every copy and
+  checksum succeeds, so a failed run leaves no folder that looks complete.
 - `npm run restore-check -- <backup folder or orders.db>` — opens the copy
   read-only, runs `PRAGMA integrity_check`, counts orders, order lines and
-  related rows, and applies the empty-backup rule. It prints `The backup opens
-  and reads.` on success and exits non-zero on failure. No backup is trusted
-  until this has passed. Without an explicit path it checks the newest backup
-  under `BACKUP_ROOT`; `DATA_DIR` must be set so it can compare with the live
-  database.
+  related rows, and applies the empty-backup rule. It also verifies
+  `backup-manifest.json` sizes and SHA-256 checksums when present, checks the
+  optional `menu-photos` and `menu-versions` trees, and confirms every
+  `/menu-photo/...` reference in `menu.json` resolves to a photo inside the
+  backup. It prints `The backup opens and reads.` on success and exits non-zero
+  on any failure. No backup is trusted until this has passed. Without an
+  explicit path it checks the newest backup under `BACKUP_ROOT`; `DATA_DIR` must
+  be set so it can compare with the live database.
 - `npm run nightly` — requires `BACKUP_ROOT`. It refuses a filesystem root,
   the repository/application folder, `DATA_DIR`, or any folder inside those. It
-  writes a `data-backup-*-nightly` folder, runs `restore-check` against that
-  exact folder, and **only if that passes** keeps the newest 14 marked nightly
-  folders and deletes older ones (retention touches only direct children
-  matching `data-backup-*-nightly` that carry `.nightly-backup.json`; manual,
-  unmarked and nested folders are untouched). If `BACKUP_COPY_DIR` is set it
-  copies the new folder there (for example a USB drive).
+  writes a `data-backup-*-nightly` folder containing the complete backup set
+  above, runs `restore-check` against that exact folder, and **only if that
+  passes** keeps the newest 14 marked nightly folders and deletes older ones
+  (retention touches only direct children matching `data-backup-*-nightly` that
+  carry `.nightly-backup.json`; manual, unmarked and nested folders are
+  untouched). If `BACKUP_COPY_DIR` is set it copies the new folder there (for
+  example a USB drive).
 - Exit codes for `nightly`: `0` = PASS; `1` = FAIL (backup, restore check or
   retention failed — nothing pruned); `2` = WARN, local backup and restore
   check passed but USB copy failed. Local output and USB output print on
@@ -583,12 +594,30 @@ sudo -u classic-cafe env \
 Open it via an SSH tunnel or on the host's loopback only (`http://127.0.0.1:3126/staff`);
 never expose port 3126. Do not point the live service at the rehearsal folder.
 `restore-copy` refuses a non-empty target, the live `DATA_DIR`, any folder
-inside it, and any folder inside the repository. It copies only `orders.db`,
-`config.json` and `menu.json` (never `.session-secret`), so the rehearsal
-server creates its own session secret. If you need a new rehearsal folder,
-choose a new empty path; keep rehearsal copies private because they contain
-staff hashes. Remove old rehearsal folders only according to your approved
-retention policy.
+inside it or containing it, and any folder inside the repository. It copies
+`orders.db`, `config.json`, `menu.json`, and the complete `menu-photos` and
+`menu-versions` folders including nested files. It validates the manifest
+checksums and menu photo references before creating the target, checks every
+copied file's SHA-256, verifies the restored photo references resolve, and never
+copies `.session-secret`, so the rehearsal server creates its own session
+secret. Missing optional folders are reported and left absent. If you need a
+new rehearsal folder, choose a new empty path; keep rehearsal copies private
+because they contain staff hashes. Remove old rehearsal folders only according
+to your approved retention policy.
+
+### Restoring a full data folder
+
+Never restore directly over the live `DATA_DIR` and never point the live service
+at a rehearsal folder. Stop the service, then use `restore-copy` to put a
+verified backup into a **new empty folder outside the repository and outside
+`DATA_DIR`**. Confirm the output prints `integrity_check: ok`,
+`The restored copy opens and reads.`, and the photo/version counts match the
+backup. The restored folder now holds the complete venue data: `orders.db`,
+`config.json`, `menu.json`, `menu-photos/` and `menu-versions/`. To switch to it,
+update `DATA_DIR` in the service environment to the restored folder, start the
+service, and check `/healthz`, sign-in, menu photos and order history. The
+server creates a fresh `.session-secret` there. Keep the failed or old data
+folder privately for investigation; do not delete it as part of the restore.
 
 ---
 
@@ -773,7 +802,9 @@ service:
       cloud/shared storage.
 - [ ] Nightly cron ran manually and printed `Local: PASS` and
       `Restore check: PASS`; if `BACKUP_COPY_DIR` is configured, USB copy
-      succeeded (or its warning is resolved).
+      succeeded (or its warning is resolved). The backup contains `orders.db`,
+      `config.json`, `menu.json`, `backup-manifest.json`, and any existing
+      `menu-photos`/`menu-versions` folders.
 - [ ] Cron entries are installed for 23:30 nightly and the 1st at 03:15 monthly
       restore rehearsal; missed runs after host downtime are run by hand.
 - [ ] Monthly restore rehearsal printed `The restored copy opens and reads.`

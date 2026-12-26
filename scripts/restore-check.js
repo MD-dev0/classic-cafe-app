@@ -12,7 +12,10 @@
  *
  * A backup nobody has opened is a belief, not a backup. This opens the copy,
  * asks SQLite whether it is internally consistent, and counts the orders in it,
- * so "we have a backup" becomes a number somebody read.
+ * so "we have a backup" becomes a number somebody read. It also checks the full
+ * backup contents: backup-manifest.json sizes and SHA-256 checksums when present,
+ * the optional menu-photos and menu-versions trees, and that every /menu-photo/
+ * reference in menu.json resolves to a photo inside the backup.
  *
  * It only ever READS. The copy is opened read-only, and nothing is written back
  * to it or to data/orders.db. Run this against the live file and it will tell you
@@ -25,9 +28,10 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DATA_DIR } from '../src/config.js';
 import { backupRoot, newestBackupDir, resolveGivenPath } from './backup-paths.js';
+import { inspectBackup } from './backup-data.js';
 
 /**
  * The most recent data-backup-* directory, or null when there is none.
@@ -46,6 +50,7 @@ import { backupRoot, newestBackupDir, resolveGivenPath } from './backup-paths.js
 const given = process.argv.slice(2).join(' ').trim();
 const root = backupRoot();
 let file;
+let backupDir;
 
 if (!given) {
   const dir = newestBackupDir(root);
@@ -54,10 +59,13 @@ if (!given) {
     process.exit(1);
   }
   file = join(dir, 'orders.db');
+  backupDir = dir;
   console.log(`\n  Checking the most recent backup:\n    ${file}`);
 } else {
   const path = resolveGivenPath(given);
-  file = existsSync(path) && statSync(path).isDirectory() ? join(path, 'orders.db') : path;
+  const isDirectory = existsSync(path) && statSync(path).isDirectory();
+  file = isDirectory ? join(path, 'orders.db') : path;
+  backupDir = isDirectory ? path : dirname(path);
   console.log(`\n  Checking:\n    ${file}`);
 }
 
@@ -155,6 +163,37 @@ try {
       console.log('  so some committed rows may live only in that log. Copy the log too, or');
       console.log('  re-take the snapshot with `npm run backup`.');
     }
+  }
+
+  /*
+   * Completeness is more than an openable database. The manifest proves every
+   * copied file is present with the same size and SHA-256, the optional photo
+   * and version folders are checked as trees, and menu.json references to
+   * manager-uploaded photos must resolve inside the backup. Older backups with
+   * no manifest still get the structural and photo-reference checks.
+   */
+  try {
+    const inspection = inspectBackup(backupDir);
+    for (const problem of inspection.problems) {
+      console.error(`\n  Backup problem: ${problem}`);
+      bad++;
+    }
+    const describe = (name) => {
+      const stat = inspection.stats[name];
+      if (!stat.present) return 'not present (optional)';
+      return `${stat.files} file(s), ${stat.directories} folder(s)`;
+    };
+    const manifestState = !inspection.manifestPresent
+      ? 'absent (older backup: structural checks only)'
+      : inspection.problems.length
+        ? 'present with problems'
+        : 'present and verified';
+    console.log(`\n  backup manifest : ${manifestState}`);
+    console.log(`  menu-photos     : ${describe('menu-photos')}`);
+    console.log(`  menu-versions   : ${describe('menu-versions')}`);
+  } catch (err) {
+    console.error(`\n  Backup contents could not be checked: ${err.message}`);
+    bad++;
   }
 
   if (orders === 0) {

@@ -15,10 +15,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync
+  copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync,
+  utimesSync, writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
@@ -203,6 +205,130 @@ function makeMarkedNightly(root, name, mtimeMs = null) {
     utimesSync(full, at, at);
   }
   return full;
+}
+
+function fileSha256(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+/** Relative directory and file-checksum snapshot for the optional backup trees. */
+function treeSnapshot(root) {
+  if (!existsSync(root)) return null;
+  const directories = [];
+  const files = {};
+  const walk = (absolute, prefix) => {
+    for (const entry of readdirSync(absolute, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        directories.push(rel);
+        walk(join(absolute, entry.name), rel);
+      } else if (entry.isFile()) {
+        files[rel] = fileSha256(join(absolute, entry.name));
+      }
+    }
+  };
+  walk(root, '');
+  directories.sort();
+  return { directories, files };
+}
+
+const BACKUP_CARD_PHOTO = 'menu-1-v1700000000000-a1b2c3d4.webp';
+const BACKUP_LARGE_PHOTO = 'menu-1-v1700000000000-a1b2c3d4-lg.webp';
+const BACKUP_NESTED_PHOTO = 'archive/old-card-01234567.webp';
+
+function backupMenuFixture(photoName) {
+  const strings = (value) => ({ en: value, am: value, om: value, so: value });
+  return {
+    categories: [{ id: 'c1', order: 1, name: strings('Test') }],
+    items: [{
+      id: 1,
+      category: 'c1',
+      name: strings('Test Dish'),
+      description: strings('Test dish'),
+      price: 100,
+      ...(photoName ? { photo: `/menu-photo/${photoName}` } : {})
+    }]
+  };
+}
+
+/**
+ * An isolated venue folder for backup/restore tests. It never touches data/:
+ * config comes from the committed example, and the database, menu, photos,
+ * version snapshots and session secret are all created inside `dir`.
+ */
+function makeBackupFixture(dir, { photos = true, versions = true, photoRef = true } = {}) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'config.json'), readFileSync(join(ROOT, 'data', 'config.example.json')));
+  const menu = backupMenuFixture(photos && photoRef ? BACKUP_CARD_PHOTO : null);
+  writeFileSync(join(dir, 'menu.json'), `${JSON.stringify(menu, null, 2)}\n`);
+  writeFileSync(join(dir, '.session-secret'), 'test-session-secret-never-backed-up\n');
+
+  if (photos) {
+    mkdirSync(join(dir, 'menu-photos', 'archive'), { recursive: true });
+    writeFileSync(
+      join(dir, 'menu-photos', BACKUP_CARD_PHOTO),
+      webpFixture(PHOTO_CARD.width, PHOTO_CARD.height, 128)
+    );
+    writeFileSync(
+      join(dir, 'menu-photos', BACKUP_LARGE_PHOTO),
+      webpFixture(PHOTO_LARGE.width, PHOTO_LARGE.height, 256)
+    );
+    writeFileSync(
+      join(dir, 'menu-photos', BACKUP_NESTED_PHOTO),
+      webpFixture(PHOTO_CARD.width, PHOTO_CARD.height, 192)
+    );
+  }
+  if (versions) {
+    mkdirSync(join(dir, 'menu-versions', 'archive'), { recursive: true });
+    writeFileSync(
+      join(dir, 'menu-versions', 'menu-20261125T100000Z-aaaaaaaa.json'),
+      `${JSON.stringify({ ...menu, snapshot: 1 }, null, 2)}\n`
+    );
+    writeFileSync(
+      join(dir, 'menu-versions', 'menu-20261125T100100Z-bbbbbbbb.json'),
+      `${JSON.stringify({ ...menu, snapshot: 2 }, null, 2)}\n`
+    );
+    writeFileSync(
+      join(dir, 'menu-versions', 'archive', 'menu-old.json'),
+      `${JSON.stringify({ ...menu, snapshot: 'old' }, null, 2)}\n`
+    );
+  }
+
+  const script = `
+    import { db, seed, checkpointWAL } from './src/db.js';
+    seed({ quiet: true });
+    const now = '2026-11-25T10:00:00.000Z';
+    db.prepare(
+      "INSERT INTO ORDERS (id, table_or_room, order_type, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run('CC-0001', 'T1', 'table', 'new', now, now);
+    db.prepare(
+      "INSERT INTO ORDER_ITEMS (order_id, menu_item_id, quantity, unit_price) VALUES (?, ?, ?, ?)"
+    ).run('CC-0001', 1, 1, 100);
+    checkpointWAL();
+    db.close();
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: cleanEnv({ DATA_DIR: dir }),
+    encoding: 'utf8'
+  });
+  assert.equal(run.status, 0, run.stderr);
+  return dir;
+}
+
+function readBackupDb(file, work) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return work(db);
+  } finally {
+    db.close();
+  }
+}
+
+function backupFolders(dir) {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith('data-backup-'))
+    .map((entry) => entry.name);
 }
 
 function createdTemporaryPassword(run) {
@@ -3904,6 +4030,329 @@ test('restore-copy restores an identical separate copy and prints the counts', (
     liveBefore,
     'the live database was not touched'
   );
+});
+
+test('backup preserves database, config, menu, menu photos and menu versions with checksums', () => {
+  const src = makeBackupFixture(mkdtempSync(join(TEMP_ROOT, 'backup-complete-src-')));
+  const root = mkdtempSync(join(TEMP_ROOT, 'backup-complete-root-'));
+  const before = {
+    config: fileSha256(join(src, 'config.json')),
+    menu: fileSha256(join(src, 'menu.json')),
+    secret: fileSha256(join(src, '.session-secret')),
+    photos: treeSnapshot(join(src, 'menu-photos')),
+    versions: treeSnapshot(join(src, 'menu-versions'))
+  };
+
+  const run = runScript(['scripts/backup.js', 'complete'], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /backup-manifest\.json checksums written/);
+
+  const names = backupFolders(root);
+  assert.equal(names.length, 1, 'one complete backup folder was written');
+  assert.match(names[0], /^data-backup-\d{8}-\d{6}-complete$/);
+  const backup = join(root, names[0]);
+  assert.deepEqual(
+    readdirSync(root).filter((name) => name.startsWith('.backup-staging-')),
+    [],
+    'no partial staging folder was left behind'
+  );
+  for (const file of ['orders.db', 'config.json', 'menu.json', 'backup-manifest.json']) {
+    assert.ok(existsSync(join(backup, file)), `${file} is in the backup`);
+  }
+  assert.ok(!existsSync(join(backup, '.session-secret')), 'the session secret is never copied');
+  assert.ok(!existsSync(join(backup, 'orders.db-wal')), 'the WAL file is not copied');
+  assert.ok(!existsSync(join(backup, 'orders.db-shm')), 'the SHM file is not copied');
+
+  assert.equal(fileSha256(join(backup, 'config.json')), before.config, 'config.json checksum matches');
+  assert.equal(fileSha256(join(backup, 'menu.json')), before.menu, 'menu.json checksum matches');
+  const backupPhotos = treeSnapshot(join(backup, 'menu-photos'));
+  const backupVersions = treeSnapshot(join(backup, 'menu-versions'));
+  assert.deepEqual(backupPhotos, before.photos, 'the complete photo tree matches including nested files');
+  assert.deepEqual(backupVersions, before.versions, 'the complete version tree matches including nested files');
+  assert.equal(Object.keys(backupPhotos.files).length, 3);
+  assert.equal(Object.keys(backupVersions.files).length, 3);
+
+  const manifest = JSON.parse(readFileSync(join(backup, 'backup-manifest.json'), 'utf8'));
+  assert.equal(manifest.format, 'classic-cafe-backup');
+  assert.equal(manifest.version, 1);
+  assert.deepEqual(manifest.directories, [
+    'menu-photos', 'menu-photos/archive', 'menu-versions', 'menu-versions/archive'
+  ]);
+  const listed = Object.fromEntries(manifest.files.map((entry) => [entry.path, entry.sha256]));
+  assert.deepEqual(
+    Object.keys(listed).sort(),
+    [
+      'config.json', 'menu.json', 'orders.db',
+      ...Object.keys(before.photos.files).map((rel) => `menu-photos/${rel}`),
+      ...Object.keys(before.versions.files).map((rel) => `menu-versions/${rel}`)
+    ].sort()
+  );
+  for (const [rel, hash] of Object.entries(listed)) {
+    assert.equal(hash, fileSha256(join(backup, rel)), `${rel} manifest checksum matches the backup`);
+  }
+
+  const dbCheck = readBackupDb(join(backup, 'orders.db'), (db) => ({
+    integrity: db.prepare('PRAGMA integrity_check').all().map((row) => Object.values(row)[0]),
+    orders: db.prepare('SELECT id FROM ORDERS ORDER BY id').all().map((row) => row.id),
+    lines: db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n
+  }));
+  assert.deepEqual(dbCheck.integrity, ['ok']);
+  assert.deepEqual(dbCheck.orders, ['CC-0001']);
+  assert.equal(dbCheck.lines, 1);
+  assert.ok(!existsSync(join(backup, 'orders.db-wal')), 'VACUUM INTO produced one database file');
+
+  assert.equal(fileSha256(join(src, 'config.json')), before.config, 'source config is untouched');
+  assert.equal(fileSha256(join(src, 'menu.json')), before.menu, 'source menu is untouched');
+  assert.equal(fileSha256(join(src, '.session-secret')), before.secret, 'source secret is untouched');
+  assert.deepEqual(treeSnapshot(join(src, 'menu-photos')), before.photos, 'source photos are untouched');
+  assert.deepEqual(treeSnapshot(join(src, 'menu-versions')), before.versions, 'source versions are untouched');
+
+  const checked = runScript(['scripts/restore-check.js', backup], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.match(checked.stdout, /backup manifest\s*:\s*present and verified/);
+  assert.match(checked.stdout, /menu-photos\s*:\s*3 file\(s\), 1 folder\(s\)/);
+  assert.match(checked.stdout, /menu-versions\s*:\s*3 file\(s\), 1 folder\(s\)/);
+  assert.match(checked.stdout, /The backup opens and reads/);
+});
+
+test('restore-copy restores the complete dataset and menu photo references resolve', () => {
+  const src = makeBackupFixture(mkdtempSync(join(TEMP_ROOT, 'backup-restore-src-')));
+  const root = mkdtempSync(join(TEMP_ROOT, 'backup-restore-root-'));
+  const backupRun = runScript(['scripts/backup.js', 'restore-complete'], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(backupRun.status, 0, backupRun.stderr);
+  const backupName = backupFolders(root).find((name) => name.endsWith('-restore-complete'));
+  assert.ok(backupName, 'the complete backup was written');
+  const backup = join(root, backupName);
+  const restored = join(TEMP_ROOT, `backup-restore-target-${process.pid}`);
+  assert.ok(!existsSync(restored), 'the restore target starts absent');
+
+  const sourceBefore = {
+    config: fileSha256(join(src, 'config.json')),
+    menu: fileSha256(join(src, 'menu.json')),
+    photos: treeSnapshot(join(src, 'menu-photos')),
+    versions: treeSnapshot(join(src, 'menu-versions'))
+  };
+  const liveOrdersBefore = readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n);
+
+  const run = runScript(['scripts/restore-copy.js', backup, restored], { DATA_DIR: src });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /integrity_check: ok/);
+  assert.match(run.stdout, /orders\s+:\s+1/);
+  assert.match(run.stdout, /menu-photos\s*:\s*3 file\(s\)/);
+  assert.match(run.stdout, /menu-versions\s*:\s*3 file\(s\)/);
+  assert.match(run.stdout, /The restored copy opens and reads/);
+  assert.ok(!existsSync(join(restored, '.session-secret')), 'no session secret was restored');
+  assert.ok(!existsSync(join(restored, 'backup-manifest.json')), 'the manifest is not placed in DATA_DIR');
+
+  assert.equal(fileSha256(join(restored, 'config.json')), sourceBefore.config, 'config.json matches');
+  assert.equal(fileSha256(join(restored, 'menu.json')), sourceBefore.menu, 'menu.json matches');
+  assert.deepEqual(
+    treeSnapshot(join(restored, 'menu-photos')),
+    sourceBefore.photos,
+    'all photo files including nested files match their original checksums'
+  );
+  assert.deepEqual(
+    treeSnapshot(join(restored, 'menu-versions')),
+    sourceBefore.versions,
+    'all version snapshots including nested files match their original checksums'
+  );
+
+  const restoredDb = readBackupDb(join(restored, 'orders.db'), (db) => ({
+    integrity: db.prepare('PRAGMA integrity_check').all().map((row) => Object.values(row)[0]),
+    orders: db.prepare('SELECT id FROM ORDERS ORDER BY id').all().map((row) => row.id),
+    lines: db.prepare('SELECT COUNT(*) AS n FROM ORDER_ITEMS').get().n
+  }));
+  assert.deepEqual(restoredDb.integrity, ['ok']);
+  assert.deepEqual(restoredDb.orders, ['CC-0001']);
+  assert.equal(restoredDb.lines, 1);
+
+  const restoredMenu = JSON.parse(readFileSync(join(restored, 'menu.json'), 'utf8'));
+  const refs = restoredMenu.items
+    .map((item) => item.photo ?? item.image_url)
+    .filter((value) => typeof value === 'string' && value.startsWith('/menu-photo/'));
+  assert.deepEqual(refs, [`/menu-photo/${BACKUP_CARD_PHOTO}`]);
+  for (const ref of refs) {
+    const name = ref.slice('/menu-photo/'.length);
+    const card = join(restored, 'menu-photos', name);
+    const large = join(restored, 'menu-photos', name.replace(/\.webp$/, '-lg.webp'));
+    assert.ok(existsSync(card), `menu reference ${ref} resolves to a restored card photo`);
+    assert.ok(existsSync(large), `menu reference ${ref} resolves to a restored large photo`);
+    assert.equal(fileSha256(card), sourceBefore.photos.files[name]);
+    assert.equal(
+      fileSha256(large),
+      sourceBefore.photos.files[name.replace(/\.webp$/, '-lg.webp')]
+    );
+  }
+
+  assert.equal(fileSha256(join(src, 'config.json')), sourceBefore.config, 'source config is untouched');
+  assert.equal(fileSha256(join(src, 'menu.json')), sourceBefore.menu, 'source menu is untouched');
+  assert.deepEqual(treeSnapshot(join(src, 'menu-photos')), sourceBefore.photos, 'source photos untouched');
+  assert.deepEqual(treeSnapshot(join(src, 'menu-versions')), sourceBefore.versions, 'source versions untouched');
+  assert.equal(
+    readDatabase((db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n),
+    liveOrdersBefore,
+    'the working test DATA_DIR database was not touched'
+  );
+  assert.equal(readFileSync(join(DATA_DIR, 'config.json'), 'utf8'), configText, 'working config untouched');
+});
+
+test('backup and restore tolerate missing optional photo and version directories', () => {
+  const src = makeBackupFixture(
+    mkdtempSync(join(TEMP_ROOT, 'backup-missing-optional-src-')),
+    { photos: false, versions: false }
+  );
+  const root = mkdtempSync(join(TEMP_ROOT, 'backup-missing-optional-root-'));
+  assert.ok(!existsSync(join(src, 'menu-photos')));
+  assert.ok(!existsSync(join(src, 'menu-versions')));
+
+  const run = runScript(['scripts/backup.js', 'no-optional'], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /skipped menu-photos - not on disk/);
+  assert.match(run.stdout, /skipped menu-versions - not on disk/);
+  const backup = join(root, backupFolders(root).find((name) => name.endsWith('-no-optional')));
+  assert.ok(!existsSync(join(backup, 'menu-photos')), 'no empty photo folder is invented');
+  assert.ok(!existsSync(join(backup, 'menu-versions')), 'no empty version folder is invented');
+  const manifest = JSON.parse(readFileSync(join(backup, 'backup-manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.directories, []);
+  assert.deepEqual(manifest.files.map((entry) => entry.path).sort(), ['config.json', 'menu.json', 'orders.db']);
+
+  const checked = runScript(['scripts/restore-check.js', backup], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.match(checked.stdout, /menu-photos\s*:\s*not present \(optional\)/);
+  assert.match(checked.stdout, /menu-versions\s*:\s*not present \(optional\)/);
+
+  const restored = join(TEMP_ROOT, `backup-missing-optional-target-${process.pid}`);
+  const copy = runScript(['scripts/restore-copy.js', backup, restored], { DATA_DIR: src });
+  assert.equal(copy.status, 0, copy.stderr);
+  assert.match(copy.stdout, /not in the backup: menu-photos/);
+  assert.match(copy.stdout, /not in the backup: menu-versions/);
+  assert.ok(!existsSync(join(restored, 'menu-photos')), 'missing photo folder stays absent');
+  assert.ok(!existsSync(join(restored, 'menu-versions')), 'missing version folder stays absent');
+  assert.equal(fileSha256(join(restored, 'config.json')), fileSha256(join(src, 'config.json')));
+  assert.equal(fileSha256(join(restored, 'menu.json')), fileSha256(join(src, 'menu.json')));
+  assert.equal(readBackupDb(join(restored, 'orders.db'), (db) => db.prepare('SELECT COUNT(*) AS n FROM ORDERS').get().n), 1);
+});
+
+test('backup refuses a BACKUP_ROOT inside the live DATA_DIR', () => {
+  const src = makeBackupFixture(mkdtempSync(join(TEMP_ROOT, 'backup-inside-live-src-')));
+  const inside = join(src, 'backups');
+  const run = runScript(['scripts/backup.js', 'inside-live'], { DATA_DIR: src, BACKUP_ROOT: inside });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /BACKUP_ROOT is inside DATA_DIR/);
+  assert.ok(!existsSync(inside), 'nothing was written inside the live data folder');
+});
+
+test('nightly preserves menu photos and menu versions in local and USB copies', () => {
+  const src = makeBackupFixture(mkdtempSync(join(TEMP_ROOT, 'nightly-complete-src-')));
+  const root = mkdtempSync(join(TEMP_ROOT, 'nightly-complete-root-'));
+  const usb = mkdtempSync(join(TEMP_ROOT, 'nightly-complete-usb-'));
+  const run = runScript(['scripts/nightly.js'], {
+    DATA_DIR: src,
+    BACKUP_ROOT: root,
+    BACKUP_COPY_DIR: usb
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const names = nightlyDirectories(root);
+  assert.equal(names.length, 1);
+  const backup = join(root, names[0]);
+  assert.ok(existsSync(join(backup, 'backup-manifest.json')));
+  assert.deepEqual(
+    treeSnapshot(join(backup, 'menu-photos')),
+    treeSnapshot(join(src, 'menu-photos')),
+    'local nightly backup has the complete photo tree'
+  );
+  assert.deepEqual(
+    treeSnapshot(join(backup, 'menu-versions')),
+    treeSnapshot(join(src, 'menu-versions')),
+    'local nightly backup has the complete version tree'
+  );
+  assert.deepEqual(
+    treeSnapshot(join(usb, names[0], 'menu-photos')),
+    treeSnapshot(join(src, 'menu-photos')),
+    'USB copy has the complete photo tree'
+  );
+  assert.deepEqual(
+    treeSnapshot(join(usb, names[0], 'menu-versions')),
+    treeSnapshot(join(src, 'menu-versions')),
+    'USB copy has the complete version tree'
+  );
+});
+
+test('restore-check and restore-copy reject incomplete or invalid backups', () => {
+  const src = makeBackupFixture(mkdtempSync(join(TEMP_ROOT, 'backup-invalid-src-')));
+  const root = mkdtempSync(join(TEMP_ROOT, 'backup-invalid-root-'));
+  const sourceRun = runScript(['scripts/backup.js', 'invalid-source'], { DATA_DIR: src, BACKUP_ROOT: root });
+  assert.equal(sourceRun.status, 0, sourceRun.stderr);
+  const sourceBackup = join(root, backupFolders(root).find((name) => name.endsWith('-invalid-source')));
+
+  const copyBackup = (label) => {
+    const holder = mkdtempSync(join(TEMP_ROOT, `backup-invalid-${label}-`));
+    const copy = join(holder, 'data-backup-copy');
+    cpSync(sourceBackup, copy, { recursive: true });
+    return { holder, copy };
+  };
+  const assertRejected = (label, backupDir, expectation) => {
+    const check = runScript(['scripts/restore-check.js', backupDir], { DATA_DIR: src, BACKUP_ROOT: root });
+    assert.equal(check.status, 1, `${label}: restore-check refuses the backup`);
+    assert.match(check.stderr, expectation);
+    const target = join(TEMP_ROOT, `backup-rejected-${label}-${process.pid}`);
+    assert.ok(!existsSync(target), `${label}: target starts absent`);
+    const copy = runScript(['scripts/restore-copy.js', backupDir, target], { DATA_DIR: src });
+    assert.equal(copy.status, 1, `${label}: restore-copy refuses the backup`);
+    assert.match(copy.stderr, /incomplete or invalid/);
+    assert.ok(!existsSync(target), `${label}: no target folder was created`);
+  };
+
+  {
+    const { copy } = copyBackup('missing-referenced-photo');
+    rmSync(join(copy, 'menu-photos', BACKUP_CARD_PHOTO));
+    assertRejected('missing-referenced-photo', copy, /missing file listed in backup-manifest\.json: menu-photos\/menu-1-v1700000000000-a1b2c3d4\.webp/);
+    const check = runScript(['scripts/restore-check.js', copy], { DATA_DIR: src, BACKUP_ROOT: root });
+    assert.match(check.stderr, /references a missing photo/);
+  }
+  {
+    const { copy } = copyBackup('missing-nested-photo');
+    rmSync(join(copy, 'menu-photos', BACKUP_NESTED_PHOTO));
+    assertRejected('missing-nested-photo', copy, /missing file listed in backup-manifest\.json: menu-photos\/archive\/old-card-01234567\.webp/);
+  }
+  {
+    const { copy } = copyBackup('checksum-mismatch');
+    const corrupt = join(copy, 'menu-photos', BACKUP_LARGE_PHOTO);
+    const bytes = readFileSync(corrupt);
+    bytes[20] ^= 0xff;
+    writeFileSync(corrupt, bytes);
+    assertRejected('checksum-mismatch', copy, /checksum mismatch for menu-photos\/menu-1-v1700000000000-a1b2c3d4-lg\.webp/);
+  }
+  {
+    const { copy } = copyBackup('missing-photo-directory');
+    rmSync(join(copy, 'menu-photos'), { recursive: true, force: true });
+    assertRejected('missing-photo-directory', copy, /missing directory listed in backup-manifest\.json: menu-photos/);
+  }
+  {
+    const { holder, copy } = copyBackup('path-traversal');
+    const manifestPath = join(copy, 'backup-manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    manifest.files.push({
+      path: '../escaped.webp',
+      size: 1,
+      sha256: '0'.repeat(64)
+    });
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    assertRejected('path-traversal', copy, /unsafe file path: \.\.\/escaped\.webp/);
+    assert.ok(!existsSync(join(holder, 'escaped.webp')), 'no file was written outside the backup folder');
+  }
+  {
+    const { copy } = copyBackup('invalid-manifest-json');
+    writeFileSync(join(copy, 'backup-manifest.json'), '{not json');
+    assertRejected('invalid-manifest-json', copy, /backup-manifest\.json is not valid JSON/);
+  }
+  {
+    const { copy } = copyBackup('legacy-missing-photo');
+    rmSync(join(copy, 'backup-manifest.json'));
+    rmSync(join(copy, 'menu-photos', BACKUP_CARD_PHOTO));
+    assertRejected('legacy-missing-photo', copy, /references a missing photo/);
+  }
+  assert.ok(!existsSync(join(src, '.session-secret')) === false, 'the source fixture still exists untouched');
 });
 
 test('no temporary password, hash or plaintext password reached the audit log or server output', () => {

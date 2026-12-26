@@ -35,6 +35,7 @@ import {
   resolveGivenPath,
   samePath
 } from './backup-paths.js';
+import { MANIFEST_FILE, OPTIONAL_DIRS } from './backup-data.js';
 
 export const KEEP = 14;
 
@@ -116,8 +117,13 @@ function runBackupStep(root) {
   const dir = resolve(marked[1].trim());
   if (!isInside(dir, root)) throw new Error(`backup.js wrote outside BACKUP_ROOT: ${dir}`);
 
-  for (const file of ['orders.db', 'config.json', 'menu.json']) {
+  for (const file of ['orders.db', 'config.json', 'menu.json', MANIFEST_FILE]) {
     if (!existsSync(join(dir, file))) throw new Error(`the new backup is missing ${file}`);
+  }
+  for (const dirName of OPTIONAL_DIRS) {
+    if (existsSync(join(DATA_DIR, dirName)) && !existsSync(join(dir, dirName))) {
+      throw new Error(`the new backup is missing ${dirName}`);
+    }
   }
 
   const marker = {
